@@ -17,6 +17,7 @@ class ConversationCreate(BaseModel):
 class ConversationRead(Timestamped):
     organization_id: uuid.UUID
     contact_id: uuid.UUID
+    contact_display_name: str | None = None
     subject: str | None = None
     status: str
     priority: str

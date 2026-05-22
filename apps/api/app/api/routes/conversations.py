@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
 from app.db.session import get_db
+from app.models.crm import Contact
 from app.models.messaging import Conversation, Message
 from app.schemas.conversations import (
     ConversationCreate,
@@ -64,14 +65,29 @@ def list_messages(
 def list_conversations(
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
-) -> list[Conversation]:
-    stmt = (
-        select(Conversation)
+) -> list[ConversationRead]:
+    rows = db.execute(
+        select(Conversation, Contact.display_name)
+        .join(Contact, Contact.id == Conversation.contact_id, isouter=True)
         .where(Conversation.organization_id == organization_id)
         .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.updated_at.desc())
         .limit(100)
-    )
-    return list(db.scalars(stmt))
+    ).all()
+    return [
+        ConversationRead(
+            id=conv.id,
+            organization_id=conv.organization_id,
+            contact_id=conv.contact_id,
+            contact_display_name=name,
+            subject=conv.subject,
+            status=conv.status,
+            priority=conv.priority,
+            last_message_at=conv.last_message_at,
+            created_at=conv.created_at,
+            updated_at=conv.updated_at,
+        )
+        for conv, name in rows
+    ]
 
 
 @router.post("", response_model=ConversationRead, status_code=201)

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { FilePlus2, MessageSquareText, Search, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -189,9 +190,25 @@ function ContactDetail({ contact }: { contact: Contact }) {
             <Button variant="outline" size="sm" disabled>
               Call
             </Button>
-            <Button size="sm" disabled>
+            <Button
+              size="sm"
+              disabled={startingConv}
+              onClick={async () => {
+                setStartingConv(true);
+                try {
+                  const res = await fetch("/api/conversations", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ contact_id: contact.id }),
+                  });
+                  if (res.ok) router.push("/inbox");
+                } finally {
+                  setStartingConv(false);
+                }
+              }}
+            >
               <MessageSquareText className="h-4 w-4" />
-              Message
+              {startingConv ? "Opening…" : "Message"}
             </Button>
           </div>
         </CardContent>
@@ -267,11 +284,13 @@ function ContactDetail({ contact }: { contact: Contact }) {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function PatientsPage() {
+  const router = useRouter();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [startingConv, setStartingConv] = useState(false);
 
   useEffect(() => {
     loadContacts();
