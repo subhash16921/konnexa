@@ -5,10 +5,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import (
     appointments,
+    auth,
     campaigns,
     contacts,
     conversations,
     health,
+    invites,
+    members,
     tasks,
     templates,
     webhooks,
@@ -26,6 +29,9 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+app.include_router(auth.router, prefix="/v1")
+app.include_router(invites.router, prefix="/v1")
+app.include_router(members.router, prefix="/v1")
 app.include_router(contacts.router, prefix="/v1")
 app.include_router(conversations.router, prefix="/v1")
 app.include_router(tasks.router, prefix="/v1")

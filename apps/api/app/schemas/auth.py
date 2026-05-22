@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class RegisterRequest(BaseModel):
+    org_name: str = Field(min_length=1, max_length=180)
+    org_slug: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")
+    full_name: str = Field(min_length=1, max_length=180)
+    email: EmailStr
+    password: str = Field(min_length=8)
+    seat_limit: int = Field(default=5, ge=1, le=100)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class MeResponse(BaseModel):
+    user_id: str
+    email: str
+    full_name: str
+    organization_id: str
+    role: str
+
+
+class InviteCreate(BaseModel):
+    email: EmailStr
+    role: str = Field(default="staff", pattern=r"^(admin|staff)$")
+
+
+class InviteRead(BaseModel):
+    id: uuid.UUID
+    token: uuid.UUID
+    email: str
+    role: str
+    expires_at: datetime
+    accepted_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class InviteDetails(BaseModel):
+    """Public details returned when a staff member opens their invite link."""
+    invite_id: uuid.UUID
+    org_name: str
+    email: str
+    role: str
+
+
+class AcceptInviteRequest(BaseModel):
+    token: uuid.UUID
+    full_name: str = Field(min_length=1, max_length=180)
+    password: str = Field(min_length=8)
+
+
+class MemberRead(BaseModel):
+    id: str          # membership id
+    user_id: str
+    email: str
+    full_name: str
+    role: str
+    status: str

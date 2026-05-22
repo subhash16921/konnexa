@@ -69,7 +69,7 @@ def test_list_contacts_search(client):
 
 def test_missing_org_header(client):
     r = client.get("/v1/contacts")
-    assert r.status_code == 400
+    assert r.status_code in (400, 401)
 
 
 def test_wrong_org_does_not_see_contact(client):

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, ForeignKey, String, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,8 +17,10 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     slug: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
     timezone: Mapped[str] = mapped_column(String(80), nullable=False, default="Asia/Kolkata")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    seat_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="organization")
+    invites: Mapped[list[Invite]] = relationship(back_populates="organization")
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -25,6 +28,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="user")
@@ -46,3 +50,25 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     organization: Mapped[Organization] = relationship(back_populates="memberships")
     user: Mapped[User] = relationship(back_populates="memberships")
 
+
+class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "invites"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    role: Mapped[str] = mapped_column(String(40), nullable=False, default="staff")
+    token: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, unique=True, default=uuid.uuid4
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        nullable=False,
+        default=lambda: datetime.now(UTC) + timedelta(days=7),
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+    organization: Mapped[Organization] = relationship(back_populates="invites")

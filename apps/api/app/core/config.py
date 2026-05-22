@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/konnexa"
     redis_url: str = "redis://localhost:6379/0"
 
+    jwt_secret_key: str = Field(default="change-me-in-production-use-a-long-random-string")
+    jwt_algorithm: str = "HS256"
+    jwt_expiry_hours: int = 8
+
     azure_service_bus_connection_string: str | None = None
     azure_service_bus_workflow_queue: str = "konnexa-workflows"
     azure_key_vault_url: str | None = None
