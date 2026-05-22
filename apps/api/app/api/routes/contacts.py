@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -12,6 +12,22 @@ from app.models.crm import Contact, ContactChannel
 from app.schemas.contacts import ContactCreate, ContactRead
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
+
+
+@router.get("/{contact_id}", response_model=ContactRead)
+def get_contact(
+    contact_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> Contact:
+    contact = db.scalar(
+        select(Contact)
+        .where(Contact.id == contact_id, Contact.organization_id == organization_id)
+        .options(selectinload(Contact.channels))
+    )
+    if not contact:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+    return contact
 
 
 @router.get("", response_model=list[ContactRead])

@@ -14,6 +14,18 @@ from app.schemas.dental import AppointmentCreate, AppointmentRead, AppointmentSt
 router = APIRouter(prefix="/appointments", tags=["appointments"])
 
 
+@router.get("/{appointment_id}", response_model=AppointmentRead)
+def get_appointment(
+    appointment_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> Appointment:
+    appointment = db.get(Appointment, appointment_id)
+    if not appointment or appointment.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Appointment not found")
+    return appointment
+
+
 @router.get("", response_model=list[AppointmentRead])
 def list_appointments(
     organization_id: uuid.UUID = Depends(get_organization_id),

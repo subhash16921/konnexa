@@ -1,6 +1,21 @@
 from app.models.base import Base
-from app.models.crm import Assignment, Contact, ContactChannel, ContactDentalProfile, ContactTag, Note, Tag, Task
-from app.models.dental import Appointment, AppointmentEvent, RecallInstance, RecallRule, TreatmentFollowup
+from app.models.crm import (
+    Assignment,
+    Contact,
+    ContactChannel,
+    ContactDentalProfile,
+    ContactTag,
+    Note,
+    Tag,
+    Task,
+)
+from app.models.dental import (
+    Appointment,
+    AppointmentEvent,
+    RecallInstance,
+    RecallRule,
+    TreatmentFollowup,
+)
 from app.models.identity import Membership, Organization, User
 from app.models.messaging import ChannelAccount, Conversation, Message, MessageEvent
 from app.models.ops import AuditLog, WebhookEvent

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import AnyHttpUrl, Field
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,7 +11,12 @@ class Settings(BaseSettings):
 
     app_name: str = "Konnexa API"
     environment: str = "local"
-    api_cors_origins: list[AnyHttpUrl] = Field(default_factory=list)
+    # Comma-separated list of allowed CORS origins, e.g. "http://localhost:3000,https://app.example.com"
+    api_cors_origins: str = Field(default="http://localhost:3000")
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.api_cors_origins.split(",") if o.strip()]
 
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/konnexa"
     redis_url: str = "redis://localhost:6379/0"

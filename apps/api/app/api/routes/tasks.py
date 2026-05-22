@@ -15,6 +15,18 @@ from app.schemas.tasks import TaskCreate, TaskRead, TaskStatusUpdate
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
+@router.get("/{task_id}", response_model=TaskRead)
+def get_task(
+    task_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> Task:
+    task = db.get(Task, task_id)
+    if not task or task.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    return task
+
+
 @router.get("", response_model=list[TaskRead])
 def list_tasks(
     organization_id: uuid.UUID = Depends(get_organization_id),

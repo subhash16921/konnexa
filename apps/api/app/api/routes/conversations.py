@@ -3,16 +3,61 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
 from app.db.session import get_db
 from app.models.messaging import Conversation, Message
-from app.schemas.conversations import ConversationCreate, ConversationRead, MessageCreate, MessageRead
+from app.schemas.conversations import (
+    ConversationCreate,
+    ConversationRead,
+    MessageCreate,
+    MessageRead,
+)
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+
+
+@router.get("/{conversation_id}", response_model=ConversationRead)
+def get_conversation(
+    conversation_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> Conversation:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    return conversation
+
+
+@router.get("/{conversation_id}/messages", response_model=list[MessageRead])
+def list_messages(
+    conversation_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Message]:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    stmt = (
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.sent_at.asc().nullsfirst(), Message.created_at.asc())
+        .limit(200)
+    )
+    return list(db.scalars(stmt))
 
 
 @router.get("", response_model=list[ConversationRead])
