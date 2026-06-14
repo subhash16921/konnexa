@@ -13,7 +13,9 @@ dependencies = [
   "pydantic-settings>=2.4.0",
   "redis>=5.0.8",
   "sqlalchemy>=2.0.32",
-  "uvicorn[standard]>=0.30.6"
+  "uvicorn[standard]>=0.30.6",
+  "passlib[bcrypt]>=1.7.4",
+  "python-jose[cryptography]>=3.3.0"
 ]
 
 [project.optional-dependencies]
@@ -22,6 +24,9 @@ dev = [
   "pytest>=8.3.2",
   "ruff>=0.6.3"
 ]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
 
 [tool.ruff]
 line-length = 100

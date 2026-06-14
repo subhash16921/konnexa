@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(echo \"PID=$!\")",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3000)",
+      "Bash(cat /tmp/nextjs.log)",
+      "Read(//tmp/**)",
+      "PowerShell(winget upgrade OpenJS.NodeJS.18)",
+      "Bash(node -e ' *)",
+      "Bash(powershell.exe -Command \"Get-Command chromium,chrome,msedge -ErrorAction SilentlyContinue | Select-Object Name,Source\")",
+      "PowerShell(Get-Command msedge,chrome,chromium -ErrorAction SilentlyContinue)",
+      "PowerShell(& \"C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe\" --headless=new --screenshot=\"C:\\\\Users\\\\subha\\\\AppData\\\\Local\\\\Temp\\\\dashboard.png\" --window-size=1440,900 \"http://localhost:3000/dashboard\")",
+      "PowerShell(& \"C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe\" --headless=new --screenshot=\"C:\\\\Users\\\\subha\\\\AppData\\\\Local\\\\Temp\\\\inbox.png\" --window-size=1440,900 \"http://localhost:3000/inbox\")",
+      "PowerShell(& \"C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe\" --headless=new --screenshot=\"C:\\\\Users\\\\subha\\\\AppData\\\\Local\\\\Temp\\\\patients.png\" --window-size=1440,900 \"http://localhost:3000/patients\")",
+      "Bash(python -m venv .venv)",
+      "PowerShell(python --version)",
+      "PowerShell(py --version)",
+      "PowerShell(Get-Command python3 -ErrorAction SilentlyContinue)",
+      "PowerShell(python3 --version)",
+      "PowerShell(& \"C:\\\\Users\\\\subha\\\\AppData\\\\Local\\\\Programs\\\\Python\\\\Python312\\\\python.exe\" --version)",
+      "Bash(uv python *)",
+      "Bash(uv venv *)"
+    ]
+  }
+}
