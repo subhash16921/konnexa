@@ -21,6 +21,7 @@ class ContactCreate(BaseModel):
     lifecycle_stage: str = "lead"
     source: str | None = Field(default=None, max_length=80)
     consent_status: str = "unknown"
+    phone_number: str | None = Field(default=None, max_length=40)
     whatsapp_number: str | None = Field(default=None, max_length=40)
 
 

@@ -8,61 +8,52 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
 from app.db.session import get_db
-from app.models.dental import Appointment, AppointmentEvent
-from app.schemas.dental import AppointmentCreate, AppointmentRead, AppointmentStatusUpdate
+from app.models.calls import Call
+from app.schemas.calls import CallCreate, CallRead, CallStatusUpdate
 
-router = APIRouter(prefix="/appointments", tags=["appointments"])
+router = APIRouter(prefix="/calls", tags=["calls"])
 
 
-@router.get("", response_model=list[AppointmentRead])
-def list_appointments(
+@router.get("", response_model=list[CallRead])
+def list_calls(
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
-) -> list[Appointment]:
+) -> list[Call]:
     stmt = (
-        select(Appointment)
-        .where(Appointment.organization_id == organization_id)
-        .order_by(Appointment.starts_at.asc())
+        select(Call)
+        .where(Call.organization_id == organization_id)
+        .order_by(Call.started_at.desc().nullslast())
         .limit(100)
     )
     return list(db.scalars(stmt))
 
 
-@router.post("", response_model=AppointmentRead, status_code=201)
-def create_appointment(
-    payload: AppointmentCreate,
+@router.post("", response_model=CallRead, status_code=201)
+def create_call(
+    payload: CallCreate,
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
-) -> Appointment:
-    appointment = Appointment(organization_id=organization_id, **payload.model_dump())
-    db.add(appointment)
+) -> Call:
+    call = Call(organization_id=organization_id, **payload.model_dump())
+    db.add(call)
     db.commit()
-    db.refresh(appointment)
-    return appointment
+    db.refresh(call)
+    return call
 
 
-@router.patch("/{appointment_id}/status", response_model=AppointmentRead)
-def update_appointment_status(
-    appointment_id: uuid.UUID,
-    payload: AppointmentStatusUpdate,
+@router.patch("/{call_id}/status", response_model=CallRead)
+def update_call_status(
+    call_id: uuid.UUID,
+    payload: CallStatusUpdate,
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
-) -> Appointment:
-    appointment = db.get(Appointment, appointment_id)
-    if not appointment or appointment.organization_id != organization_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Appointment not found")
-    previous_status = appointment.status
-    appointment.status = payload.status
-    db.add(
-        AppointmentEvent(
-            organization_id=organization_id,
-            appointment_id=appointment.id,
-            event_type="status_changed",
-            from_status=previous_status,
-            to_status=payload.status,
-        )
-    )
+) -> Call:
+    call = db.get(Call, call_id)
+    if not call or call.organization_id != organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Call not found")
+    for field, value in payload.model_dump(exclude_none=True).items():
+        setattr(call, field, value)
     db.commit()
-    db.refresh(appointment)
-    return appointment
-
+    db.refresh(call)
+    return call

@@ -8,27 +8,36 @@ from pydantic import BaseModel, Field
 from app.schemas.common import Timestamped
 
 
-class AppointmentCreate(BaseModel):
-    contact_id: uuid.UUID
-    appointment_type: str = "consultation"
-    starts_at: datetime
-    ends_at: datetime | None = None
-    provider_name: str | None = Field(default=None, max_length=140)
-    location: str | None = Field(default=None, max_length=140)
+class CallCreate(BaseModel):
+    contact_id: uuid.UUID | None = None
+    channel_account_id: uuid.UUID | None = None
+    direction: str = "outbound"
+    call_type: str = "pstn"
+    to_number: str | None = Field(default=None, max_length=40)
+    from_number: str | None = Field(default=None, max_length=40)
 
 
-class AppointmentStatusUpdate(BaseModel):
-    status: str
-
-
-class AppointmentRead(Timestamped):
+class CallRead(Timestamped):
     organization_id: uuid.UUID
-    contact_id: uuid.UUID
-    external_appointment_id: str | None = None
-    appointment_type: str
+    contact_id: uuid.UUID | None = None
+    channel_account_id: uuid.UUID | None = None
+    conversation_id: uuid.UUID | None = None
+    direction: str
+    call_type: str
     status: str
-    starts_at: datetime
-    ends_at: datetime | None = None
-    provider_name: str | None = None
-    location: str | None = None
+    from_number: str | None = None
+    to_number: str | None = None
+    twilio_call_sid: str | None = None
+    duration_seconds: int | None = None
+    recording_url: str | None = None
+    started_at: datetime | None = None
+    answered_at: datetime | None = None
+    ended_at: datetime | None = None
 
+
+class CallStatusUpdate(BaseModel):
+    status: str
+    duration_seconds: int | None = None
+    recording_url: str | None = None
+    recording_sid: str | None = None
+    ended_at: datetime | None = None

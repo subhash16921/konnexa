@@ -1,4 +1,4 @@
-import { Plus, Send } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { MetricCard } from "@/components/metric-card";
 import { PageHeader } from "@/components/page-header";
@@ -12,7 +12,7 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title="Dashboard"
-        description="Clinic communication, task load, appointment movement, and recall pressure across the active organization."
+        description="Real-time view of conversations, calls, tasks, and campaign activity across the active organization."
         action={{ label: "New task", icon: Plus }}
       />
 
@@ -26,10 +26,6 @@ export default function DashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle>Workflow board</CardTitle>
-            <Button variant="outline" size="sm">
-              <Send className="h-4 w-4" />
-              Run campaign
-            </Button>
           </CardHeader>
           <CardContent>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">

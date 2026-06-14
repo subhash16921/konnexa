@@ -11,7 +11,7 @@ export default function TemplatesPage() {
     <>
       <PageHeader
         title="Templates"
-        description="Reusable WhatsApp content for reminders, no-show recovery, treatment follow-up, recalls, and campaigns."
+        description="Reusable message templates for WhatsApp and SMS. Approved templates are used in outbound messages and campaigns."
         action={{ label: "New template", icon: CopyPlus }}
       />
 

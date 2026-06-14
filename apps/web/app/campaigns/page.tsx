@@ -51,7 +51,7 @@ export default function CampaignsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Selected patients</CardTitle>
+            <CardTitle>Selected contacts</CardTitle>
             <Badge tone="emerald">126</Badge>
           </CardHeader>
           <CardContent>

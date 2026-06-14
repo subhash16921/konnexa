@@ -10,6 +10,7 @@ from app.schemas.common import Timestamped
 
 class ConversationCreate(BaseModel):
     contact_id: uuid.UUID
+    channel_type: str = "whatsapp"
     subject: str | None = Field(default=None, max_length=180)
     priority: str = "normal"
 
@@ -17,6 +18,7 @@ class ConversationCreate(BaseModel):
 class ConversationRead(Timestamped):
     organization_id: uuid.UUID
     contact_id: uuid.UUID
+    channel_type: str
     subject: str | None = None
     status: str
     priority: str
@@ -39,4 +41,3 @@ class MessageRead(Timestamped):
     body: str | None
     status: str
     sent_at: datetime | None = None
-

@@ -1,0 +1,14 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "mv": true,
+        "npm run build": true,
+        "/^cd /workspaces/konnexa/apps/api && python -c \"from app\\.main import app; print\\('OK'\\)\" 2>&1$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^cd /workspaces/konnexa/apps/web && npx tsc --noEmit 2>&1 \\| head -40$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    }
+}

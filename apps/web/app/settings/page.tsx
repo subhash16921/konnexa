@@ -11,7 +11,7 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        description="Tenant, staff, WhatsApp channel, webhook, template sync, and dental workflow configuration."
+        description="Organisation, staff, Twilio subaccount, channel accounts, webhook, and call routing configuration."
         action={{ label: "Save", icon: Save }}
       />
 
@@ -22,20 +22,20 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm font-medium">
-              Clinic name
-              <Input defaultValue="Konnexa Dental Clinic" />
+              Organisation name
+              <Input defaultValue="Konnexa" />
             </label>
             <label className="space-y-2 text-sm font-medium">
               Timezone
-              <Input defaultValue="Asia/Kolkata" />
+              <Input defaultValue="UTC" />
             </label>
             <label className="space-y-2 text-sm font-medium">
-              WhatsApp provider
-              <Input defaultValue="Meta Cloud API" />
+              Twilio subaccount SID
+              <Input defaultValue="AC..." />
             </label>
             <label className="space-y-2 text-sm font-medium">
-              Reminder window
-              <Input defaultValue="24 hours before appointment" />
+              Default caller ID
+              <Input defaultValue="+1 555 000 0000" />
             </label>
           </CardContent>
         </Card>

@@ -13,13 +13,12 @@ class WorkflowIntent:
 
 
 V1_WORKFLOWS = {
-    "new_inquiry_follow_up",
-    "appointment_booking_status",
-    "appointment_reminder",
-    "no_show_follow_up",
-    "treatment_follow_up",
-    "six_month_recall_reminder",
+    "inbound_message_routing",
+    "outbound_message_send",
+    "inbound_call_handling",
+    "outbound_call",
     "bulk_template_campaign",
+    "missed_call_followup",
 }
 
 
@@ -27,4 +26,3 @@ def workflow_queue_name(intent: WorkflowIntent) -> str:
     if intent.workflow_type not in V1_WORKFLOWS:
         raise ValueError(f"Unknown workflow type: {intent.workflow_type}")
     return intent.workflow_type.replace("_", "-")
-

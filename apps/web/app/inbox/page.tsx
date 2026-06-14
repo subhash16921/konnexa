@@ -5,17 +5,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { conversations, patients, thread } from "@/lib/data";
+import { conversations, contacts, thread } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 export default function InboxPage() {
-  const activePatient = patients[0];
+  const activeContact = contacts[0];
 
   return (
     <>
       <PageHeader
         title="Inbox"
-        description="WhatsApp conversations connected to contact records, appointment status, assignment, notes, and follow-up work."
+        description="WhatsApp and SMS conversations connected to contact records, assignments, notes, and follow-up tasks."
         action={{ label: "Assign", icon: UserPlus }}
       />
 
@@ -107,19 +107,19 @@ export default function InboxPage() {
 
         <Card className="overflow-hidden">
           <div className="border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">Patient context</h2>
+            <h2 className="text-sm font-semibold">Contact context</h2>
           </div>
           <div className="space-y-4 p-4">
             <section>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate text-base font-semibold">{activePatient.name}</p>
-                  <p className="text-sm text-muted-foreground">{activePatient.stage}</p>
+                  <p className="truncate text-base font-semibold">{activeContact.name}</p>
+                  <p className="text-sm text-muted-foreground">{activeContact.channels.join(" · ")}</p>
                 </div>
-                <Badge tone="cyan">Lead</Badge>
+                <Badge tone="cyan">{activeContact.stage}</Badge>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {activePatient.tags.map((tag) => (
+                {activeContact.tags.map((tag) => (
                   <Badge key={tag} tone="slate">
                     {tag}
                   </Badge>
@@ -128,17 +128,17 @@ export default function InboxPage() {
             </section>
 
             <section className="rounded-lg border bg-background p-3">
-              <p className="text-xs font-medium uppercase text-muted-foreground">Appointment status</p>
-              <p className="mt-2 text-sm font-semibold">{activePatient.next}</p>
+              <p className="text-xs font-medium uppercase text-muted-foreground">Owner</p>
+              <p className="mt-2 text-sm font-semibold">{activeContact.owner}</p>
               <div className="mt-3 flex items-center gap-2 text-sm text-emerald-700">
                 <CheckCircle2 className="h-4 w-4" />
-                Ready to confirm
+                Assigned
               </div>
             </section>
 
             <section className="rounded-lg border bg-background p-3">
               <p className="text-xs font-medium uppercase text-muted-foreground">Open task</p>
-              <p className="mt-2 text-sm font-semibold">Call with consultation fee</p>
+              <p className="mt-2 text-sm font-semibold">Call back re: enterprise pricing</p>
               <p className="mt-1 text-xs text-muted-foreground">Due today, 10:30</p>
             </section>
           </div>
