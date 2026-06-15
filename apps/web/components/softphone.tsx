@@ -8,7 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-type PhoneStatus = "idle" | "connecting" | "ringing" | "in-call" | "error";
+type PhoneStatus = "idle" | "connecting" | "ringing" | "in-call" | "incoming" | "error";
+type AvailabilityStatus = "available" | "busy" | "break" | "offline";
+
+const AVAILABILITY_TONE: Record<AvailabilityStatus, "emerald" | "orange" | "slate" | "rose"> = {
+  available: "emerald",
+  busy: "orange",
+  break: "orange",
+  offline: "slate",
+};
 
 interface SoftphoneProps {
   toNumber?: string;
@@ -24,6 +32,8 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
   const [dialNumber, setDialNumber] = useState(toNumber ?? "");
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [incomingFrom, setIncomingFrom] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<AvailabilityStatus>("offline");
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stopTimer = () => {
@@ -42,6 +52,23 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
     return `${m}:${sec}`;
   };
 
+  // Load current availability on mount
+  useEffect(() => {
+    fetch("/api/voice/availability")
+      .then((r) => r.ok ? r.json() : null)
+      .then((d) => d && setAvailability(d.availability_status))
+      .catch(() => {});
+  }, []);
+
+  const setAvailabilityRemote = async (s: AvailabilityStatus) => {
+    setAvailability(s);
+    await fetch("/api/voice/availability", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: s }),
+    });
+  };
+
   const initDevice = useCallback(async () => {
     const { Device: TwilioDevice } = await import("@twilio/voice-sdk");
 
@@ -54,14 +81,47 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
     const { token } = await res.json();
 
     const device = new TwilioDevice(token, { logLevel: "warn" });
+
     device.on("error", (err: Error) => {
       setError(err.message);
       setStatus("error");
       stopTimer();
     });
+
+    // Handle incoming calls
+    device.on("incoming", (call: Call) => {
+      callRef.current = call;
+      setIncomingFrom(call.parameters?.From ?? "Unknown");
+      setStatus("incoming");
+
+      call.on("disconnect", () => {
+        setStatus("idle");
+        stopTimer();
+        callRef.current = null;
+        onCallEnd?.();
+      });
+      call.on("cancel", () => {
+        setStatus("idle");
+        callRef.current = null;
+        setIncomingFrom(null);
+      });
+    });
+
+    await device.register();
     deviceRef.current = device;
     return device;
-  }, []);
+  }, [onCallEnd]);
+
+  // Auto-register device when agent goes available
+  useEffect(() => {
+    if (availability === "available" && !deviceRef.current) {
+      initDevice();
+    }
+    if (availability === "offline" && deviceRef.current) {
+      deviceRef.current.destroy();
+      deviceRef.current = null;
+    }
+  }, [availability, initDevice]);
 
   useEffect(() => {
     return () => {
@@ -79,16 +139,11 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
     if (!device) return;
 
     try {
-      const call = await device.connect({
-        params: { To: dialNumber.trim() },
-      });
+      const call = await device.connect({ params: { To: dialNumber.trim() } });
       callRef.current = call;
 
       call.on("ringing", () => setStatus("ringing"));
-      call.on("accept", () => {
-        setStatus("in-call");
-        startTimer();
-      });
+      call.on("accept", () => { setStatus("in-call"); startTimer(); });
       call.on("disconnect", () => {
         setStatus("idle");
         stopTimer();
@@ -106,6 +161,19 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
     }
   };
 
+  const handleAccept = () => {
+    callRef.current?.accept();
+    setStatus("in-call");
+    startTimer();
+  };
+
+  const handleReject = () => {
+    callRef.current?.reject();
+    setStatus("idle");
+    setIncomingFrom(null);
+    callRef.current = null;
+  };
+
   const handleHangup = () => {
     callRef.current?.disconnect();
     deviceRef.current?.disconnectAll();
@@ -114,24 +182,72 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
     onCallEnd?.();
   };
 
-  const statusBadge: Record<PhoneStatus, { label: string; tone: "slate" | "cyan" | "emerald" | "rose" | "orange" }> = {
-    idle: { label: "Ready", tone: "slate" },
-    connecting: { label: "Connecting…", tone: "cyan" },
-    ringing: { label: "Ringing…", tone: "orange" },
-    "in-call": { label: formatDuration(duration), tone: "emerald" },
-    error: { label: "Error", tone: "rose" },
+  const statusLabel: Record<PhoneStatus, string> = {
+    idle: "Ready",
+    connecting: "Connecting…",
+    ringing: "Ringing…",
+    "in-call": formatDuration(duration),
+    incoming: "Incoming call",
+    error: "Error",
   };
 
-  const { label, tone } = statusBadge[status];
+  const statusTone: Record<PhoneStatus, "slate" | "cyan" | "emerald" | "rose" | "orange"> = {
+    idle: "slate",
+    connecting: "cyan",
+    ringing: "orange",
+    "in-call": "emerald",
+    incoming: "orange",
+    error: "rose",
+  };
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm">
+      {/* Header: name + call status */}
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold">{contactName ?? "Softphone"}</span>
-        <Badge tone={tone}>{label}</Badge>
+        <Badge tone={statusTone[status]}>{statusLabel[status]}</Badge>
       </div>
 
-      {status !== "in-call" && status !== "ringing" && (
+      {/* Availability toggle */}
+      <div className="flex gap-1.5">
+        {(["available", "break", "offline"] as AvailabilityStatus[]).map((s) => (
+          <button
+            key={s}
+            onClick={() => setAvailabilityRemote(s)}
+            className={`flex-1 rounded-md border px-2 py-1 text-xs font-medium capitalize transition-colors ${
+              availability === s
+                ? s === "available"
+                  ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                  : s === "break"
+                  ? "border-orange-400 bg-orange-50 text-orange-700"
+                  : "border-slate-400 bg-slate-100 text-slate-700"
+                : "border-transparent text-muted-foreground hover:border-border"
+            }`}
+          >
+            {s}
+          </button>
+        ))}
+      </div>
+
+      {/* Incoming call screen */}
+      {status === "incoming" && (
+        <div className="flex flex-col gap-2 rounded-lg border border-orange-200 bg-orange-50 p-3">
+          <p className="text-sm font-medium text-orange-800">
+            📞 Incoming from {incomingFrom}
+          </p>
+          <div className="flex gap-2">
+            <Button onClick={handleAccept} className="flex-1 bg-emerald-600 hover:bg-emerald-700">
+              Accept
+            </Button>
+            <Button onClick={handleReject} variant="destructive" className="flex-1">
+              Reject
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Dial pad */}
+      {status !== "in-call" && status !== "ringing" && status !== "incoming" && (
         <Input
           type="tel"
           placeholder="+1 (555) 000-0000"
@@ -142,18 +258,25 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
         />
       )}
 
+      {/* Call / Hangup */}
       {status === "in-call" || status === "ringing" ? (
         <Button variant="destructive" onClick={handleHangup} className="w-full">
           Hang up
         </Button>
-      ) : (
+      ) : status !== "incoming" ? (
         <Button
           onClick={handleCall}
-          disabled={status === "connecting" || !dialNumber.trim()}
+          disabled={status === "connecting" || !dialNumber.trim() || availability === "offline"}
           className="w-full"
         >
           {status === "connecting" ? "Connecting…" : "Call"}
         </Button>
+      ) : null}
+
+      {availability === "offline" && status === "idle" && (
+        <p className="text-center text-xs text-muted-foreground">
+          Set status to Available to make or receive calls
+        </p>
       )}
 
       {error && <p className="text-xs text-destructive">{error}</p>}

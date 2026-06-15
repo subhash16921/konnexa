@@ -46,6 +46,7 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     role: Mapped[str] = mapped_column(String(40), nullable=False, default="staff")
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="active")
+    availability_status: Mapped[str] = mapped_column(String(20), nullable=False, default="offline")
 
     organization: Mapped[Organization] = relationship(back_populates="memberships")
     user: Mapped[User] = relationship(back_populates="memberships")

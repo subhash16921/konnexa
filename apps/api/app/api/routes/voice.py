@@ -5,19 +5,25 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.api.deps import get_current_user, get_organization_id
-from app.models.identity import Membership, User
 from app.core.config import settings
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.models.calls import Call
+from app.models.identity import Membership, User
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 
+VALID_AVAILABILITY = {"available", "busy", "break", "offline"}
+
+
+# ── Token ─────────────────────────────────────────────────────────────────────
 
 @router.get("/token")
 def get_voice_token(
@@ -54,13 +60,47 @@ def get_voice_token(
     return {"token": token.to_jwt(), "identity": identity}
 
 
+# ── Availability ──────────────────────────────────────────────────────────────
+
+class AvailabilityUpdate(BaseModel):
+    status: str
+
+
+@router.patch("/availability")
+def set_availability(
+    body: AvailabilityUpdate,
+    current_user: tuple[User, Membership] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Set the calling agent's availability status."""
+    if body.status not in VALID_AVAILABILITY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"status must be one of: {', '.join(sorted(VALID_AVAILABILITY))}",
+        )
+    _, membership = current_user
+    membership.availability_status = body.status
+    db.commit()
+    return {"availability_status": membership.availability_status}
+
+
+@router.get("/availability")
+def get_availability(
+    current_user: tuple[User, Membership] = Depends(get_current_user),
+) -> dict:
+    """Get the calling agent's current availability status."""
+    _, membership = current_user
+    return {"availability_status": membership.availability_status}
+
+
+# ── TwiML for outbound browser calls ─────────────────────────────────────────
+
 @router.post("/twiml", response_class=PlainTextResponse)
 async def voice_twiml(request: Request) -> PlainTextResponse:
     """
-    TwiML endpoint called by Twilio when a browser-initiated call connects.
-    The `To` parameter contains the destination phone number.
-    `From` on browser calls is a client identity string, not a phone number,
-    so we use the configured Twilio number as the caller ID.
+    TwiML endpoint called by Twilio when a browser-initiated outbound call connects.
+    `From` on browser calls is a client identity string, so we use the configured
+    Twilio number as the caller ID.
     """
     form = dict(await request.form())
     to_number: str = form.get("To", "")
@@ -76,6 +116,64 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
 
     return PlainTextResponse(str(response), media_type="text/xml")
 
+
+# ── TwiML for inbound calls → route to available agent ───────────────────────
+
+@router.post("/twiml/inbound", response_class=PlainTextResponse)
+async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
+    """
+    TwiML endpoint for inbound PSTN calls. Finds the first available agent
+    in the org and routes the call to their browser client via <Dial><Client>.
+    Falls back to a hold message if no agent is available.
+    """
+    form = dict(await request.form())
+    to_number: str = form.get("To", "")
+
+    with SessionLocal() as db:
+        # Find channel account to determine org
+        from app.models.messaging import ChannelAccount
+        account = db.scalars(
+            select(ChannelAccount).where(
+                ChannelAccount.provider_account_id == to_number,
+                ChannelAccount.status == "active",
+            )
+        ).first()
+
+        agent_identity: str | None = None
+        if account:
+            # Find first available agent in this org
+            membership = db.scalars(
+                select(Membership).where(
+                    Membership.organization_id == account.organization_id,
+                    Membership.status == "active",
+                    Membership.availability_status == "available",
+                )
+            ).first()
+            if membership:
+                agent_identity = str(membership.user_id)
+
+    response = VoiceResponse()
+    if agent_identity:
+        dial = Dial(answer_on_bridge=True, action="/v1/voice/twiml/inbound/complete")
+        dial.client(agent_identity)
+        response.append(dial)
+    else:
+        response.say(
+            "All agents are currently unavailable. Please leave a message after the tone "
+            "or call back later."
+        )
+        response.hangup()
+
+    return PlainTextResponse(str(response), media_type="text/xml")
+
+
+@router.post("/twiml/inbound/complete", response_class=PlainTextResponse)
+async def voice_twiml_inbound_complete(request: Request) -> PlainTextResponse:
+    """Called by Twilio when an inbound call ends (action URL from the Dial verb)."""
+    return PlainTextResponse(str(VoiceResponse()), media_type="text/xml")
+
+
+# ── Record outbound call ──────────────────────────────────────────────────────
 
 @router.post("/calls")
 def create_outbound_call(
