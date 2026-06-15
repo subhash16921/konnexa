@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
-async function authHeaders() {
+async function authHeaders(): Promise<Record<string, string>> {
   const cookieStore = await cookies();
   const token = cookieStore.get("token")?.value;
   return token ? { Authorization: `Bearer ${token}` } : {};
