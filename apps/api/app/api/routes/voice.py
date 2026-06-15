@@ -11,6 +11,7 @@ from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.api.deps import get_current_user, get_organization_id
+from app.models.identity import Membership, User
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.calls import Call
@@ -20,28 +21,31 @@ router = APIRouter(prefix="/voice", tags=["voice"])
 
 @router.get("/token")
 def get_voice_token(
-    current_user: dict = Depends(get_current_user),
+    current_user: tuple[User, Membership] = Depends(get_current_user),
     organization_id: uuid.UUID = Depends(get_organization_id),
 ) -> dict:
     """Return a short-lived Twilio Access Token for the browser Voice SDK."""
-    if not settings.twilio_account_sid or not settings.twilio_auth_token:
+    missing = [
+        k for k, v in {
+            "TWILIO_ACCOUNT_SID": settings.twilio_account_sid,
+            "TWILIO_API_KEY_SID": settings.twilio_api_key_sid,
+            "TWILIO_API_KEY_SECRET": settings.twilio_api_key_secret,
+            "TWILIO_TWIML_APP_SID": settings.twilio_twiml_app_sid,
+        }.items() if not v
+    ]
+    if missing:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Twilio credentials not configured",
-        )
-    if not settings.twilio_twiml_app_sid:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="TWILIO_TWIML_APP_SID not configured",
+            detail=f"Missing Twilio config: {', '.join(missing)}",
         )
 
-    identity = str(current_user["sub"])
+    user, _ = current_user
+    identity = str(user.id)
 
     token = AccessToken(
         settings.twilio_account_sid,
-        # API Key SID — for local dev we fall back to account SID + auth token
-        settings.twilio_account_sid,
-        settings.twilio_auth_token,
+        settings.twilio_api_key_sid,
+        settings.twilio_api_key_secret,
         identity=identity,
         ttl=3600,
     )
@@ -76,7 +80,7 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
 @router.post("/calls")
 def create_outbound_call(
     payload: dict,
-    current_user: dict = Depends(get_current_user),
+    current_user: tuple[User, Membership] = Depends(get_current_user),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
 ) -> dict:
