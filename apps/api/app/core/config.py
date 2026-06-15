@@ -2,16 +2,17 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import AnyHttpUrl, Field
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Konnexa API"
     environment: str = "local"
-    api_cors_origins: list[AnyHttpUrl] = Field(default_factory=list)
+    api_cors_origins: str = ""
 
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/konnexa"
     redis_url: str = "redis://localhost:6379/0"
@@ -21,6 +22,10 @@ class Settings(BaseSettings):
     azure_key_vault_url: str | None = None
     applicationinsights_connection_string: str | None = None
 
+    twilio_account_sid: str | None = None
+    twilio_auth_token: str | None = None
+    twilio_validate_webhooks: bool = False  # enable in production
+
 
 @lru_cache
 def get_settings() -> Settings:
@@ -28,4 +33,3 @@ def get_settings() -> Settings:
 
 
 settings = get_settings()
-

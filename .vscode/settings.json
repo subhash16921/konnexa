@@ -11,6 +11,24 @@
             "matchCommandLine": true
         },
         "git remote": true,
-        "git push": true
+        "git push": true,
+        "pip": true,
+        "/^cd /workspaces/konnexa/apps/api && sed -i '/\\^API_CORS_ORIGINS/d' \\.env && python -c \"\nfrom app\\.core\\.config import settings\nprint\\('SID:', settings\\.twilio_account_sid\\[:8\\] \\+ '\\.\\.\\.' if settings\\.twilio_account_sid else 'NOT SET'\\)\nprint\\('Token:', '\\*\\*\\*set\\*\\*\\*' if settings\\.twilio_auth_token else 'NOT SET'\\)\nprint\\('OK'\\)\n\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^cd /workspaces/konnexa/apps/api && python -c \"\nfrom app\\.core\\.config import settings\nprint\\('SID:', settings\\.twilio_account_sid\\[:8\\] \\+ '\\.\\.\\.' if settings\\.twilio_account_sid else 'NOT SET'\\)\nprint\\('Token:', '\\*\\*\\*set\\*\\*\\*' if settings\\.twilio_auth_token else 'NOT SET'\\)\nprint\\('OK'\\)\n\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^cd /workspaces/konnexa/apps/api && python -c \"\nfrom app\\.core\\.config import settings\nprint\\('SID:', settings\\.twilio_account_sid\\[:8\\] \\+ '\\.\\.\\.' if settings\\.twilio_account_sid else 'NOT SET'\\)\nprint\\('Token:', '\\*\\*\\*set\\*\\*\\*' if settings\\.twilio_auth_token else 'NOT SET'\\)\nprint\\('CORS:', settings\\.api_cors_origins\\)\nprint\\('OK'\\)\n\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^cd /workspaces/konnexa/apps/api && python -c \"\nfrom app\\.services\\.twilio import send_sms, send_whatsapp, initiate_call, validate_webhook_signature\nprint\\('All imports OK'\\)\n\"$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "ngrok": true
     }
 }

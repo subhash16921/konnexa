@@ -1,17 +1,29 @@
 from __future__ import annotations
 
+import json
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import app.db.base  # noqa: F401 — registers all SQLAlchemy models so FK metadata is complete
 from app.api.routes import calls, campaigns, contacts, conversations, health, tasks, templates, webhooks
 from app.core.config import settings
+
+
+def _cors_origins() -> list[str]:
+    raw = settings.api_cors_origins.strip()
+    if not raw:
+        return ["http://localhost:3000"]
+    if raw.startswith("["):
+        return json.loads(raw)
+    return [o.strip() for o in raw.split(",") if o.strip()]
+
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[str(origin) for origin in settings.api_cors_origins] or [
-        "http://localhost:3000"],
+    allow_origins=_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
