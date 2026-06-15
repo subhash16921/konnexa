@@ -55,13 +55,16 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
     """
     TwiML endpoint called by Twilio when a browser-initiated call connects.
     The `To` parameter contains the destination phone number.
+    `From` on browser calls is a client identity string, not a phone number,
+    so we use the configured Twilio number as the caller ID.
     """
     form = dict(await request.form())
     to_number: str = form.get("To", "")
+    caller_id: str = settings.twilio_from_number or ""
 
     response = VoiceResponse()
     if to_number:
-        dial = Dial(caller_id=form.get("From", ""), answer_on_bridge=True)
+        dial = Dial(caller_id=caller_id, answer_on_bridge=True)
         dial.number(to_number)
         response.append(dial)
     else:
