@@ -16,7 +16,9 @@ dependencies = [
   "uvicorn[standard]>=0.30.6",
   "PyJWT>=2.8.0",
   "bcrypt>=4.2.0",
-  "email-validator>=2.0"
+  "email-validator>=2.0",
+  "twilio>=9.0.0",
+  "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +34,7 @@ filterwarnings = [
     "ignore::DeprecationWarning:sqlalchemy",
     "ignore::DeprecationWarning:starlette",
 ]
+
 
 [tool.setuptools.packages.find]
 include = ["app*"]

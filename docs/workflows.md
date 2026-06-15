@@ -1,45 +1,51 @@
 # V1 Workflows
 
-## New inquiry follow-up
+## Inbound message routing (WhatsApp / SMS)
 
-1. Create or match `contact` by WhatsApp identity in `contact_channels`.
-2. Open or reuse an active `conversation`.
-3. Store inbound `message` and raw `webhook_event`.
-4. Assign conversation or contact to staff through `assignments`.
-5. Create a `task` when staff action is needed.
+1. Twilio delivers webhook to `/v1/webhooks/twilio`.
+2. Match or create `contact` by channel value in `contact_channels`.
+3. Open or reuse an active `conversation` for that channel type.
+4. Store inbound `message` and raw `webhook_event`.
+5. Assign conversation to an available agent through `assignments`.
+6. Create a `task` when staff action is needed.
 
-## Appointment reminder
+## Outbound message send
 
-1. Find upcoming `appointments`.
-2. Select approved reminder `template`.
-3. Create outbound `message` or campaign recipient execution.
-4. Store provider status in `message_events`.
-5. Update reminder-related task state when required.
+1. Agent composes message in inbox or campaign triggers it.
+2. Create outbound `message` record with status `queued`.
+3. Call Twilio Messages API via the org's subaccount credentials.
+4. Update `message.status` from Twilio status callback.
+5. Store delivery events in `message_events`.
 
-## No-show follow-up
+## Inbound call handling
 
-1. Appointment status changes to `no_show`.
-2. Write `appointment_event`.
-3. Create follow-up `task`.
-4. Send no-show recovery template if consent and policy allow it.
+1. Twilio receives inbound call, delivers webhook to `/v1/webhooks/twilio/voice`.
+2. Create `call` record with direction `inbound`.
+3. Serve TwiML to enqueue or connect to an available agent.
+4. On answer, update `call.status` to `in_progress`, set `answered_at`.
+5. On complete, store `duration_seconds`, `recording_url`, and `ended_at`.
+6. If no answer, create a missed-call follow-up `task`.
 
-## Treatment follow-up
+## Outbound call (click-to-call)
 
-1. Create `treatment_followups` after a treatment appointment.
-2. Queue due follow-ups through Azure Service Bus.
-3. Send template or create staff task depending on treatment rule.
+1. Agent clicks Call on a contact.
+2. Create `call` record with direction `outbound`.
+3. Use Twilio Voice REST API to initiate call from the org's number.
+4. Connect agent via Twilio Voice JS SDK (WebRTC bridge).
+5. On complete, update call record with duration and recording.
 
-## 6-month recall reminder
+## Bulk template campaign (WhatsApp / SMS)
 
-1. `recall_rules` define the interval and template.
-2. Completed appointment creates or refreshes `recall_instances`.
-3. Due recall instances feed campaign or task creation.
+1. Staff selects audience using contact and tag filters.
+2. Create `campaign` with selected `template`.
+3. Materialize contacts into `campaign_recipients`.
+4. Worker sends each recipient through the appropriate channel account.
+5. Track delivery via `message_events` and update `campaign_recipients.status`.
 
-## Bulk template campaign
+## Missed call follow-up task
 
-1. Staff selects a segment through contact, tag, appointment, or recall filters.
-2. Create `campaign`.
-3. Materialize selected contacts into `campaign_recipients`.
-4. Send through the WhatsApp channel account.
-5. Track delivery and replies through messages and message events.
+1. Inbound call reaches `no_answer` or `busy` terminal status.
+2. Worker creates a `task` linked to the contact with priority `high`.
+3. Task body references the call SID for context.
+
 

@@ -4,13 +4,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
-  CalendarDays,
   ClipboardList,
   FileText,
   LayoutDashboard,
   LogOut,
   Megaphone,
   MessageSquareText,
+  Phone,
   Search,
   Settings,
   UsersRound
@@ -23,7 +23,8 @@ import { cn } from "@/lib/utils";
 const nav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/inbox", label: "Inbox", icon: MessageSquareText },
-  { href: "/patients", label: "Patients", icon: UsersRound },
+  { href: "/contacts", label: "Contacts", icon: UsersRound },
+  { href: "/calls", label: "Calls", icon: Phone },
   { href: "/tasks", label: "Tasks", icon: ClipboardList },
   { href: "/templates", label: "Templates", icon: FileText },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
@@ -49,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <p className="text-sm font-semibold">Konnexa</p>
-            <p className="text-xs text-muted-foreground">Dental communication CRM</p>
+            <p className="text-xs text-muted-foreground">CPaaS — Voice · SMS · WhatsApp</p>
           </div>
         </div>
         <nav className="flex flex-col justify-between h-[calc(100vh-4rem)] p-3">
@@ -88,12 +89,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-20 flex min-h-16 items-center gap-3 border-b bg-card/95 px-4 backdrop-blur lg:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Search className="h-4 w-4 text-muted-foreground" />
-            <Input className="max-w-xl border-0 bg-muted shadow-none" placeholder="Search contacts, conversations, campaigns" />
+            <Input className="max-w-xl border-0 bg-muted shadow-none" placeholder="Search contacts, conversations, calls" />
           </div>
-          <Button variant="outline" size="sm">
-            <CalendarDays className="h-4 w-4" />
-            Today
-          </Button>
           <Button variant="ghost" size="icon" aria-label="Notifications">
             <Bell className="h-4 w-4" />
           </Button>

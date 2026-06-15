@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Konnexa",
-  description: "WhatsApp-first communication CRM for dental clinics",
+  description: "CPaaS — Voice, SMS, and WhatsApp on one platform",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

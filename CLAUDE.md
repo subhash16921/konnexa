@@ -1,7 +1,7 @@
 # Konnexa — Claude Code Context
 
 ## What this is
-WhatsApp-first communication CRM for dental clinics. Not a chatbot, not an EMR — a clinic communication system.
+Multi-channel CPaaS (Communications Platform as a Service). Voice calling (PSTN + WebRTC), SMS, and WhatsApp on a single platform. Multi-tenant: each client organisation gets its own Twilio subaccount. Not vertical-specific — the core is generic.
 
 ## Stack
 
@@ -21,34 +21,38 @@ WhatsApp-first communication CRM for dental clinics. Not a chatbot, not an EMR �
 - Azure Database for PostgreSQL
 - Azure Service Bus (async workflows)
 - Azure Managed Redis (cache / idempotency / rate limit)
-- Azure Key Vault (secrets)
+- Azure Key Vault (secrets — including Twilio credentials)
 - Application Insights (monitoring via OpenTelemetry)
+
+## Twilio multi-tenancy
+Each `Organization` gets one Twilio subaccount. Credentials (`account_sid`, `auth_token`) are stored in Azure Key Vault; only the `twilio_subaccount_sid` is stored in the database. Phone numbers are provisioned per org via the Twilio Numbers API.
 
 ## Domain model
 
 ```
 Organization → Contact → Conversation → Message
+                       → Call
                        → Tasks, Notes
-                       → Appointments, Recalls, FollowUps
 ```
 
-### Core modules (generic)
-`organizations` `users` `memberships` `contacts` `contact_channels` `conversations` `messages` `message_events` `notes` `tasks` `tags` `contact_tags` `assignments` `templates` `campaigns` `campaign_recipients` `channel_accounts` `webhook_events` `audit_logs`
+### Modules
+`organizations` `users` `memberships` `contacts` `contact_channels` `conversations` `messages` `message_events` `calls` `notes` `tasks` `tags` `contact_tags` `assignments` `templates` `campaigns` `campaign_recipients` `channel_accounts` `webhook_events` `audit_logs`
 
-### Dental module (on top)
-`appointments` `appointment_events` `recall_rules` `recall_instances` `treatment_followups`
+## Channel types
+- `whatsapp` — WhatsApp Business via Twilio
+- `sms` — SMS via Twilio
+- `voice` — PSTN calls and in-browser WebRTC via Twilio Voice
 
 ## V1 workflows
-1. New inquiry follow-up
-2. Appointment booking status
-3. Appointment reminder
-4. No-show follow-up
-5. Treatment follow-up
-6. 6-month recall reminder
-7. Bulk template campaign to selected patients
+1. Inbound message routing (WhatsApp / SMS)
+2. Outbound message send
+3. Inbound call handling (route to agent)
+4. Outbound call (click-to-call)
+5. Bulk template campaign (WhatsApp / SMS)
+6. Missed call follow-up task
 
 ## V1 screens
-Dashboard · Inbox · Patient detail · Tasks · Templates · Campaigns · Settings
+Dashboard · Inbox · Contacts · Calls · Tasks · Templates · Campaigns · Settings
 
 ## Architecture rules
 - Contacts (not patients) at the core — dental-specific fields live in dental tables
@@ -71,5 +75,6 @@ docker-compose.local.yml
 ## Dev notes
 - Python 3.11+
 - Linter: ruff (line-length 100)
+- Provider SDK: `twilio` Python library
 - Run API: `uvicorn app.main:app --reload` from `apps/api/`
 - Run web: `npm run dev` from `apps/web/`
