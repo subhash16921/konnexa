@@ -28,7 +28,11 @@ class Settings(BaseSettings):
 
     twilio_account_sid: str | None = None
     twilio_auth_token: str | None = None
-    twilio_validate_webhooks: bool = False  # enable in production
+    twilio_api_key_sid: str | None = None       # API Key SID (SK...) for signing Access Tokens
+    twilio_api_key_secret: str | None = None    # API Key Secret
+    twilio_twiml_app_sid: str | None = None     # TwiML App SID for browser Voice SDK
+    twilio_from_number: str | None = None       # Twilio number used as outbound caller ID
+    twilio_validate_webhooks: bool = False      # enable in production
 
 
 @lru_cache

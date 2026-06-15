@@ -226,6 +226,9 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# Claude Code local settings (permissions, not for version control)
+.claude/settings.local.json
+
 # Local config
 .env.local
 .env.development.local

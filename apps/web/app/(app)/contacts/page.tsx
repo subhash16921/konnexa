@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FilePlus2, MessageSquareText, Search, X } from "lucide-react";
+import { FilePlus2, MessageSquareText, Phone, Search, X } from "lucide-react";
 
+import { Softphone } from "@/components/softphone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,7 +46,11 @@ function primaryChannel(contact: Contact) {
   return contact.channels.find((c) => c.is_primary) ?? contact.channels[0] ?? null;
 }
 
-// ── Add Patient Modal ────────────────────────────────────────────────────────
+function voiceChannel(contact: Contact) {
+  return contact.channels.find((c) => c.channel_type === "voice") ?? null;
+}
+
+// ── Add Contact Modal ─────────────────────────────────────────────────────────
 
 interface NewContactModalProps {
   onClose: () => void;
@@ -55,6 +60,7 @@ interface NewContactModalProps {
 function NewContactModal({ onClose, onCreated }: NewContactModalProps) {
   const [displayName, setDisplayName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [phone, setPhone] = useState("");
   const [lifecycle, setLifecycle] = useState("lead");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +77,7 @@ function NewContactModal({ onClose, onCreated }: NewContactModalProps) {
           display_name: displayName,
           lifecycle_stage: lifecycle,
           whatsapp_number: whatsapp || undefined,
+          phone_number: phone || undefined,
         }),
       });
       const data = await res.json();
@@ -90,7 +97,7 @@ function NewContactModal({ onClose, onCreated }: NewContactModalProps) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
       <div className="w-full max-w-sm rounded-xl border bg-background shadow-xl">
         <div className="flex items-center justify-between border-b px-5 py-4">
-          <h2 className="text-base font-semibold">Add patient</h2>
+          <h2 className="text-base font-semibold">Add contact</h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>
@@ -103,11 +110,24 @@ function NewContactModal({ onClose, onCreated }: NewContactModalProps) {
             </label>
             <Input
               id="display-name"
-              placeholder="Dr. Priya Rao"
+              placeholder="Priya Rao"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               required
               autoFocus
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="phone" className="text-sm font-medium">
+              Phone number
+            </label>
+            <Input
+              id="phone"
+              type="tel"
+              placeholder="+91 98765 43210"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
             />
           </div>
 
@@ -150,7 +170,7 @@ function NewContactModal({ onClose, onCreated }: NewContactModalProps) {
               Cancel
             </Button>
             <Button type="submit" className="flex-1" disabled={submitting}>
-              {submitting ? "Saving…" : "Add patient"}
+              {submitting ? "Saving…" : "Add contact"}
             </Button>
           </div>
         </form>
@@ -159,11 +179,21 @@ function NewContactModal({ onClose, onCreated }: NewContactModalProps) {
   );
 }
 
-// ── Contact Detail Panel ─────────────────────────────────────────────────────
+// ── Contact Detail Panel ──────────────────────────────────────────────────────
 
-function ContactDetail({ contact }: { contact: Contact }) {
+interface ContactDetailProps {
+  contact: Contact;
+  onMessage: () => void;
+  messagingLoading: boolean;
+}
+
+function ContactDetail({ contact, onMessage, messagingLoading }: ContactDetailProps) {
   const channel = primaryChannel(contact);
+  const voice = voiceChannel(contact);
   const tone = LIFECYCLE_TONES[contact.lifecycle_stage] ?? "slate";
+  const [showDialer, setShowDialer] = useState(false);
+
+  const dialNumber = voice?.channel_value ?? channel?.channel_value ?? "";
 
   return (
     <div className="space-y-5">
@@ -187,32 +217,30 @@ function ContactDetail({ contact }: { contact: Contact }) {
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
-            <Button variant="outline" size="sm" disabled>
-              Call
-            </Button>
             <Button
+              variant="outline"
               size="sm"
-              disabled={startingConv}
-              onClick={async () => {
-                setStartingConv(true);
-                try {
-                  const res = await fetch("/api/conversations", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ contact_id: contact.id }),
-                  });
-                  if (res.ok) router.push("/inbox");
-                } finally {
-                  setStartingConv(false);
-                }
-              }}
+              onClick={() => setShowDialer((v) => !v)}
             >
+              <Phone className="h-4 w-4" />
+              {showDialer ? "Hide dialer" : "Call"}
+            </Button>
+            <Button size="sm" disabled={messagingLoading} onClick={onMessage}>
               <MessageSquareText className="h-4 w-4" />
-              {startingConv ? "Opening…" : "Message"}
+              {messagingLoading ? "Opening…" : "Message"}
             </Button>
           </div>
         </CardContent>
       </Card>
+
+      {/* Inline softphone */}
+      {showDialer && (
+        <Softphone
+          toNumber={dialNumber}
+          contactName={contact.display_name}
+          onCallEnd={() => setShowDialer(false)}
+        />
+      )}
 
       {/* Info */}
       <Card>
@@ -221,8 +249,8 @@ function ContactDetail({ contact }: { contact: Contact }) {
         </CardHeader>
         <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
           <div>
-            <p className="text-xs font-medium uppercase text-muted-foreground">WhatsApp</p>
-            <p className="mt-0.5">{channel?.channel_value ?? "—"}</p>
+            <p className="text-xs font-medium uppercase text-muted-foreground">Phone</p>
+            <p className="mt-0.5">{voice?.channel_value ?? channel?.channel_value ?? "—"}</p>
           </div>
           <div>
             <p className="text-xs font-medium uppercase text-muted-foreground">Stage</p>
@@ -244,9 +272,9 @@ function ContactDetail({ contact }: { contact: Contact }) {
       {/* Placeholders */}
       <div className="grid gap-5 lg:grid-cols-3">
         {[
-          { title: "Next appointment", body: "No appointment on file" },
-          { title: "Recall", body: "No recall rule active" },
+          { title: "Calls", body: "No calls yet" },
           { title: "Campaign history", body: "No campaigns sent" },
+          { title: "Tasks", body: "No tasks assigned" },
         ].map(({ title, body }) => (
           <Card key={title}>
             <CardHeader>
@@ -281,7 +309,7 @@ function ContactDetail({ contact }: { contact: Contact }) {
   );
 }
 
-// ── Page ─────────────────────────────────────────────────────────────────────
+// ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function PatientsPage() {
   const router = useRouter();
@@ -312,9 +340,25 @@ export default function PatientsPage() {
     setShowModal(false);
   }
 
-  const filtered = contacts.filter((c) =>
-    c.display_name.toLowerCase().includes(search.toLowerCase()) ||
-    c.channels.some((ch) => ch.channel_value.includes(search))
+  async function handleMessage() {
+    if (!selectedId) return;
+    setStartingConv(true);
+    try {
+      const res = await fetch("/api/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contact_id: selectedId }),
+      });
+      if (res.ok) router.push("/inbox");
+    } finally {
+      setStartingConv(false);
+    }
+  }
+
+  const filtered = contacts.filter(
+    (c) =>
+      c.display_name.toLowerCase().includes(search.toLowerCase()) ||
+      c.channels.some((ch) => ch.channel_value.includes(search))
   );
 
   const selected = contacts.find((c) => c.id === selectedId) ?? null;
@@ -326,10 +370,10 @@ export default function PatientsPage() {
       )}
 
       <div className="mb-5 flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-normal">Patients</h1>
+        <h1 className="text-2xl font-semibold tracking-normal">Contacts</h1>
         <Button onClick={() => setShowModal(true)}>
           <FilePlus2 className="h-4 w-4" />
-          Add patient
+          Add contact
         </Button>
       </div>
 
@@ -339,7 +383,7 @@ export default function PatientsPage() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Search patients…"
+              placeholder="Search contacts…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
@@ -351,7 +395,7 @@ export default function PatientsPage() {
               <p className="px-4 py-8 text-center text-sm text-muted-foreground">Loading…</p>
             ) : filtered.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-                {search ? "No patients match your search." : "No patients yet. Add your first one."}
+                {search ? "No contacts match your search." : "No contacts yet. Add your first one."}
               </p>
             ) : (
               <div className="divide-y">
@@ -363,7 +407,7 @@ export default function PatientsPage() {
                       key={contact.id}
                       onClick={() => setSelectedId(contact.id)}
                       className={cn(
-                        "flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted transition-colors",
+                        "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted",
                         selectedId === contact.id && "bg-muted"
                       )}
                     >
@@ -387,11 +431,15 @@ export default function PatientsPage() {
 
         {/* Right: detail panel */}
         {selected ? (
-          <ContactDetail contact={selected} />
+          <ContactDetail
+            contact={selected}
+            onMessage={handleMessage}
+            messagingLoading={startingConv}
+          />
         ) : (
           <Card>
             <CardContent className="py-16 text-center text-sm text-muted-foreground">
-              Select a patient to view their record.
+              Select a contact to view their record.
             </CardContent>
           </Card>
         )}

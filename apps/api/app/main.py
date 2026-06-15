@@ -18,6 +18,7 @@ from app.api.routes import (
     members,
     tasks,
     templates,
+    voice,
     webhooks,
 )
 from app.core.config import settings
@@ -44,6 +45,7 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(auth.router, prefix="/v1")
+app.include_router(appointments.router, prefix="/v1")
 app.include_router(invites.router, prefix="/v1")
 app.include_router(members.router, prefix="/v1")
 app.include_router(contacts.router, prefix="/v1")
@@ -52,4 +54,5 @@ app.include_router(tasks.router, prefix="/v1")
 app.include_router(templates.router, prefix="/v1")
 app.include_router(campaigns.router, prefix="/v1")
 app.include_router(calls.router, prefix="/v1")
+app.include_router(voice.router, prefix="/v1")
 app.include_router(webhooks.router, prefix="/v1")
