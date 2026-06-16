@@ -7,6 +7,7 @@ export async function proxyJSON(
   method: string,
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<NextResponse> {
   const cookieStore = await cookies();
   const token = cookieStore.get("token")?.value;
@@ -20,6 +21,7 @@ export async function proxyJSON(
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     cache: "no-store",
+    signal,
   });
   const data = await res.text();
   return new NextResponse(data, {
@@ -51,6 +53,7 @@ export async function proxyRequest(req: NextRequest, path: string): Promise<Next
     headers,
     body: body as BodyInit | undefined,
     cache: "no-store",
+    signal: req.signal,
   });
   const data = await res.text();
   return new NextResponse(data, {

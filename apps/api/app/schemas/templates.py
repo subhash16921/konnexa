@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, time
+from typing import Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.common import Timestamped
 
@@ -44,6 +45,13 @@ class CampaignCreate(BaseModel):
     amd_enabled: bool = False
     voicemail_recording_url: str | None = None
 
+    @model_validator(mode="after")
+    def calling_hours_order(self) -> Self:
+        if self.calling_hours_start and self.calling_hours_end:
+            if self.calling_hours_start >= self.calling_hours_end:
+                raise ValueError("calling_hours_start must be before calling_hours_end")
+        return self
+
 
 class CampaignUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=180)
@@ -55,6 +63,17 @@ class CampaignUpdate(BaseModel):
     acw_timeout_seconds: int | None = None
     amd_enabled: bool | None = None
     voicemail_recording_url: str | None = None
+
+    @model_validator(mode="after")
+    def calling_hours_order(self) -> Self:
+        if self.calling_hours_start and self.calling_hours_end:
+            if self.calling_hours_start >= self.calling_hours_end:
+                raise ValueError("calling_hours_start must be before calling_hours_end")
+        return self
+
+
+class CampaignStatusUpdate(BaseModel):
+    status: str = Field(min_length=1, max_length=40)
 
 
 class CampaignRead(Timestamped):

@@ -40,6 +40,7 @@ from app.schemas.dialler import (
     SessionCreate,
     SessionRead,
 )
+from app.schemas.templates import CampaignStatusUpdate
 from app.services import twilio as twilio_svc
 from app.services.contact_import import (
     AliasFieldResolver,
@@ -561,7 +562,7 @@ def update_session(
 @router.patch("/campaigns/{campaign_id}/status", response_model=dict)
 def update_campaign_status(
     campaign_id: uuid.UUID,
-    payload: dict,
+    payload: CampaignStatusUpdate,
     auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -576,11 +577,7 @@ def update_campaign_status(
     if not campaign or campaign.organization_id != membership.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
-    new_status = payload.get("status")
-    if not new_status:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="status required"
-        )
+    new_status = payload.status
 
     VALID_TRANSITIONS: dict[str, set[str]] = {
         "draft":     {"active", "archived"},

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { use } from "react";
-import { ArrowLeft, Phone, PhoneOff, Clock, CheckCircle } from "lucide-react";
+import { useParams } from "next/navigation";
+import { ArrowLeft, Phone, PhoneOff, Clock, CheckCircle, AlertTriangle } from "lucide-react";
+import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 
 import type { Call, Device } from "@twilio/voice-sdk";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +52,41 @@ const PHASE_TONE: Record<DiallerPhase, "cyan" | "emerald" | "slate" | "orange" |
   error: "rose",
 };
 
-export default function DiallerPage({ params }: Params) {
+function DiallerErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
+  const routeParams = useParams<{ id: string }>();
+  return (
+    <div className="mx-auto max-w-2xl space-y-5">
+      <div className="rounded-lg border border-rose-200 bg-rose-50 p-6 dark:border-rose-900 dark:bg-rose-950/30">
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-rose-700 dark:text-rose-400">
+              Dialler crashed
+            </h2>
+            <p className="mt-1 text-sm text-rose-600 dark:text-rose-300">
+              {error instanceof Error
+                ? error.message
+                : "An unexpected error occurred. Your session may still be active — check with your supervisor."}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 flex gap-2">
+          <Button variant="outline" size="sm" onClick={resetErrorBoundary}>
+            Try again
+          </Button>
+          <Link href={`/campaigns/${routeParams.id}`}>
+            <Button variant="ghost" size="sm">
+              <ArrowLeft className="h-4 w-4" />
+              Back to campaign
+            </Button>
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DiallerContent({ params }: Params) {
   const { id: campaignId } = use(params);
 
   const [phase, setPhase] = useState<DiallerPhase>("loading");
@@ -508,5 +544,13 @@ export default function DiallerPage({ params }: Params) {
         </p>
       )}
     </div>
+  );
+}
+
+export default function DiallerPage({ params }: Params) {
+  return (
+    <ErrorBoundary FallbackComponent={DiallerErrorFallback}>
+      <DiallerContent params={params} />
+    </ErrorBoundary>
   );
 }
