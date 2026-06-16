@@ -130,8 +130,9 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
     to_number: str = form.get("To", "")
 
     with SessionLocal() as db:
-        # Find channel account to determine org
         from app.models.messaging import ChannelAccount
+
+        # Try to find the org via the called number's channel account
         account = db.scalars(
             select(ChannelAccount).where(
                 ChannelAccount.provider_account_id == to_number,
@@ -140,11 +141,22 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
         ).first()
 
         agent_identity: str | None = None
+
         if account:
-            # Find first available agent in this org
+            # Route within the matched org
             membership = db.scalars(
                 select(Membership).where(
                     Membership.organization_id == account.organization_id,
+                    Membership.status == "active",
+                    Membership.availability_status == "available",
+                )
+            ).first()
+            if membership:
+                agent_identity = str(membership.user_id)
+        else:
+            # No channel account matched — fall back to any available agent across all orgs
+            membership = db.scalars(
+                select(Membership).where(
                     Membership.status == "active",
                     Membership.availability_status == "available",
                 )
