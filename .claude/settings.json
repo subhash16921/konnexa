@@ -24,7 +24,20 @@
       "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/api/dialler/sessions/[id]\")",
       "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/api/dialler/calls/[id]/disposition\")",
       "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/\\(app\\)/campaigns/[id]\")",
-      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/\\(app\\)/campaigns/[id]/dialler\")"
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/\\(app\\)/campaigns/[id]/dialler\")",
+      "Bash(alembic current *)",
+      "Bash(uvicorn app.main:app --port 8000 --reload)",
+      "Bash(echo \"API PID: $!\")",
+      "Bash(curl -s http://localhost:8000/health)",
+      "Bash(curl -s http://localhost:8000/v1/health)",
+      "Bash(curl -s http://localhost:8000/docs)",
+      "Bash(curl -s \"http://localhost:8000/openapi.json\")",
+      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); paths=list\\(d['paths'].keys\\(\\)\\); print\\('Total routes:', len\\(paths\\)\\); print\\('Dialler routes:', [p for p in paths if 'dialler' in p]\\)\")",
+      "Bash(pkill -f \"uvicorn app.main\")",
+      "Bash(uvicorn app.main:app --port 8000)",
+      "Bash(echo \"PID: $!\")",
+      "Bash(fuser 8000/tcp)",
+      "Bash(python3 -c ' *)"
     ],
     "additionalDirectories": [
       "/workspaces/konnexa/apps/web/app/(app)/campaigns",
