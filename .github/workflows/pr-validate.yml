@@ -1,0 +1,40 @@
+name: PR Validate
+run-name: "PR ${{ github.head_ref }} → ${{ github.base_ref }} #${{ github.run_number }}"
+
+on:
+  pull_request:
+    branches: [DEV, SVT, main]
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            api:
+              - 'apps/api/**'
+            web:
+              - 'apps/web/**'
+
+  validate-api:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.api == 'true'
+    uses: subhash16921/shared-workflows/.github/workflows/validation/_validate-python.yml@main
+    with:
+      working-directory: apps/api
+    secrets: inherit
+
+  validate-web:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.web == 'true'
+    uses: subhash16921/shared-workflows/.github/workflows/validation/_validate-nextjs.yml@main
+    with:
+      working-directory: apps/web
+    secrets: inherit

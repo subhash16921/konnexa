@@ -1,0 +1,103 @@
+name: CI — Build & Push
+run-name: "CI ${{ github.ref_name }}.${{ github.run_number }}"
+
+on:
+  push:
+    branches: [DEV, SVT, main]
+
+jobs:
+  # ── Resolve environment and generate the build tag ────────────────────────
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      build-tag: ${{ steps.tag.outputs.build-tag }}
+      environment: ${{ steps.tag.outputs.environment }}
+    steps:
+      - name: Generate build tag
+        id: tag
+        run: |
+          case "${{ github.ref_name }}" in
+            main) ENV="PRD" ;;
+            SVT)  ENV="SVT" ;;
+            *)    ENV="DEV" ;;
+          esac
+          DATE=$(date +%Y%m%d)
+          BUILD_TAG="${DATE}_${ENV}.${{ github.run_number }}"
+          echo "environment=${ENV}"   >> "$GITHUB_OUTPUT"
+          echo "build-tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Build tag: ${BUILD_TAG}"
+
+  # ── Build API image ───────────────────────────────────────────────────────
+  build-api:
+    needs: prepare
+    uses: subhash16921/shared-workflows/.github/workflows/ci/_build-api.yml@main
+    with:
+      image-name: konnexa-api
+      acr-name: konnexaacr
+      working-directory: apps/api
+      build-tag: ${{ needs.prepare.outputs.build-tag }}
+    secrets: inherit
+
+  # ── Build Web image ───────────────────────────────────────────────────────
+  build-web:
+    needs: prepare
+    uses: subhash16921/shared-workflows/.github/workflows/ci/_build-web.yml@main
+    with:
+      image-name: konnexa-web
+      acr-name: konnexaacr
+      working-directory: apps/web
+      build-tag: ${{ needs.prepare.outputs.build-tag }}
+    secrets: inherit
+
+  # ── Apply branch tag + generate build manifest for CD ────────────────────
+  # Equivalent of Apply_branching job with ##vso[build.addbuildtag] in Azure DevOps
+  apply-build-tag:
+    runs-on: ubuntu-latest
+    needs: [prepare, build-api, build-web]
+    steps:
+      - name: Checkout shared-workflows (for scripts)
+        uses: actions/checkout@v4
+        with:
+          repository: subhash16921/shared-workflows
+          path: .shared
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Login to ACR
+        run: az acr login --name konnexaacr
+
+      - name: Pull built images (needed to re-tag)
+        run: |
+          docker pull konnexaacr.azurecr.io/konnexa-api:${{ needs.prepare.outputs.build-tag }}
+          docker pull konnexaacr.azurecr.io/konnexa-web:${{ needs.prepare.outputs.build-tag }}
+
+      - name: Apply ENV-latest branch tag
+        run: bash .shared/scripts/publish-branch-tag.sh
+        env:
+          ACR_NAME: konnexaacr
+          BUILD_TAG: ${{ needs.prepare.outputs.build-tag }}
+          IMAGES: "konnexa-api konnexa-web"
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+
+      - name: Generate build manifest
+        run: bash .shared/scripts/generate-build-manifest.sh
+        env:
+          BUILD_TAG: ${{ needs.prepare.outputs.build-tag }}
+          ACR_NAME: konnexaacr
+          API_IMAGE: konnexa-api
+          WEB_IMAGE: konnexa-web
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_SHA: ${{ github.sha }}
+
+      - name: Upload build manifest for CD
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-manifest
+          path: build-manifest.json
+          retention-days: 7

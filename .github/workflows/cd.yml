@@ -1,0 +1,63 @@
+name: CD — Deploy
+run-name: "CD ${{ github.event.workflow_run.head_branch }}.${{ github.event.workflow_run.run_number }}"
+
+on:
+  workflow_run:
+    workflows: ["CI — Build & Push"]
+    types: [completed]
+    branches: [DEV, SVT, main]
+
+jobs:
+  # ── Gate: only proceed if CI succeeded ───────────────────────────────────
+  # ── Download build manifest and resolve target environment ───────────────
+  download-manifest:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      api-image:   ${{ steps.read.outputs.api-image }}
+      web-image:   ${{ steps.read.outputs.web-image }}
+      environment: ${{ steps.read.outputs.environment }}
+      build-tag:   ${{ steps.read.outputs.build-tag }}
+    steps:
+      - name: Download build manifest from CI run
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ github.event.workflow_run.id }}
+          name: build-manifest
+          path: .
+
+      - name: Read manifest and resolve environment
+        id: read
+        run: |
+          cat build-manifest.json
+          echo "api-image=$(jq -r '.api_image'  build-manifest.json)" >> "$GITHUB_OUTPUT"
+          echo "web-image=$(jq -r '.web_image'  build-manifest.json)" >> "$GITHUB_OUTPUT"
+          echo "build-tag=$(jq -r '.build_tag'  build-manifest.json)" >> "$GITHUB_OUTPUT"
+
+          case "${{ github.event.workflow_run.head_branch }}" in
+            main) echo "environment=PRD" >> "$GITHUB_OUTPUT" ;;
+            SVT)  echo "environment=SVT" >> "$GITHUB_OUTPUT" ;;
+            *)    echo "environment=DEV" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  # ── Deploy API ────────────────────────────────────────────────────────────
+  deploy-api:
+    needs: download-manifest
+    uses: subhash16921/shared-workflows/.github/workflows/cd/_deploy-container-app.yml@main
+    with:
+      environment:    ${{ needs.download-manifest.outputs.environment }}
+      app-name:       konnexa-api
+      image-tag:      ${{ needs.download-manifest.outputs.api-image }}
+      resource-group: konnexa-rg
+    secrets: inherit
+
+  # ── Deploy Web ────────────────────────────────────────────────────────────
+  deploy-web:
+    needs: download-manifest
+    uses: subhash16921/shared-workflows/.github/workflows/cd/_deploy-container-app.yml@main
+    with:
+      environment:    ${{ needs.download-manifest.outputs.environment }}
+      app-name:       konnexa-web
+      image-tag:      ${{ needs.download-manifest.outputs.web-image }}
+      resource-group: konnexa-rg
+    secrets: inherit

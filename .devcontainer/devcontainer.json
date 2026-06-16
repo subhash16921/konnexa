@@ -6,7 +6,8 @@
   "features": {
     "ghcr.io/devcontainers/features/node:1": {
       "version": "20"
-    }
+    },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "forwardPorts": [3000, 8000, 5432, 6379],
   "portsAttributes": {
@@ -34,7 +35,8 @@
         "ms-python.vscode-pylance",
         "anthropic.claude-code",
         "ms-azuretools.vscode-bicep",
-        "openai.chatgpt"
+        "openai.chatgpt",
+        "github.vscode-github-actions"
       ],
       "settings": {
         "python.defaultInterpreterPath": "/usr/local/bin/python",
