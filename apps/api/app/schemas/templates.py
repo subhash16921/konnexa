@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 
 from pydantic import BaseModel, Field
 
@@ -32,15 +32,58 @@ class TemplateRead(Timestamped):
 class CampaignCreate(BaseModel):
     name: str = Field(min_length=1, max_length=180)
     template_id: uuid.UUID | None = None
+    channel_account_id: uuid.UUID | None = None
     audience_filter: dict = Field(default_factory=dict)
     scheduled_at: datetime | None = None
+    campaign_type: str = "whatsapp"
+    calling_hours_start: time | None = None
+    calling_hours_end: time | None = None
+    campaign_timezone: str | None = None
+    max_daily_attempts: int = 3
+    acw_timeout_seconds: int = 30
+    amd_enabled: bool = False
+    voicemail_recording_url: str | None = None
+
+
+class CampaignUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    channel_account_id: uuid.UUID | None = None
+    calling_hours_start: time | None = None
+    calling_hours_end: time | None = None
+    campaign_timezone: str | None = None
+    max_daily_attempts: int | None = None
+    acw_timeout_seconds: int | None = None
+    amd_enabled: bool | None = None
+    voicemail_recording_url: str | None = None
 
 
 class CampaignRead(Timestamped):
     organization_id: uuid.UUID
     template_id: uuid.UUID | None = None
+    channel_account_id: uuid.UUID | None = None
     name: str
+    campaign_type: str
     audience_filter: dict
     status: str
     scheduled_at: datetime | None = None
     sent_at: datetime | None = None
+    calling_hours_start: time | None = None
+    calling_hours_end: time | None = None
+    campaign_timezone: str | None = None
+    max_daily_attempts: int
+    acw_timeout_seconds: int
+    amd_enabled: bool
+    voicemail_recording_url: str | None = None
+
+
+class CampaignRecipientRead(BaseModel):
+    id: uuid.UUID
+    contact_id: uuid.UUID
+    display_name: str | None
+    phone: str | None
+    status: str
+    attempt_count: int
+    daily_attempt_count: int
+    is_dnc: bool
+    last_attempt_at: datetime | None
+    disposition_code: str | None = None

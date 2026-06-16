@@ -99,15 +99,32 @@ def get_availability(
 async def voice_twiml(request: Request) -> PlainTextResponse:
     """
     TwiML endpoint called by Twilio when a browser-initiated outbound call connects.
-    `From` on browser calls is a client identity string, so we use the configured
-    Twilio number as the caller ID.
+
+    Dialler path: if `campaign_call_id` is in the params, the agent browser is joining
+    a power-dialler Conference room instead of making a direct PSTN call.
+
+    Standard path: dials the `To` number directly.
     """
     form = dict(await request.form())
     to_number: str = form.get("To", "")
-    caller_id: str = settings.twilio_from_number or ""
+    campaign_call_id: str = form.get("campaign_call_id", "")
 
     response = VoiceResponse()
-    if to_number:
+
+    if campaign_call_id:
+        # Agent joins the dialler Conference for this call
+        conference_name = f"dialler-{campaign_call_id}"
+        dial = Dial()
+        dial.conference(
+            conference_name,
+            start_conference_on_enter=True,
+            end_conference_on_exit=False,  # agent leaving doesn't end the call
+            wait_url="",
+            muted=False,
+        )
+        response.append(dial)
+    elif to_number:
+        caller_id: str = settings.twilio_from_number or ""
         dial = Dial(caller_id=caller_id, answer_on_bridge=True)
         dial.number(to_number)
         response.append(dial)

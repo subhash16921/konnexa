@@ -75,11 +75,182 @@ def initiate_call(
     return InitiatedCall(twilio_call_sid=call.sid, status=call.status)
 
 
+def initiate_dialler_call(
+    *,
+    from_number: str,
+    to_number: str,
+    twiml_url: str,
+    status_callback_url: str,
+    amd_enabled: bool = False,
+    amd_callback_url: str | None = None,
+    twilio_subaccount_sid: str | None = None,
+) -> InitiatedCall:
+    """Initiate an outbound power-dialler call with optional AMD.
+
+    Uses subaccount credentials when twilio_subaccount_sid is provided
+    (future: fetch subaccount auth_token from Key Vault; for now, uses
+    the master account auth_token to authenticate as the subaccount).
+    """
+    if twilio_subaccount_sid:
+        client = Client(
+            settings.twilio_account_sid,
+            settings.twilio_auth_token,
+            twilio_subaccount_sid,
+        )
+    else:
+        client = _client()
+
+    kwargs: dict = dict(
+        from_=from_number,
+        to=to_number,
+        url=twiml_url,
+        status_callback=status_callback_url,
+        status_callback_event=["initiated", "ringing", "answered", "completed"],
+        status_callback_method="POST",
+    )
+
+    if amd_enabled and amd_callback_url:
+        kwargs["machine_detection"] = "DetectMessageEnd"
+        kwargs["async_amd"] = True
+        kwargs["async_amd_status_callback"] = amd_callback_url
+
+    call = client.calls.create(**kwargs)
+    return InitiatedCall(twilio_call_sid=call.sid, status=call.status)
+
+
 def get_call_status(call_sid: str) -> str:
     """Fetch the current status of a call from Twilio."""
     client = _client()
     call = client.calls(call_sid).fetch()
     return call.status
+
+
+def get_conference_sid_by_name(
+    conference_name: str,
+    twilio_subaccount_sid: str | None = None,
+) -> str | None:
+    """Look up an active conference SID by its friendly name."""
+    if twilio_subaccount_sid:
+        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+    else:
+        client = _client()
+    conferences = client.conferences.list(friendly_name=conference_name, status="in-progress", limit=1)
+    return conferences[0].sid if conferences else None
+
+
+def get_agent_participant_call_sid(
+    conference_sid: str,
+    contact_call_sid: str,
+    twilio_subaccount_sid: str | None = None,
+) -> str | None:
+    """
+    Return the agent's participant call SID in the conference.
+    Identifies the agent as the participant whose call SID is NOT the contact's.
+    """
+    if twilio_subaccount_sid:
+        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+    else:
+        client = _client()
+    participants = client.conferences(conference_sid).participants.list()
+    for p in participants:
+        if p.call_sid != contact_call_sid:
+            return p.call_sid
+    return None
+
+
+@dataclass(frozen=True)
+class ConferenceParticipant:
+    call_sid: str       # participant's call SID (used to update/remove)
+
+
+def add_conference_monitor(
+    *,
+    conference_sid: str,
+    from_number: str,
+    supervisor_identity: str,   # Twilio Client identity (user UUID as string)
+    mode: str,                  # "listen" | "whisper" | "barge"
+    agent_call_sid: str | None = None,
+    twilio_subaccount_sid: str | None = None,
+) -> ConferenceParticipant:
+    """
+    Dial the supervisor's browser into the conference.
+
+    listen:  muted=True
+    whisper: coaching=True, call_sid_to_coach=agent_call_sid
+    barge:   muted=False (everyone hears everyone)
+    """
+    if twilio_subaccount_sid:
+        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+    else:
+        client = _client()
+
+    kwargs: dict = dict(
+        from_=from_number,
+        to=f"client:{supervisor_identity}",
+        early_media=True,
+    )
+
+    if mode == "listen":
+        kwargs["muted"] = True
+    elif mode == "whisper":
+        if not agent_call_sid:
+            raise ValueError("agent_call_sid is required for whisper mode")
+        kwargs["coaching"] = True
+        kwargs["call_sid_to_coach"] = agent_call_sid
+    elif mode == "barge":
+        kwargs["muted"] = False
+    else:
+        raise ValueError(f"Unknown monitor mode: {mode!r}")
+
+    participant = client.conferences(conference_sid).participants.create(**kwargs)
+    return ConferenceParticipant(call_sid=participant.call_sid)
+
+
+def update_conference_monitor(
+    *,
+    conference_sid: str,
+    supervisor_call_sid: str,
+    mode: str,
+    agent_call_sid: str | None = None,
+    twilio_subaccount_sid: str | None = None,
+) -> None:
+    """Change the supervisor's monitoring mode mid-call."""
+    if twilio_subaccount_sid:
+        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+    else:
+        client = _client()
+
+    kwargs: dict = {}
+    if mode == "listen":
+        kwargs["muted"] = True
+        kwargs["coaching"] = False
+    elif mode == "whisper":
+        if not agent_call_sid:
+            raise ValueError("agent_call_sid is required for whisper mode")
+        kwargs["muted"] = False
+        kwargs["coaching"] = True
+        kwargs["call_sid_to_coach"] = agent_call_sid
+    elif mode == "barge":
+        kwargs["muted"] = False
+        kwargs["coaching"] = False
+    else:
+        raise ValueError(f"Unknown monitor mode: {mode!r}")
+
+    client.conferences(conference_sid).participants(supervisor_call_sid).update(**kwargs)
+
+
+def remove_conference_monitor(
+    *,
+    conference_sid: str,
+    supervisor_call_sid: str,
+    twilio_subaccount_sid: str | None = None,
+) -> None:
+    """Remove the supervisor participant from the conference."""
+    if twilio_subaccount_sid:
+        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+    else:
+        client = _client()
+    client.conferences(conference_sid).participants(supervisor_call_sid).delete()
 
 
 def validate_webhook_signature(

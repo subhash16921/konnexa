@@ -19,6 +19,7 @@ dependencies = [
   "email-validator>=2.0",
   "twilio>=9.0.0",
   "python-multipart>=0.0.9",
+  "phonenumbers>=8.13.0",
 ]
 
 [project.optional-dependencies]

@@ -21,8 +21,11 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expiry_hours: int = 8
 
+    api_base_url: str = "http://localhost:8000"  # public-facing URL for Twilio webhooks
+
     azure_service_bus_connection_string: str | None = None
     azure_service_bus_workflow_queue: str = "konnexa-workflows"
+    azure_service_bus_dialler_queue: str = "konnexa-dialler-retries"
     azure_key_vault_url: str | None = None
     applicationinsights_connection_string: str | None = None
 

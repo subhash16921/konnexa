@@ -10,6 +10,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquareText,
+  PhoneCall,
   Phone,
   Search,
   Settings,
@@ -28,6 +29,7 @@ const nav = [
   { href: "/tasks", label: "Tasks", icon: ClipboardList },
   { href: "/templates", label: "Templates", icon: FileText },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+  { href: "/dialler/dashboard", label: "Dialler", icon: PhoneCall },
   { href: "/settings", label: "Settings", icon: Settings }
 ] as const;
 

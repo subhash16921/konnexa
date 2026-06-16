@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -8,15 +9,28 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.core.config import settings
+from app.core.redis import get_redis
 from app.db.session import SessionLocal
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
+from app.models.dialler import CampaignCall, CampaignSession
 from app.models.messaging import ChannelAccount, Conversation, Message
 from app.models.ops import WebhookEvent
+from app.models.templates import Campaign, CampaignRecipient
 from app.schemas.webhooks import WebhookAccepted
 from app.services import twilio as twilio_svc
+from app.services.dialler import (
+    ACW_KEY,
+    AgentStatus,
+    STATS_KEY,
+    agent_state_set,
+    dial_next,
+    _publish,
+)
+from app.services import twilio as _twilio_svc  # aliased to avoid collision
 
 log = logging.getLogger(__name__)
 
@@ -328,6 +342,304 @@ async def twilio_status_callback(request: Request) -> Response:
             if msg:
                 msg.status = message_status
                 db.commit()
+
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Twilio — power dialler webhooks
+# ---------------------------------------------------------------------------
+
+@router.post("/twilio/dialler/twiml/{campaign_call_id}", response_class=PlainTextResponse)
+async def dialler_twiml(
+    campaign_call_id: uuid.UUID,
+    request: Request,
+) -> PlainTextResponse:
+    """
+    TwiML for the contact leg of a power-dialler call.
+    Puts the contact into a Conference room; the agent's browser SDK joins the same room.
+    """
+    form = dict(await request.form())
+    _store_webhook_bg(form.get("CallSid", str(uuid4())), "dialler.twiml", form)
+
+    conference_name = f"dialler-{campaign_call_id}"
+    base = settings.api_base_url.rstrip("/")
+
+    response = VoiceResponse()
+    dial = Dial()
+    dial.conference(
+        conference_name,
+        start_conference_on_enter=True,
+        end_conference_on_exit=True,   # contact hanging up ends the call
+        wait_url="",                   # silence while waiting for agent
+        muted=False,
+        record="record-from-start" if settings.twilio_validate_webhooks else "do-not-record",
+        status_callback=f"{base}/v1/webhooks/twilio/dialler/conference-status",
+        status_callback_event="start join leave end",
+        status_callback_method="POST",
+    )
+    response.append(dial)
+    return PlainTextResponse(str(response), media_type="text/xml")
+
+
+def _store_webhook_bg(event_id: str, event_type: str, payload: dict) -> None:
+    """Fire-and-forget webhook storage — used where we can't inject DB."""
+    with SessionLocal() as db:
+        event = WebhookEvent(
+            provider="twilio",
+            provider_event_id=event_id,
+            event_type=event_type,
+            received_at=datetime.now(UTC),
+            raw_payload=payload,
+        )
+        db.add(event)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+
+
+@router.post("/twilio/dialler/status", status_code=204)
+async def dialler_status_callback(request: Request) -> Response:
+    """
+    Handles call-status events for power-dialler outbound calls.
+
+    in-progress  → create Call record, link to CampaignCall, set agent on_call
+    completed
+    no-answer    → update Call record, start ACW timer, set agent acw
+    busy
+    failed
+    """
+    form = dict(await request.form())
+    call_sid: str = form.get("CallSid", "")
+    call_status: str = form.get("CallStatus", "")
+
+    if not call_sid:
+        return Response(status_code=204)
+
+    r = get_redis()
+
+    with SessionLocal() as db:
+        # Look up dialler metadata stored by dial_next
+        meta_key = f"dialler:twilio:{call_sid}"
+        meta = r.hgetall(meta_key)
+        if not meta:
+            # Not a dialler call — ignore (handled by general status webhook)
+            return Response(status_code=204)
+
+        campaign_call_id = uuid.UUID(meta["campaign_call_id"])
+        session_id       = uuid.UUID(meta["session_id"])
+        org_id           = uuid.UUID(meta["org_id"])
+        recipient_id     = uuid.UUID(meta["recipient_id"])
+
+        campaign_call = db.get(CampaignCall, campaign_call_id)
+        session       = db.get(CampaignSession, session_id)
+        recipient     = db.get(CampaignRecipient, recipient_id)
+        campaign      = db.get(Campaign, campaign_call.campaign_id) if campaign_call else None
+
+        if not campaign_call or not session:
+            return Response(status_code=204)
+
+        _store_webhook(
+            db,
+            provider_event_id=f"{call_sid}-{call_status}",
+            event_type="dialler.call.status",
+            raw=form,
+            organization_id=org_id,
+        )
+
+        if call_status == "in-progress":
+            # Create the Call record and link it
+            existing_call = db.scalar(
+                select(Call).where(Call.twilio_call_sid == call_sid)
+            )
+            if not existing_call:
+                contact_id = recipient.contact_id if recipient else None
+                call = Call(
+                    organization_id=org_id,
+                    contact_id=contact_id,
+                    direction="outbound",
+                    call_type="pstn",
+                    status="in-progress",
+                    twilio_call_sid=call_sid,
+                    from_number=form.get("From"),
+                    to_number=form.get("To"),
+                    started_at=datetime.now(UTC),
+                    agent_user_id=session.agent_user_id,
+                    campaign_call_id=campaign_call_id,
+                    conference_sid=form.get("ConferenceSid"),
+                    payload=form,
+                )
+                db.add(call)
+                db.flush()
+                campaign_call.call_id = call.id
+
+            # Update recipient counters (if not already done in dial_next)
+            if recipient:
+                recipient.last_attempt_at = datetime.now(UTC)
+
+            agent_state_set(
+                r,
+                session.agent_user_id,
+                status=AgentStatus.on_call.value,
+                current_campaign_call_id=str(campaign_call_id),
+            )
+            r.hincrby(STATS_KEY.format(session.campaign_id), "connected", 1)
+
+            _publish(r, org_id, {
+                "type":       "call_started",
+                "agent_id":   str(session.agent_user_id),
+                "call_sid":   call_sid,
+                "campaign_id": str(session.campaign_id),
+            })
+
+        elif call_status in ("completed", "no-answer", "busy", "failed", "canceled"):
+            # Update the Call record
+            call = db.scalar(select(Call).where(Call.twilio_call_sid == call_sid))
+            if call:
+                call.status = call_status
+                duration_raw = form.get("CallDuration")
+                if duration_raw:
+                    call.duration_seconds = int(duration_raw)
+                call.ended_at = datetime.now(UTC)
+
+            acw_timeout = campaign.acw_timeout_seconds if campaign else 30
+
+            # Start ACW timer — expiry will trigger dial_next via worker (B9)
+            r.set(ACW_KEY.format(campaign_call_id), "1", ex=acw_timeout)
+
+            agent_state_set(
+                r,
+                session.agent_user_id,
+                status=AgentStatus.acw.value,
+                current_campaign_call_id=str(campaign_call_id),
+            )
+
+            duration = int(form.get("CallDuration", 0) or 0)
+            _publish(r, org_id, {
+                "type":             "call_ended",
+                "agent_id":         str(session.agent_user_id),
+                "call_status":      call_status,
+                "duration_seconds": duration,
+                "campaign_id":      str(session.campaign_id),
+            })
+
+            # Clean up the Twilio-SID lookup key now that the call is done
+            r.delete(meta_key)
+
+        db.commit()
+
+    return Response(status_code=204)
+
+
+@router.post("/twilio/dialler/amd", status_code=204)
+async def dialler_amd_callback(request: Request) -> Response:
+    """
+    AMD (Answering Machine Detection) result callback.
+    On machine detection: play voicemail, skip ACW, auto-advance.
+    On human detection: no action — status callback drives normal ACW flow.
+    """
+    form = dict(await request.form())
+    call_sid    = form.get("CallSid", "")
+    answered_by = form.get("AnsweredBy", "")  # human | machine_end_beep | machine_end_silence | ...
+
+    MACHINE_OUTCOMES = {"machine_end_beep", "machine_end_silence", "machine_end_other", "machine_start"}
+
+    if answered_by not in MACHINE_OUTCOMES:
+        return Response(status_code=204)
+
+    r = get_redis()
+    meta = r.hgetall(f"dialler:twilio:{call_sid}")
+    if not meta:
+        return Response(status_code=204)
+
+    campaign_call_id = uuid.UUID(meta["campaign_call_id"])
+    session_id       = uuid.UUID(meta["session_id"])
+    org_id           = uuid.UUID(meta["org_id"])
+
+    with SessionLocal() as db:
+        campaign_call = db.get(CampaignCall, campaign_call_id)
+        session       = db.get(CampaignSession, session_id)
+
+        if not campaign_call or not session:
+            return Response(status_code=204)
+
+        _store_webhook(
+            db,
+            provider_event_id=f"{call_sid}-amd-{answered_by}",
+            event_type="dialler.amd",
+            raw=form,
+            organization_id=org_id,
+        )
+
+        campaign = db.get(Campaign, campaign_call.campaign_id)
+
+        # Play voicemail if configured
+        if campaign and campaign.voicemail_recording_url and campaign_call.call_id:
+            call = db.get(Call, campaign_call.call_id)
+            if call:
+                try:
+                    from twilio.rest import Client
+                    client = Client(
+                        settings.twilio_account_sid, settings.twilio_auth_token
+                    )
+                    # Update the call's TwiML to play voicemail then hang up
+                    response = VoiceResponse()
+                    response.play(campaign.voicemail_recording_url)
+                    response.hangup()
+                    client.calls(call_sid).update(twiml=str(response))
+                except Exception as exc:
+                    log.warning("Voicemail drop failed for %s: %s", call_sid, exc)
+
+        # Auto-disposition as voicemail, skip ACW
+        campaign_call.disposition_code = "voicemail_left"
+        campaign_call.acw_started_at = datetime.now(UTC)
+        campaign_call.acw_completed_at = datetime.now(UTC)
+
+        # Remove inflight guard
+        from app.services.dialler import INFLIGHT_KEY
+        r.srem(INFLIGHT_KEY.format(campaign_call.campaign_id), str(campaign_call.campaign_recipient_id))
+
+        agent_state_set(r, session.agent_user_id, status=AgentStatus.idle.value)
+
+        db.commit()
+
+        # Dial the next contact immediately (no ACW wait)
+        dial_next(db, r, session)
+
+    return Response(status_code=204)
+
+
+@router.post("/twilio/dialler/conference-status", status_code=204)
+async def dialler_conference_status(request: Request) -> Response:
+    """
+    Conference status callback — receives events for all dialler conferences.
+    Used to capture the ConferenceSid (not sent in call status callbacks)
+    so it can be stored for supervisor monitoring.
+    """
+    form = dict(await request.form())
+    event          = form.get("StatusCallbackEvent", "")
+    conference_sid = form.get("ConferenceSid", "")
+    conference_name = form.get("FriendlyName", "")
+
+    if not conference_sid or not conference_name.startswith("dialler-"):
+        return Response(status_code=204)
+
+    raw_id = conference_name.removeprefix("dialler-")
+    try:
+        campaign_call_id = uuid.UUID(raw_id)
+    except ValueError:
+        return Response(status_code=204)
+
+    # On conference-start or first participant join, store the ConferenceSid on the Call record
+    if event in ("conference-start", "participant-join"):
+        with SessionLocal() as db:
+            campaign_call = db.get(CampaignCall, campaign_call_id)
+            if campaign_call and campaign_call.call_id:
+                call = db.get(Call, campaign_call.call_id)
+                if call and not call.conference_sid:
+                    call.conference_sid = conference_sid
+                    db.commit()
 
     return Response(status_code=204)
 
