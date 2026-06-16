@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone, time as dtime
-from enum import Enum
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from datetime import time as dtime
+from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import redis
@@ -21,7 +22,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.dialler import CampaignCall, CampaignSession, DNCEntry
 from app.models.messaging import ChannelAccount
@@ -43,7 +43,7 @@ INFLIGHT_TTL     = 4 * 3600   # max call duration; auto-cleans stuck entries aft
 DNC_TTL          = 60          # seconds — short enough that manual removes propagate quickly
 
 
-class AgentStatus(str, Enum):
+class AgentStatus(StrEnum):
     idle      = "idle"
     dialling  = "dialling"
     on_call   = "on_call"
@@ -75,11 +75,11 @@ def calling_hours_ok(campaign: Campaign, contact_timezone: str | None = None) ->
     """
     if campaign.calling_hours_start is None or campaign.calling_hours_end is None:
         # No restriction configured — still enforce TCPA floor
-        tz = _resolve_tz(contact_timezone) or _resolve_tz(campaign.campaign_timezone) or timezone.utc
+        tz = _resolve_tz(contact_timezone) or _resolve_tz(campaign.campaign_timezone) or UTC
         now_t = datetime.now(tz).time().replace(tzinfo=None)
         return TCPA_START <= now_t <= TCPA_END
 
-    tz = _resolve_tz(contact_timezone) or _resolve_tz(campaign.campaign_timezone) or timezone.utc
+    tz = _resolve_tz(contact_timezone) or _resolve_tz(campaign.campaign_timezone) or UTC
     now_t = datetime.now(tz).time().replace(tzinfo=None)
 
     # Campaign config bounded by TCPA
@@ -167,7 +167,7 @@ def _publish(r: redis.Redis, org_id: uuid.UUID, event: dict) -> None:
 
 @dataclass
 class DialResult:
-    action: str                        # "dialling" | "queue_empty" | "hours_blocked" | "skipped_all"
+    action: str  # "dialling" | "queue_empty" | "hours_blocked" | "skipped_all"
     campaign_call_id: uuid.UUID | None = None
     twilio_call_sid: str | None = None
     skipped_count: int = 0
@@ -284,8 +284,14 @@ def dial_next(
             continue
 
         # Get from-number (campaign channel account)
-        channel_account = db.get(ChannelAccount, campaign.channel_account_id) if campaign.channel_account_id else None
-        from_number = channel_account.provider_account_id if channel_account else settings.twilio_from_number
+        channel_account = (
+            db.get(ChannelAccount, campaign.channel_account_id)
+            if campaign.channel_account_id else None
+        )
+        from_number = (
+            channel_account.provider_account_id
+            if channel_account else settings.twilio_from_number
+        )
         if not from_number:
             return DialResult(action="queue_empty", reason="No from-number configured on campaign")
 
@@ -328,7 +334,10 @@ def dial_next(
                 twiml_url=f"{base}/v1/webhooks/twilio/dialler/twiml/{campaign_call.id}",
                 status_callback_url=f"{base}/v1/webhooks/twilio/dialler/status",
                 amd_enabled=campaign.amd_enabled,
-                amd_callback_url=f"{base}/v1/webhooks/twilio/dialler/amd" if campaign.amd_enabled else None,
+                amd_callback_url=(
+                    f"{base}/v1/webhooks/twilio/dialler/amd"
+                    if campaign.amd_enabled else None
+                ),
                 twilio_subaccount_sid=subaccount_sid,
             )
         except Exception as exc:
@@ -357,7 +366,7 @@ def dial_next(
         # Update recipient counters
         recipient.attempt_count += 1
         recipient.daily_attempt_count += 1
-        recipient.last_attempt_at = datetime.now(timezone.utc)
+        recipient.last_attempt_at = datetime.now(UTC)
         recipient.status = "dialling"
 
         # Update campaign stats
@@ -365,7 +374,7 @@ def dial_next(
         r.hincrby(STATS_KEY.format(session.campaign_id), "pending", -1)
 
         # Update session last_active_at
-        session.last_active_at = datetime.now(timezone.utc)
+        session.last_active_at = datetime.now(UTC)
 
         db.commit()
 
@@ -390,4 +399,8 @@ def dial_next(
 
     # Exhausted skip limit without finding a dialable contact
     agent_state_set(r, session.agent_user_id, status=AgentStatus.idle.value)
-    return DialResult(action="skipped_all", skipped_count=skipped, reason="All popped contacts were skipped")
+    return DialResult(
+        action="skipped_all",
+        skipped_count=skipped,
+        reason="All popped contacts were skipped",
+    )
