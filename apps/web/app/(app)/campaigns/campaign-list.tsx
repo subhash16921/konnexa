@@ -119,8 +119,10 @@ export function CampaignList({ initialCampaigns }: Props) {
       body: JSON.stringify({ status: newStatus }),
     });
     if (res.ok) {
-      const updated: Campaign = await res.json();
-      setCampaigns((cs) => cs.map((c) => (c.id === campaignId ? updated : c)));
+      // API returns {status, queue_loaded} — not a Campaign. Optimistic local update.
+      setCampaigns((cs) =>
+        cs.map((c) => (c.id === campaignId ? { ...c, status: newStatus } : c))
+      );
     }
   }
 

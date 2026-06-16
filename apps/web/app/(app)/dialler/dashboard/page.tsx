@@ -43,7 +43,7 @@ export default function SupervisorDashboard() {
     const es = new EventSource("/api/dialler/dashboard/stream");
     esRef.current = es;
 
-    es.onopen = () => setConnected(true);
+    es.onopen = () => { setConnected(true); setError(null); };
 
     es.onmessage = (e) => {
       try {

@@ -3,10 +3,9 @@ Dialler routes: CSV contact upload, DNC management, disposition codes, agent ses
 """
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timezone
-
 import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
 
 import redis as redis_lib
 import redis.asyncio as aioredis
@@ -15,13 +14,12 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.permissions import ROLE_HIERARCHY, require_min_role, require_role
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.calls import Call
-from app.models.crm import Task
+from app.models.crm import ContactChannel, Task
 from app.models.dialler import CampaignCall, CampaignSession, DispositionCode, DNCEntry
 from app.models.identity import Membership, User
 from app.models.messaging import ChannelAccount
@@ -51,10 +49,10 @@ from app.services.contact_import import (
 )
 from app.services.dialler import (
     ACW_KEY,
-    AgentStatus,
     DASHBOARD_CH,
     INFLIGHT_KEY,
     STATS_KEY,
+    AgentStatus,
     agent_state_clear,
     agent_state_get,
     agent_state_set,
@@ -271,7 +269,10 @@ def upload_dnc_csv(
     for raw in raw_rows:
         # Accept any column named phone / mobile / number / etc.
         phone_raw = next(
-            (v for k, v in raw.items() if k.strip().lower() in {"phone", "mobile", "number", "telephone"} and v),
+            (
+                v for k, v in raw.items()
+                if k.strip().lower() in {"phone", "mobile", "number", "telephone"} and v
+            ),
             None,
         )
         if not phone_raw:
@@ -385,7 +386,9 @@ def update_disposition_code(
 
     code = db.get(DispositionCode, code_id)
     if not code or code.organization_id != org_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Disposition code not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Disposition code not found"
+        )
 
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(code, field, value)
@@ -411,7 +414,9 @@ def delete_disposition_code(
 
     code = db.get(DispositionCode, code_id)
     if not code or code.organization_id != org_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Disposition code not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Disposition code not found"
+        )
 
     db.delete(code)
     db.commit()
@@ -457,7 +462,7 @@ def create_session(
             detail="Campaign calling hours have not started yet or have ended for today.",
         )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     session = CampaignSession(
         organization_id=membership.organization_id,
         campaign_id=payload.campaign_id,
@@ -514,17 +519,21 @@ def update_session(
     if rank < 2 and session.agent_user_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     if payload.action == "pause":
         if session.status != "active":
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is not active")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Session is not active"
+            )
         session.status = "paused"
         agent_state_set(r, session.agent_user_id, status=AgentStatus.paused.value)
 
     elif payload.action == "resume":
         if session.status != "paused":
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is not paused")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Session is not paused"
+            )
         session.status = "active"
         session.last_active_at = now
         db.commit()
@@ -535,7 +544,9 @@ def update_session(
 
     elif payload.action == "end":
         if session.status == "ended":
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session already ended")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Session already ended"
+            )
         session.status = "ended"
         session.ended_at = now
         agent_state_clear(r, session.agent_user_id)
@@ -567,7 +578,9 @@ def update_campaign_status(
 
     new_status = payload.get("status")
     if not new_status:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="status required")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="status required"
+        )
 
     VALID_TRANSITIONS: dict[str, set[str]] = {
         "draft":     {"active", "archived"},
@@ -645,7 +658,7 @@ def submit_disposition(
             detail=f"Unknown disposition code: {payload.code!r}",
         )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Record disposition on campaign_call
     campaign_call.disposition_code = payload.code
@@ -660,7 +673,6 @@ def submit_disposition(
         if recipient:
             recipient.is_dnc = True
             # Find the contact's voice channel to get the phone
-            from app.models.crm import ContactChannel  # noqa: PLC0415
             channel = db.scalar(
                 select(ContactChannel).where(
                     ContactChannel.contact_id == recipient.contact_id,
@@ -698,7 +710,7 @@ def submit_disposition(
             contact_id=contact_id,
             conversation_id=None,
             assigned_to_user_id=user.id,
-            title=f"Call back — campaign follow-up",
+            title="Call back — campaign follow-up",
             status="open",
             priority="normal",
             due_at=payload.scheduled_callback_at,
@@ -713,7 +725,6 @@ def submit_disposition(
             and campaign_call.attempt_number < disp_code.max_retries
             and not recipient.is_dnc
         ):
-            from datetime import timedelta  # noqa: PLC0415
             retry_at = now + timedelta(minutes=disp_code.retry_after_min)
             recipient.next_retry_at = retry_at
             recipient.status = "pending"
@@ -752,7 +763,9 @@ def _resolve_conference(call: Call, subaccount_sid: str | None) -> str:
     # Conference SID not yet written by the status callback — look up by name
     campaign_call_id = call.campaign_call_id
     if not campaign_call_id:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Call has no conference_sid yet")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Call has no conference_sid yet"
+        )
     name = f"dialler-{campaign_call_id}"
     sid = twilio_svc.get_conference_sid_by_name(name, twilio_subaccount_sid=subaccount_sid)
     if not sid:
@@ -832,7 +845,7 @@ def start_monitor(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Twilio error: {exc}",
-        )
+        ) from exc
 
     # Persist supervisor state in call payload
     call.payload = {
@@ -906,7 +919,9 @@ def update_monitor(
             twilio_subaccount_sid=subaccount_sid,
         )
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Twilio error: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Twilio error: {exc}"
+        ) from exc
 
     call.payload = {**call.payload, "monitor_mode": payload.mode}
     db.commit()
@@ -929,7 +944,9 @@ def stop_monitor(
 
     supervisor_call_sid = call.payload.get("supervisor_participant_sid")
     if not supervisor_call_sid:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active monitor on this call")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No active monitor on this call"
+        )
 
     subaccount_sid = _get_subaccount_sid(db, call)
     conference_sid = call.conference_sid or call.payload.get("conference_sid")
@@ -943,7 +960,9 @@ def stop_monitor(
             twilio_subaccount_sid=subaccount_sid,
         )
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Twilio error: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Twilio error: {exc}"
+        ) from exc
 
     # Clear supervisor state from call payload
     updated = {k: v for k, v in call.payload.items()

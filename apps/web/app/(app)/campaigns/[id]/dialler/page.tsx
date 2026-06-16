@@ -150,6 +150,18 @@ export default function DiallerPage({ params }: Params) {
       setError(err.message);
       setPhase("error");
     });
+    // Refresh token before it expires (Twilio fires this ~3 min before expiry)
+    device.on("tokenWillExpire", async () => {
+      try {
+        const r = await fetch("/api/voice/token");
+        if (r.ok) {
+          const { token: newToken } = await r.json();
+          device.updateToken(newToken);
+        }
+      } catch {
+        // non-fatal; the device will eventually error if token expires
+      }
+    });
     await device.register();
     deviceRef.current = device;
     return device;
@@ -244,6 +256,18 @@ export default function DiallerPage({ params }: Params) {
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [sessionId, acwTimeout, connectToConference, startAcwTimer]);
+
+  // Unregister the Twilio Device when the component unmounts (e.g. user navigates away
+  // without explicitly ending the session), so no zombie WebSocket connection is left open.
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+      if (callTimerRef.current) clearInterval(callTimerRef.current);
+      if (acwTimerRef.current) clearInterval(acwTimerRef.current);
+      deviceRef.current?.unregister();
+      deviceRef.current = null;
+    };
+  }, []);
 
   async function startSession() {
     setPhase("starting");
