@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Ban } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,7 +26,11 @@ export function AddDNCForm({ orgId }: { orgId: string }) {
     if (res.ok) {
       setPhone("");
       setReason("");
+      toast.success(`${phone} added to DNC list`);
       router.refresh();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.detail ?? "Failed to add to DNC list");
     }
     setPending(false);
   }

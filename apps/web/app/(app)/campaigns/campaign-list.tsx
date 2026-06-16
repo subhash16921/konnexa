@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Megaphone, Phone, MessageSquare, Plus, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -105,8 +106,11 @@ export function CampaignList({ initialCampaigns }: Props) {
         amd_enabled: false,
         voicemail_recording_url: "",
       });
+      toast.success("Campaign created");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create campaign");
+      const msg = err instanceof Error ? err.message : "Failed to create campaign";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -123,6 +127,11 @@ export function CampaignList({ initialCampaigns }: Props) {
       setCampaigns((cs) =>
         cs.map((c) => (c.id === campaignId ? { ...c, status: newStatus } : c))
       );
+      const label: Record<string, string> = { active: "activated", paused: "paused" };
+      toast.success(`Campaign ${label[newStatus] ?? newStatus}`);
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.detail ?? `Failed to update status`);
     }
   }
 

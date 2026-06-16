@@ -1,23 +1,31 @@
+import { randomUUID } from "crypto";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
 const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+
+function requestId(req?: NextRequest): string {
+  return req?.headers.get("x-request-id") ?? randomUUID();
+}
 
 export async function proxyJSON(
   method: string,
   path: string,
   body?: unknown,
   signal?: AbortSignal,
+  req?: NextRequest,
 ): Promise<NextResponse> {
   const cookieStore = await cookies();
   const token = cookieStore.get("token")?.value;
   if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const rid = requestId(req);
   const res = await fetch(`${API}/v1${path}`, {
     method,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
+      "X-Request-ID": rid,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     cache: "no-store",
@@ -26,7 +34,10 @@ export async function proxyJSON(
   const data = await res.text();
   return new NextResponse(data, {
     status: res.status,
-    headers: { "Content-Type": res.headers.get("content-type") ?? "application/json" },
+    headers: {
+      "Content-Type": res.headers.get("content-type") ?? "application/json",
+      "X-Request-ID": rid,
+    },
   });
 }
 
@@ -35,8 +46,12 @@ export async function proxyRequest(req: NextRequest, path: string): Promise<Next
   const token = cookieStore.get("token")?.value;
   if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const rid = requestId(req);
   const contentType = req.headers.get("content-type") ?? "";
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    "X-Request-ID": rid,
+  };
   if (!contentType.startsWith("multipart/")) {
     headers["Content-Type"] = contentType || "application/json";
   }
@@ -58,7 +73,10 @@ export async function proxyRequest(req: NextRequest, path: string): Promise<Next
   const data = await res.text();
   return new NextResponse(data, {
     status: res.status,
-    headers: { "Content-Type": res.headers.get("content-type") ?? "application/json" },
+    headers: {
+      "Content-Type": res.headers.get("content-type") ?? "application/json",
+      "X-Request-ID": rid,
+    },
   });
 }
 

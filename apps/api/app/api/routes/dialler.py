@@ -51,6 +51,8 @@ from app.services.contact_import import (
 from app.services.dialler import (
     ACW_KEY,
     DASHBOARD_CH,
+    DNC_KEY,
+    DNC_TTL,
     INFLIGHT_KEY,
     STATS_KEY,
     AgentStatus,
@@ -161,6 +163,7 @@ def add_dnc_entry(
         require_role("owner", "admin", "supervisor")
     ),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> DNCEntry:
     user, membership = auth
     if membership.organization_id != org_id:
@@ -195,6 +198,13 @@ def add_dnc_entry(
     db.add(entry)
     db.commit()
     db.refresh(entry)
+    # Update cache immediately so the next dial_next sees the new entry.
+    try:
+        dnc_key = DNC_KEY.format(org_id)
+        r.sadd(dnc_key, e164)
+        r.expire(dnc_key, DNC_TTL)
+    except Exception:
+        pass
     return entry
 
 
@@ -209,6 +219,7 @@ def remove_dnc_entry(
         require_role("owner", "admin")
     ),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> None:
     _, membership = auth
     if membership.organization_id != org_id:
@@ -228,6 +239,10 @@ def remove_dnc_entry(
 
     db.delete(entry)
     db.commit()
+    try:
+        r.srem(DNC_KEY.format(org_id), lookup)
+    except Exception:
+        pass
 
 
 @router.post(
@@ -242,6 +257,7 @@ def upload_dnc_csv(
         require_role("owner", "admin")
     ),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> dict:
     user, membership = auth
     if membership.organization_id != org_id:
@@ -302,6 +318,11 @@ def upload_dnc_csv(
         added += 1
 
     db.commit()
+    # Bust the DNC cache so the next dial picks up the new entries.
+    try:
+        r.delete(DNC_KEY.format(org_id))
+    except Exception:
+        pass
 
     return {
         "total_rows": len(raw_rows),

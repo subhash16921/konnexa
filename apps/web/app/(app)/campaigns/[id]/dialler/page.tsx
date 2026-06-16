@@ -6,6 +6,7 @@ import { use } from "react";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Phone, PhoneOff, Clock, CheckCircle, AlertTriangle } from "lucide-react";
 import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
+import { toast } from "sonner";
 
 import type { Call, Device } from "@twilio/voice-sdk";
 import { Badge } from "@/components/ui/badge";
@@ -323,7 +324,9 @@ function DiallerContent({ params }: Params) {
       setPhase("waiting");
       await initDevice();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to start session");
+      const msg = err instanceof Error ? err.message : "Failed to start session";
+      setError(msg);
+      toast.error(msg);
       setPhase("no_session");
     }
   }
@@ -384,9 +387,12 @@ function DiallerContent({ params }: Params) {
       setDispositionNote("");
       setCallbackAt("");
       if (acwTimerRef.current) clearInterval(acwTimerRef.current);
+      toast.success("Disposition saved");
       setPhase("waiting");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit disposition");
+      const msg = err instanceof Error ? err.message : "Failed to submit disposition";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }

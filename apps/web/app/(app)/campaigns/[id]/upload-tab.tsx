@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -34,9 +35,12 @@ export function UploadTab({ campaignId }: { campaignId: string }) {
       setUploadResult(data);
       setUploadFile(null);
       if (fileRef.current) fileRef.current.value = "";
+      toast.success(`Uploaded — ${data.added ?? 0} contacts added`);
       router.refresh();
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+      const msg = err instanceof Error ? err.message : "Upload failed";
+      setUploadError(msg);
+      toast.error(msg);
     } finally {
       setUploading(false);
     }

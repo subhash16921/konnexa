@@ -36,8 +36,11 @@ STATS_KEY      = "campaign:{}:stats"        # Hash
 AGENT_KEY      = "agent:{}:dialler"         # Hash
 ACW_KEY        = "acw:{}"                   # String (TTL)
 DASHBOARD_CH   = "org:{}:dashboard"         # Pub/Sub channel
+DNC_KEY        = "dnc:{}"                   # Set<e164_phone>
 
-AGENT_STATE_TTL = 8 * 3600  # 8 hours
+AGENT_STATE_TTL  = 8 * 3600   # 8 hours
+INFLIGHT_TTL     = 4 * 3600   # max call duration; auto-cleans stuck entries after a crash
+DNC_TTL          = 60          # seconds — short enough that manual removes propagate quickly
 
 
 class AgentStatus(str, Enum):
@@ -201,14 +204,22 @@ def dial_next(
     queue_key    = QUEUE_KEY.format(session.campaign_id)
     inflight_key = INFLIGHT_KEY.format(session.campaign_id)
 
-    # Load DNC set once for this call
-    dnc_set: set[str] = set(
-        db.scalars(
-            select(DNCEntry.phone).where(
-                DNCEntry.organization_id == session.organization_id
-            )
-        ).all()
-    )
+    # Load DNC set — Redis-first, 60 s TTL, falls back to DB on cache miss.
+    dnc_cache_key = DNC_KEY.format(session.organization_id)
+    _cached_dnc = r.smembers(dnc_cache_key)
+    if _cached_dnc:
+        dnc_set: set[str] = {p.decode() for p in _cached_dnc}
+    else:
+        dnc_set = set(
+            db.scalars(
+                select(DNCEntry.phone).where(
+                    DNCEntry.organization_id == session.organization_id
+                )
+            ).all()
+        )
+        if dnc_set:
+            r.sadd(dnc_cache_key, *dnc_set)
+        r.expire(dnc_cache_key, DNC_TTL)
 
     skipped = 0
     while skipped < _MAX_SKIP_PER_CALL:
@@ -278,8 +289,10 @@ def dial_next(
         if not from_number:
             return DialResult(action="queue_empty", reason="No from-number configured on campaign")
 
-        # Mark in-flight before calling Twilio (prevents race)
+        # Mark in-flight before calling Twilio (prevents race).
+        # Reset TTL so a crash can't leave recipients stuck forever.
         r.sadd(inflight_key, str(recipient_id))
+        r.expire(inflight_key, INFLIGHT_TTL)
 
         # Create campaign_call record
         attempt_number = recipient.attempt_count + 1

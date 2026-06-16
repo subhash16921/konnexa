@@ -33,7 +33,8 @@
         "ms-python.python",
         "ms-python.vscode-pylance",
         "anthropic.claude-code",
-        "ms-azuretools.vscode-bicep"
+        "ms-azuretools.vscode-bicep",
+        "openai.chatgpt"
       ],
       "settings": {
         "python.defaultInterpreterPath": "/usr/local/bin/python",
