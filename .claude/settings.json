@@ -9,7 +9,26 @@
       "Bash(curl -s http://localhost:3000)",
       "Bash(curl -s -X POST http://localhost:8000/v1/voice/twiml/inbound -H 'Content-Type: application/x-www-form-urlencoded' -d 'CallSid=CAtest999&From=+919999999999&To=+911111111111&CallStatus=ringing')",
       "Bash(kill 14808)",
-      "Bash(git add *)"
+      "Bash(git add *)",
+      "Bash(git checkout *)",
+      "Bash(git pull *)",
+      "Bash(git stash *)",
+      "Bash(python -c \"from app.main import app; print\\('OK — routes:', [r.path for r in app.routes if hasattr\\(r, 'path'\\) and 'dialler' in r.path or \\(hasattr\\(r, 'path'\\) and 'dnc' in r.path\\) or \\(hasattr\\(r, 'path'\\) and 'disposition' in r.path\\)]\\)\")",
+      "Bash(pip install *)",
+      "Bash(python -c ' *)",
+      "Bash(python -c \"from app.main import app; routes = [r.path for r in app.routes if hasattr\\(r, 'path'\\)]; print\\('\\\\n'.join\\(routes\\)\\)\")",
+      "Bash(python -c \"from app.main import app; print\\('App loaded OK — dialler router registered'\\)\")",
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/api/campaigns/[id]/contacts/upload\")",
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/api/campaigns/[id]/recipients\")",
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/api/campaigns/[id]/status\")",
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/api/dialler/sessions/[id]\")",
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/api/dialler/calls/[id]/disposition\")",
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/\\(app\\)/campaigns/[id]\")",
+      "Bash(mkdir -p \"/workspaces/konnexa/apps/web/app/\\(app\\)/campaigns/[id]/dialler\")"
+    ],
+    "additionalDirectories": [
+      "/workspaces/konnexa/apps/web/app/(app)/campaigns",
+      "/workspaces/konnexa/apps/web/app/(app)/campaigns/[id]"
     ]
   }
 }
