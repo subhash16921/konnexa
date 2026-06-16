@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -12,6 +12,7 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Contact(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "contacts"
+    __table_args__ = (Index("ix_contacts_org_updated", "organization_id", "updated_at"),)
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -70,8 +71,10 @@ class Note(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "tasks"
-    __table_args__ = (Index("ix_tasks_contact_status_due",
-                      "contact_id", "status", "due_at"),)
+    __table_args__ = (
+        Index("ix_tasks_contact_status_due", "contact_id", "status", "due_at"),
+        Index("ix_tasks_org_due", "organization_id", "due_at"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False

@@ -33,7 +33,9 @@ class ChannelAccount(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "conversations"
     __table_args__ = (
-        Index("ix_conversations_contact_status", "contact_id", "status"),)
+        Index("ix_conversations_contact_status", "contact_id", "status"),
+        Index("ix_conversations_org_last_msg", "organization_id", "last_message_at"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False

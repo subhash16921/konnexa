@@ -3,11 +3,14 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+import redis as redis_lib
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
+from app.core.cache import cache_bust, cache_get, cache_set
+from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.crm import Contact
 from app.models.messaging import Conversation, Message
@@ -19,6 +22,8 @@ from app.schemas.conversations import (
 )
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+
+_CACHE_KEY = "cache:convos:{}"
 
 
 @router.get("/{conversation_id}", response_model=ConversationRead)
@@ -65,7 +70,12 @@ def list_messages(
 def list_conversations(
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
-) -> list[ConversationRead]:
+    r: redis_lib.Redis = Depends(get_redis),
+):
+    cached = cache_get(r, _CACHE_KEY.format(organization_id))
+    if cached is not None:
+        return cached
+
     rows = db.execute(
         select(Conversation, Contact.display_name)
         .join(Contact, Contact.id == Conversation.contact_id, isouter=True)
@@ -73,12 +83,14 @@ def list_conversations(
         .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.updated_at.desc())
         .limit(100)
     ).all()
-    return [
+
+    convos = [
         ConversationRead(
             id=conv.id,
             organization_id=conv.organization_id,
             contact_id=conv.contact_id,
             contact_display_name=name,
+            channel_type=conv.channel_type,
             subject=conv.subject,
             status=conv.status,
             priority=conv.priority,
@@ -88,6 +100,8 @@ def list_conversations(
         )
         for conv, name in rows
     ]
+    cache_set(r, _CACHE_KEY.format(organization_id), [c.model_dump(mode="json") for c in convos])
+    return convos
 
 
 @router.post("", response_model=ConversationRead, status_code=201)
@@ -95,6 +109,7 @@ def create_conversation(
     payload: ConversationCreate,
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> Conversation:
     conversation = Conversation(
         organization_id=organization_id,
@@ -105,6 +120,7 @@ def create_conversation(
     db.add(conversation)
     db.commit()
     db.refresh(conversation)
+    cache_bust(r, _CACHE_KEY.format(organization_id))
     return conversation
 
 
@@ -113,6 +129,7 @@ def create_message(
     payload: MessageCreate,
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> Message:
     conversation = db.get(Conversation, payload.conversation_id)
     now = datetime.now(UTC)
@@ -131,5 +148,6 @@ def create_message(
     db.add(message)
     db.commit()
     db.refresh(message)
+    # Bust conversations cache — last_message_at just changed
+    cache_bust(r, _CACHE_KEY.format(organization_id))
     return message
-
