@@ -319,8 +319,11 @@ def dial_next(
                 twilio_subaccount_sid=subaccount_sid,
             )
         except Exception as exc:
-            # Roll back in-flight guard and campaign_call on Twilio error
+            # Roll back in-flight guard and campaign_call on Twilio error.
+            # Put the recipient back at the front of the queue so it is retried.
             r.srem(inflight_key, str(recipient_id))
+            r.lpush(queue_key, str(recipient_id))
+            agent_state_set(r, session.agent_user_id, status=AgentStatus.idle.value)
             db.rollback()
             return DialResult(action="queue_empty", reason=f"Twilio error: {exc}")
 

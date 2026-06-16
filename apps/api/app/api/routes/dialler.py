@@ -527,8 +527,11 @@ def update_session(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is not paused")
         session.status = "active"
         session.last_active_at = now
-        # Resume dialling
+        db.commit()
+        db.refresh(session)
+        # dial_next may do its own commit/rollback — session status is already committed above
         dial_next(db, r, session)
+        return session
 
     elif payload.action == "end":
         if session.status == "ended":
