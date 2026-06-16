@@ -1,5 +1,6 @@
 from app.models.base import Base
 from app.models.calls import Call
+from app.models.dialler import CampaignCall, CampaignSession, DispositionCode, DNCEntry
 from app.models.crm import (
     Assignment,
     Contact,
@@ -27,7 +28,9 @@ __all__ = [
     "Base",
     "Call",
     "Campaign",
+    "CampaignCall",
     "CampaignRecipient",
+    "CampaignSession",
     "ChannelAccount",
     "Contact",
     "ContactChannel",
@@ -38,6 +41,8 @@ __all__ = [
     "MessageEvent",
     "Note",
     "Organization",
+    "DispositionCode",
+    "DNCEntry",
     "Tag",
     "Task",
     "Template",

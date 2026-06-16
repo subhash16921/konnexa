@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Time
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,11 +35,23 @@ class Campaign(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
     )
     template_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("templates.id"))
+    channel_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("channel_accounts.id", ondelete="SET NULL"), nullable=True
+    )
     name: Mapped[str] = mapped_column(String(180), nullable=False)
+    campaign_type: Mapped[str] = mapped_column(String(20), nullable=False, default="whatsapp")
     audience_filter: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="draft")
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Voice campaign fields
+    calling_hours_start: Mapped[time | None] = mapped_column(Time, nullable=True)
+    calling_hours_end: Mapped[time | None] = mapped_column(Time, nullable=True)
+    campaign_timezone: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    max_daily_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    acw_timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    amd_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    voicemail_recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -62,4 +74,9 @@ class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="pending")
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
+    # Voice dialler fields
+    daily_attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_dnc: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
