@@ -1,7 +1,7 @@
 param location string
 param keyVaultName string
 // Principal ID of the user-assigned managed identity that needs to read secrets
-param secretsUserPrincipalId string
+param appIdentityPrincipalId string
 
 resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: keyVaultName
@@ -23,10 +23,10 @@ var kvSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
 
 resource secretsUserRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: kv
-  name: guid(kv.id, secretsUserPrincipalId, kvSecretsUserRoleId)
+  name: guid(kv.id, appIdentityPrincipalId, kvSecretsUserRoleId)
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvSecretsUserRoleId)
-    principalId: secretsUserPrincipalId
+    principalId: appIdentityPrincipalId
     principalType: 'ServicePrincipal'
   }
 }
