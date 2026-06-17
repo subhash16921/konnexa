@@ -7,15 +7,14 @@ environment-specific configurations live in a dedicated `konnexa-infra` repo.
 
 ## Repos
 
-| Repo | Purpose | Access |
-|---|---|---|
-| `subhash16921/konnexa` | App code + CI/CD workflows + Terraform environment configs | All developers |
-| `subhash16921/shared-workflows` | Reusable GitHub Actions templates + Terraform modules | Read for all, write for platform engineers |
+| Repo | Purpose |
+|---|---|
+| `subhash16921/konnexa` | App code + CI/CD workflows + Terraform modules + environment configs |
+| `subhash16921/shared-workflows` | Reusable GitHub Actions templates only |
 
-Terraform environment configs (`infra/`) live in the `konnexa` repo alongside app code.
-This avoids repo context-switching when an infra change is needed alongside a feature.
-Reusable Terraform modules stay in `shared-workflows` so they can be versioned and shared
-across future products.
+Everything Terraform-related lives in `konnexa/infra/` — modules and environment configs
+together. No cross-repo dependencies, no version pinning, no shared module registry.
+Simple to navigate, simple to change.
 
 ## GitHub Teams & Access Matrix
 
@@ -122,29 +121,28 @@ which covers `AcrPush`. No cross-subscription access needed.
 
 ## Terraform Module Structure
 
-Modules live in `shared-workflows/terraform/modules/` and are consumed by `konnexa-infra`
-via git source with pinned tags.
+Modules live in `infra/modules/` inside the `konnexa` repo — local path references,
+no git source pinning needed.
 
 ```
-shared-workflows/
-  terraform/
-    modules/
-      acr/               ← Azure Container Registry
-      container-app-env/ ← Container App Environment (one per env)
-      container-app/     ← individual Container App (api, web)
-      keyvault/          ← Key Vault + access policies
-      postgres/          ← Azure Database for PostgreSQL
-      redis/             ← Azure Managed Redis
-      servicebus/        ← Azure Service Bus + queue
+infra/
+  modules/
+    acr/               ← Azure Container Registry
+    container-app-env/ ← Container App Environment (one per env)
+    container-app/     ← individual Container App (api, web)
+    keyvault/          ← Key Vault + access policies
+    postgres/          ← Azure Database for PostgreSQL
+    redis/             ← Azure Managed Redis
+    servicebus/        ← Azure Service Bus + queue
 ```
 
-### Consuming a module (pinned to tag)
+### Consuming a module (local path)
 
 ```hcl
 module "acr" {
-  source = "github.com/subhash16921/shared-workflows//terraform/modules/acr?ref=v1.0.0"
+  source = "../../modules/acr"
 
-  name                = "konnexaacr"
+  name                = "konnexaacrdev"
   resource_group_name = azurerm_resource_group.main.name
   location            = var.location
 }
@@ -159,24 +157,31 @@ konnexa/
     web/
   infra/
     bootstrap/
-      bootstrap.sh        ← creates tfstate storage account (run once, manually)
+      bootstrap.sh          ← creates tfstate storage account (run once, manually)
+    modules/                ← reusable building blocks (local)
+      acr/
+      container-app-env/
+      container-app/
+      keyvault/
+      postgres/
+      redis/
+      servicebus/
     environments/
       dev/
-        main.tf           ← calls shared modules, wires outputs
+        main.tf             ← calls ../modules/*, wires outputs
         variables.tf
-        terraform.tfvars  ← dev-specific values
-        backend.tf        ← points to aztfstknxdev
+        terraform.tfvars    ← dev-specific values
+        backend.tf          ← points to aztfstknxdev
       svt/
         ...
       prd/
         ...
   .github/
     workflows/
-      pr-validate.yml     ← existing: lint + test on PR
-      ci.yml              ← existing: Docker build + push on merge
-      cd.yml              ← existing: deploy on CI success
-      terraform.yml       ← new: tf plan on PR, tf apply on merge
-  CODEOWNERS              ← infra/ requires platform-engineers approval
+      pr-validate.yml       ← existing: lint + test on PR
+      ci.yml                ← existing: Docker build + push on merge
+      cd.yml                ← existing: deploy on CI success
+      terraform.yml         ← new: tf plan on PR, tf apply on merge
 ```
 
 ## GitHub Actions — terraform.yml
