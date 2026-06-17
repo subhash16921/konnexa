@@ -8,8 +8,7 @@
       "version": "20"
     },
     "ghcr.io/devcontainers/features/github-cli:1": {},
-    "ghcr.io/devcontainers/features/azure-cli:1": {},
-    "ghcr.io/devcontainers/features/terraform:1": {}
+    "ghcr.io/devcontainers/features/azure-cli:1": {}
   },
   "forwardPorts": [3000, 8000, 5432, 6379],
   "portsAttributes": {
