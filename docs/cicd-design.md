@@ -172,25 +172,57 @@ CI always does a full rebuild — no path filtering on build.
 ## What Still Needs to Be Done
 
 ### Immediate (before pipelines can run)
-- [ ] **Commit konnexa `.github/workflows/`** — files are written but not yet committed
-- [ ] **Create `DEV` and `SVT` branches** in konnexa repo (currently only `main` exists)
-- [ ] **Configure GitHub Environments** in konnexa repo settings: `DEV`, `SVT`, `PRD`
-- [ ] **Add Azure secrets** to each environment: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
-- [ ] **Set up Azure OIDC** — configure Workload Identity Federation for each environment's managed identity
-- [ ] **Revoke and regenerate GitHub PAT** — PAT was exposed in session output; revoke at GitHub → Settings → Developer settings → Personal access tokens
+- [x] **Commit konnexa `.github/workflows/`** — committed in `1f3914f`
+- [x] **Create `DEV` and `SVT` branches** — both exist in `subhash16921/konnexa`
+- [x] **Configure GitHub Environments** — `DEV`, `SVT`, `PRD` created via API on 2026-06-17
+- [x] **Add Azure secrets** — `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` set in all three environments
+- [x] **Set up Azure OIDC** — three App Registrations created with federated credentials (see below)
+- [ ] **Revoke and regenerate GitHub PAT** — `ghp_D96D...` is embedded in git remote URL and was exposed; revoke at GitHub → Settings → Developer settings → Personal access tokens, then run: `git remote set-url origin https://subhash1692:<NEW_PAT>@github.com/subhash16921/konnexa.git`
 
-### Sprint 4 remaining code work
-- [ ] `test_dialler.py` — pytest coverage for power dialler routes (sessions, DNC, disposition)
-- [ ] Cursor pagination — replace hard `LIMIT 100` on list endpoints (silent data loss at scale)
-- [ ] Rate limiting — SlowAPI on DNC upload + session create endpoints
+### Sprint 4 code work — COMPLETE
+- [x] `test_dialler.py` — 42 tests covering DNC, disposition codes, sessions, dashboard
+- [x] Cursor pagination — keyset `?after=<cursor>&limit=N` on all 9 list endpoints
+- [x] Rate limiting — SlowAPI `5/minute` on CSV upload, `20/minute` on session create
+
+### Next: Terraform infrastructure (see `docs/infra-design.md`)
+- [ ] Create `subhash16921/konnexa-infra` repo
+- [ ] Set up GitHub Teams (`developers`, `platform-engineers`, `leads`) and repo access matrix
+- [ ] Write bootstrap script (creates Terraform state storage accounts)
+- [ ] Write Terraform modules in `shared-workflows/terraform/modules/`
+- [ ] Write environment configs in `konnexa-infra/environments/dev|svt|prd/`
+- [ ] Add `terraform.yml` GitHub Actions workflow (plan on PR, apply on merge)
 
 ### Deferred (not Sprint 4)
 - Async SQLAlchemy (big structural migration)
 - N+1 queries in `submit_disposition` (pre-optimize when APM shows it)
 - PgBouncer connection pooling (with infra)
 
+## Azure OIDC Setup (completed 2026-06-17)
+
+### Subscriptions
+
+| Name | Subscription ID | Environment |
+|---|---|---|
+| `AZ-SUB-KONNEXA-DEV` | `74e375ce-88a0-48ce-aac2-d804d22eb3f4` | DEV |
+| `AZ-SUB-KONNEXA-SVT` | `f12dd743-3f61-4bdd-89ba-b8fc163af107` | SVT |
+| `AZ-SUB-KONNEXA-PRD` | `88dfa5ae-acc2-4a89-be06-5040ea3d0cb5` | PRD |
+
+### App Registrations (Azure AD — Default Directory)
+
+| Name | Client ID | Federated Credential | RBAC |
+|---|---|---|---|
+| `AZ-SP-DEVOPS-KONNEXA-DEV` | `66a1ad34-0d1f-452d-bdb3-3cc0c81f16df` | `GH-ENV-DEV` → `repo:subhash16921/konnexa:environment:DEV` | Contributor on `AZ-SUB-KONNEXA-DEV` |
+| `AZ-SP-DEVOPS-KONNEXA-SVT` | `0d72ff4a-6f39-4a97-ae2a-46f05d2c60c1` | `GH-ENV-SVT` → `repo:subhash16921/konnexa:environment:SVT` | Contributor on `AZ-SUB-KONNEXA-SVT` |
+| `AZ-SP-DEVOPS-KONNEXA-PRD` | `dbb0f131-7750-4105-a8eb-6534741f3cc7` | `GH-ENV-PRD` → `repo:subhash16921/konnexa:environment:PRD` | Contributor on `AZ-SUB-KONNEXA-PRD` |
+
+Tenant ID: `efe18c76-80c2-4042-8549-256cdeb9acf3`
+
+### GitHub Environment Secrets (set in `subhash16921/konnexa`)
+
+All three environments have `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` populated.
+
 ## Tool Notes
 
 - `gh` CLI installed in devcontainer via `ghcr.io/devcontainers/features/github-cli:1`
 - After container rebuild: run `gh auth login --with-token` with a new PAT to restore auth
-- shared-workflows files are at `/tmp/shared-workflows/` in the current Codespace (lost on rebuild — already pushed to GitHub)
+- `shared-workflows` repo (`subhash16921/shared-workflows`) — all workflow templates and scripts already pushed
