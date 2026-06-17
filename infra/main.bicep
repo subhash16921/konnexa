@@ -1,63 +1,52 @@
 targetScope = 'subscription'
 
-// ── Parameters ───────────────────────────────────────────────────────────────
-
 @description('Environment label: dev, svt, prd')
 @allowed(['dev', 'svt', 'prd'])
 param environmentName string
 
+@description('Short application name used in all resource names')
+param appName string = 'konnexa'
+
 @description('Azure region for all resources')
 param location string = 'centralindia'
 
-// ── Naming ───────────────────────────────────────────────────────────────────
+var rgName = 'rg-${appName}-${environmentName}'
 
-var prefix = 'kx-${environmentName}'
-var rgName = 'AZ-RG-KONNEXA-${toUpper(environmentName)}'
-
-// Suffix for globally unique resource names (ACR, Key Vault etc.)
-// Derived from subscription + env so it is stable across deployments
-var suffix = take(uniqueString(subscription().id, environmentName), 8)
-
-// ── Resource Group ────────────────────────────────────────────────────────────
-
-resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
-  name: rgName
-  location: location
-  tags: {
-    environment: environmentName
-    project: 'konnexa'
+module rg 'modules/resourceGroup.bicep' = {
+  name: 'resourceGroup'
+  params: {
+    rgName: rgName
+    location: location
+    tags: {
+      environment: environmentName
+      project: appName
+    }
   }
 }
-
-// ── Managed Identity ──────────────────────────────────────────────────────────
 
 module identity 'modules/identity.bicep' = {
   name: 'identity'
-  scope: rg
+  scope: resourceGroup(rgName)
   params: {
     location: location
-    identityName: '${prefix}-id'
+    identityName: 'id-${appName}-${environmentName}'
   }
 }
 
-// ── Key Vault ─────────────────────────────────────────────────────────────────
-
 module kv 'modules/keyVault.bicep' = {
   name: 'keyVault'
-  scope: rg
+  scope: resourceGroup(rgName)
   params: {
     location: location
-    keyVaultName: 'kxkv${suffix}'
+    keyVaultName: 'kv-${appName}-${environmentName}'
     appIdentityPrincipalId: identity.outputs.principalId
   }
 }
 
 // ── Step 2 (ACR) and beyond will be added in subsequent feature branches ─────
 
-// ── Outputs ───────────────────────────────────────────────────────────────────
-
-output resourceGroupName string = rg.name
+output resourceGroupName string = rg.outputs.name
 output keyVaultName string = kv.outputs.keyVaultName
 output keyVaultUri string = kv.outputs.keyVaultUri
-output identityName string = '${prefix}-id'
+output identityName string = 'id-${appName}-${environmentName}'
 output identityClientId string = identity.outputs.clientId
