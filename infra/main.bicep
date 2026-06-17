@@ -23,6 +23,10 @@ var suffix = take(uniqueString(subscription().id, environmentName), 8)
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: rgName
   location: location
+  tags: {
+    environment: environmentName
+    project: 'konnexa'
+  }
 }
 
 // ── Managed Identity ──────────────────────────────────────────────────────────
