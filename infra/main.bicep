@@ -2,9 +2,9 @@ targetScope = 'resourceGroup'
 
 // ── Parameters ───────────────────────────────────────────────────────────────
 
-@description('Short environment label used in all resource names: prod, staging, dev')
-@allowed(['prod', 'staging', 'dev'])
-param environmentName string = 'prod'
+@description('Short environment label used in all resource names: dev, svt, prd')
+@allowed(['dev', 'svt', 'prd'])
+param environmentName string = 'prd'
 
 @description('Azure region for all resources. Defaults to the resource group location.')
 param location string = resourceGroup().location
