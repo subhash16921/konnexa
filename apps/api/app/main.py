@@ -8,6 +8,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.db.base  # noqa: F401 — registers all SQLAlchemy models so FK metadata is complete
@@ -29,6 +32,7 @@ from app.api.routes import (
 )
 from app.core.config import settings
 from app.core.errors import http_exception_handler, validation_exception_handler
+from app.core.limiter import limiter
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +48,9 @@ def _cors_origins() -> list[str]:
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.core.limiter import limiter
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
@@ -30,6 +31,14 @@ def engine():
     Base.metadata.create_all(eng)
     yield eng
     Base.metadata.drop_all(eng)
+
+
+@pytest.fixture(autouse=True)
+def disable_rate_limiting():
+    """Disable SlowAPI in tests so rate limits don't cause flakiness."""
+    limiter.enabled = False
+    yield
+    limiter.enabled = True
 
 
 @pytest.fixture(autouse=True)

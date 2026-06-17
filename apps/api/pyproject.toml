@@ -20,6 +20,7 @@ dependencies = [
   "twilio>=9.0.0",
   "python-multipart>=0.0.9",
   "phonenumbers>=8.13.0",
+  "slowapi>=0.1.9",
 ]
 
 [project.optional-dependencies]

@@ -15,6 +15,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.limiter import limiter
 from app.core.permissions import ROLE_HIERARCHY, require_min_role, require_role
 from app.core.redis import get_redis
 from app.db.session import get_db
@@ -76,7 +77,9 @@ router = APIRouter(tags=["dialler"])
     response_model=ContactUploadResult,
     status_code=200,
 )
+@limiter.limit("5/minute")
 def upload_campaign_contacts(
+    request: Request,
     campaign_id: uuid.UUID,
     file: UploadFile = File(...),
     auth: tuple[User, Membership] = Depends(
@@ -467,7 +470,9 @@ def delete_disposition_code(
 # ── Agent sessions ────────────────────────────────────────────────────────────
 
 @router.post("/dialler/sessions", response_model=SessionRead, status_code=201)
+@limiter.limit("20/minute")
 def create_session(
+    request: Request,
     payload: SessionCreate,
     auth: tuple[User, Membership] = Depends(require_min_role("agent")),
     db: Session = Depends(get_db),
