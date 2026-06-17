@@ -78,3 +78,47 @@ docker-compose.local.yml
 - Provider SDK: `twilio` Python library
 - Run API: `uvicorn app.main:app --reload` from `apps/api/`
 - Run web: `npm run dev` from `apps/web/`
+
+## Branching strategy
+
+Feature branches are always created from `main`. The promotion flow is:
+
+```
+feature/your-feature   (cut from main)
+        │
+        │  PR → DEV
+        │  ├── PR validation triggers automatically (lint + tests)
+        │  └── On merge → CI builds Docker images → CD deploys to DEV
+        │
+        │  PR → SVT  (from DEV after DEV validation)
+        │  ├── PR validation triggers automatically
+        │  └── On merge → CI builds Docker images → CD deploys to SVT
+        │
+        │  PR → main  (from SVT after SVT sign-off)
+        │  ├── PR validation triggers automatically
+        │  └── On merge → CI builds Docker images → CD deploys to PRD
+```
+
+### Rules
+- **Always branch from `main`**: `git checkout main && git checkout -b feature/your-feature`
+- **Branch naming**: `feature/`, `fix/`, `chore/` prefix — e.g. `feature/add-sms-templates`
+- **Never commit directly** to `DEV`, `SVT`, or `main` — all changes go via PR
+- **PR to DEV**: triggers `pr-validate.yml` (ruff + pytest for API changes, eslint + tsc for web changes)
+- **Merge to DEV**: triggers `ci.yml` (Docker build + push to ACR) then `cd.yml` (deploy to DEV Container Apps)
+- **Merge to SVT**: same CI/CD flow → deploys to SVT
+- **Merge to main**: same CI/CD flow → deploys to PRD
+
+### Keeping branches in sync
+After merging to `main`, keep DEV and SVT up to date:
+```bash
+git push origin main:DEV main:SVT
+```
+
+### Pipeline files
+- `.github/workflows/pr-validate.yml` — path-filtered lint + test on PR
+- `.github/workflows/ci.yml` — Docker build + push on merge to DEV/SVT/main
+- `.github/workflows/cd.yml` — deploy from build manifest on CI success
+
+## Related docs
+- `docs/cicd-design.md` — CI/CD pipeline design, Azure OIDC setup, secrets
+- `docs/infra-design.md` — Terraform strategy, backend state, module structure, next steps
