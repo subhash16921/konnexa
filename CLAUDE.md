@@ -111,6 +111,14 @@ are unaffected until each developer explicitly raises a PR against those branche
 - **Merge to SVT**: triggers CI (Docker build + push to SVT ACR) then CD (deploy to SVT)
 - **Merge to main**: triggers CI (Docker build + push to PRD ACR) then CD (deploy to PRD)
 
+### Checklist for every new feature
+1. `git checkout main && git pull`
+2. `git checkout -b feature/<name>`
+3. Develop and test locally
+4. Push branch → open PR targeting `DEV` → merge → verify in DEV
+5. Open PR from same branch targeting `SVT` → merge → verify in SVT
+6. Open PR from same branch targeting `main` → merge → deployed to PRD
+
 ### Pipeline files
 - `.github/workflows/pr-validate.yml` — path-filtered lint + test on PR
 - `.github/workflows/ci.yml` — Docker build + push on merge to DEV/SVT/main
