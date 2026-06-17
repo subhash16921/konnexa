@@ -9,9 +9,9 @@ from datetime import UTC, datetime, timedelta
 
 import redis as redis_lib
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -24,6 +24,7 @@ from app.models.dialler import CampaignCall, CampaignSession, DispositionCode, D
 from app.models.identity import Membership, User
 from app.models.messaging import ChannelAccount
 from app.models.templates import Campaign, CampaignRecipient
+from app.schemas.common import decode_cursor
 from app.schemas.dialler import (
     AgentSessionSnapshot,
     AgentStateRead,
@@ -126,12 +127,17 @@ def upload_campaign_contacts(
 
 # ── DNC management ────────────────────────────────────────────────────────────
 
+_DNC_DEFAULT_LIMIT = 100
+
+
 @router.get(
     "/organizations/{org_id}/dnc",
     response_model=list[DNCEntryRead],
 )
 def list_dnc(
     org_id: uuid.UUID,
+    after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
+    limit: int = Query(default=_DNC_DEFAULT_LIMIT, ge=1, le=500),
     auth: tuple[User, Membership] = Depends(
         require_role("owner", "admin", "supervisor")
     ),
@@ -141,14 +147,28 @@ def list_dnc(
     if membership.organization_id != org_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
-    return list(
-        db.scalars(
-            select(DNCEntry)
-            .where(DNCEntry.organization_id == org_id)
-            .order_by(DNCEntry.created_at.desc())
-            .limit(500)
-        )
+    stmt = (
+        select(DNCEntry)
+        .where(DNCEntry.organization_id == org_id)
+        .order_by(DNCEntry.created_at.desc(), DNCEntry.id.desc())
+        .limit(limit)
     )
+
+    if after:
+        try:
+            ts_val, id_val = decode_cursor(after)
+            cursor_ts = datetime.fromisoformat(ts_val).replace(tzinfo=UTC)
+            cursor_id = uuid.UUID(id_val)
+            stmt = stmt.where(
+                or_(
+                    DNCEntry.created_at < cursor_ts,
+                    and_(DNCEntry.created_at == cursor_ts, DNCEntry.id < cursor_id),
+                )
+            )
+        except Exception:
+            pass
+
+    return list(db.scalars(stmt))
 
 
 @router.post(

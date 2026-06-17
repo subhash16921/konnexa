@@ -1,30 +1,55 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
 from app.db.session import get_db
 from app.models.calls import Call
 from app.schemas.calls import CallCreate, CallRead, CallStatusUpdate
+from app.schemas.common import decode_cursor
 
 router = APIRouter(prefix="/calls", tags=["calls"])
+
+_DEFAULT_LIMIT = 50
 
 
 @router.get("", response_model=list[CallRead])
 def list_calls(
+    after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
+    limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
 ) -> list[Call]:
     stmt = (
         select(Call)
         .where(Call.organization_id == organization_id)
-        .order_by(Call.started_at.desc().nullslast())
-        .limit(100)
+        .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
+        .limit(limit)
     )
+    if after:
+        try:
+            sa_val, id_val = decode_cursor(after)
+            cursor_id = uuid.UUID(id_val)
+            if sa_val is None:
+                stmt = stmt.where(
+                    and_(Call.started_at.is_(None), Call.id < cursor_id)
+                )
+            else:
+                cursor_sa = datetime.fromisoformat(sa_val).replace(tzinfo=UTC)
+                stmt = stmt.where(
+                    or_(
+                        Call.started_at < cursor_sa,
+                        and_(Call.started_at == cursor_sa, Call.id < cursor_id),
+                        Call.started_at.is_(None),
+                    )
+                )
+        except Exception:
+            pass
     return list(db.scalars(stmt))
 
 

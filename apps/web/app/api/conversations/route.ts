@@ -9,8 +9,10 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function GET() {
-  const res = await fetch(`${API}/v1/conversations`, { headers: await authHeaders() });
+export async function GET(req: NextRequest) {
+  const upstreamUrl = new URL(`${API}/v1/conversations`);
+  req.nextUrl.searchParams.forEach((value, key) => upstreamUrl.searchParams.set(key, value));
+  const res = await fetch(upstreamUrl.toString(), { headers: await authHeaders() });
   const data = await res.json();
   return NextResponse.json(data, { status: res.status });
 }

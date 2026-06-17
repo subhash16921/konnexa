@@ -4,8 +4,8 @@ import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
@@ -14,6 +14,7 @@ from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.crm import Contact
 from app.models.messaging import Conversation, Message
+from app.schemas.common import decode_cursor
 from app.schemas.conversations import (
     ConversationCreate,
     ConversationRead,
@@ -43,9 +44,14 @@ def get_conversation(
     return conversation
 
 
+_MSG_DEFAULT_LIMIT = 100
+
+
 @router.get("/{conversation_id}/messages", response_model=list[MessageRead])
 def list_messages(
     conversation_id: uuid.UUID,
+    after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
+    limit: int = Query(default=_MSG_DEFAULT_LIMIT, ge=1, le=500),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
 ) -> list[Message]:
@@ -60,29 +66,98 @@ def list_messages(
     stmt = (
         select(Message)
         .where(Message.conversation_id == conversation_id)
-        .order_by(Message.sent_at.asc().nullsfirst(), Message.created_at.asc())
-        .limit(200)
+        .order_by(Message.sent_at.asc().nullsfirst(), Message.created_at.asc(), Message.id.asc())
+        .limit(limit)
     )
+    if after:
+        try:
+            sa_val, ca_val, id_val = decode_cursor(after)
+            cursor_ca = datetime.fromisoformat(ca_val).replace(tzinfo=UTC)
+            cursor_id = uuid.UUID(id_val)
+            if sa_val is None:
+                # cursor is in the NULLS FIRST section
+                stmt = stmt.where(
+                    or_(
+                        and_(Message.sent_at.is_(None), Message.created_at > cursor_ca),
+                        and_(
+                            Message.sent_at.is_(None),
+                            Message.created_at == cursor_ca,
+                            Message.id > cursor_id,
+                        ),
+                        Message.sent_at.isnot(None),
+                    )
+                )
+            else:
+                cursor_sa = datetime.fromisoformat(sa_val).replace(tzinfo=UTC)
+                stmt = stmt.where(
+                    and_(
+                        Message.sent_at.isnot(None),
+                        or_(
+                            Message.sent_at > cursor_sa,
+                            and_(Message.sent_at == cursor_sa, Message.created_at > cursor_ca),
+                            and_(
+                                Message.sent_at == cursor_sa,
+                                Message.created_at == cursor_ca,
+                                Message.id > cursor_id,
+                            ),
+                        ),
+                    )
+                )
+        except Exception:
+            pass
     return list(db.scalars(stmt))
+
+
+_CONV_DEFAULT_LIMIT = 50
 
 
 @router.get("", response_model=list[ConversationRead])
 def list_conversations(
+    after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
+    limit: int = Query(default=_CONV_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    cached = cache_get(r, _CACHE_KEY.format(organization_id))
-    if cached is not None:
-        return cached
+    use_cache = after is None and limit == _CONV_DEFAULT_LIMIT
+    if use_cache:
+        cached = cache_get(r, _CACHE_KEY.format(organization_id))
+        if cached is not None:
+            return cached
 
-    rows = db.execute(
+    stmt = (
         select(Conversation, Contact.display_name)
         .join(Contact, Contact.id == Conversation.contact_id, isouter=True)
         .where(Conversation.organization_id == organization_id)
-        .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.updated_at.desc())
-        .limit(100)
-    ).all()
+        .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
+        .limit(limit)
+    )
+
+    if after:
+        try:
+            lm_val, id_val = decode_cursor(after)
+            cursor_id = uuid.UUID(id_val)
+            if lm_val is None:
+                # cursor is in the NULLS LAST section
+                stmt = stmt.where(
+                    and_(Conversation.last_message_at.is_(None), Conversation.id < cursor_id)
+                )
+            else:
+                cursor_lm = datetime.fromisoformat(lm_val).replace(tzinfo=UTC)
+                stmt = stmt.where(
+                    or_(
+                        Conversation.last_message_at < cursor_lm,
+                        and_(
+                            Conversation.last_message_at == cursor_lm,
+                            Conversation.id < cursor_id,
+                        ),
+                        Conversation.last_message_at.is_(None),
+                    )
+                )
+        except Exception:
+            pass
+
+    rows = db.execute(stmt).all()
 
     convos = [
         ConversationRead(

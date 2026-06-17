@@ -10,9 +10,9 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 export async function GET(req: NextRequest) {
-  const q = req.nextUrl.searchParams.get("q");
-  const url = q ? `${API}/v1/contacts?q=${encodeURIComponent(q)}` : `${API}/v1/contacts`;
-  const res = await fetch(url, { headers: await authHeaders() });
+  const upstreamUrl = new URL(`${API}/v1/contacts`);
+  req.nextUrl.searchParams.forEach((value, key) => upstreamUrl.searchParams.set(key, value));
+  const res = await fetch(upstreamUrl.toString(), { headers: await authHeaders() });
   const data = await res.json();
   return NextResponse.json(data, { status: res.status });
 }

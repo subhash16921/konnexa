@@ -4,8 +4,8 @@ import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
@@ -13,6 +13,7 @@ from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.crm import Task
+from app.schemas.common import decode_cursor
 from app.schemas.tasks import TaskCreate, TaskRead, TaskStatusUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -32,28 +33,70 @@ def get_task(
     return task
 
 
+_DEFAULT_LIMIT = 50
+
+
 @router.get("", response_model=list[TaskRead])
 def list_tasks(
+    after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
+    limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    cached = cache_get(r, _CACHE_KEY.format(organization_id))
-    if cached is not None:
-        return cached
+    use_cache = after is None and limit == _DEFAULT_LIMIT
+    if use_cache:
+        cached = cache_get(r, _CACHE_KEY.format(organization_id))
+        if cached is not None:
+            return cached
 
     stmt = (
         select(Task)
         .where(Task.organization_id == organization_id)
-        .order_by(Task.due_at.asc().nullslast(), Task.created_at.desc())
-        .limit(100)
+        .order_by(Task.due_at.asc().nullslast(), Task.created_at.desc(), Task.id.desc())
+        .limit(limit)
     )
+
+    if after:
+        try:
+            du_val, ca_val, id_val = decode_cursor(after)
+            cursor_ca = datetime.fromisoformat(ca_val).replace(tzinfo=UTC)
+            cursor_id = uuid.UUID(id_val)
+            if du_val is None:
+                # cursor is in the NULLS LAST section (no due_at)
+                stmt = stmt.where(
+                    and_(
+                        Task.due_at.is_(None),
+                        or_(
+                            Task.created_at < cursor_ca,
+                            and_(Task.created_at == cursor_ca, Task.id < cursor_id),
+                        ),
+                    )
+                )
+            else:
+                cursor_du = datetime.fromisoformat(du_val).replace(tzinfo=UTC)
+                stmt = stmt.where(
+                    or_(
+                        Task.due_at > cursor_du,
+                        and_(Task.due_at == cursor_du, Task.created_at < cursor_ca),
+                        and_(
+                            Task.due_at == cursor_du,
+                            Task.created_at == cursor_ca,
+                            Task.id < cursor_id,
+                        ),
+                        Task.due_at.is_(None),
+                    )
+                )
+        except Exception:
+            pass
+
     tasks = list(db.scalars(stmt))
-    cache_set(
-        r,
-        _CACHE_KEY.format(organization_id),
-        [TaskRead.model_validate(t).model_dump(mode="json") for t in tasks],
-    )
+    if use_cache:
+        cache_set(
+            r,
+            _CACHE_KEY.format(organization_id),
+            [TaskRead.model_validate(t).model_dump(mode="json") for t in tasks],
+        )
     return tasks
 
 

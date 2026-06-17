@@ -63,7 +63,10 @@ export async function proxyRequest(req: NextRequest, path: string): Promise<Next
       : await req.text()
     : undefined;
 
-  const res = await fetch(`${API}/v1${path}`, {
+  const upstreamUrl = new URL(`${API}/v1${path}`);
+  req.nextUrl.searchParams.forEach((value, key) => upstreamUrl.searchParams.set(key, value));
+
+  const res = await fetch(upstreamUrl.toString(), {
     method: req.method,
     headers,
     body: body as BodyInit | undefined,
