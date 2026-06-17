@@ -29,6 +29,12 @@
             "approve": true,
             "matchCommandLine": true
         },
-        "ngrok": true
+        "ngrok": true,
+        "/^cd /workspaces/konnexa && git pull --rebase origin main$/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "git stash": true,
+        "git pull": true
     }
 }
