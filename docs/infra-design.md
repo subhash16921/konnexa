@@ -9,9 +9,13 @@ environment-specific configurations live in a dedicated `konnexa-infra` repo.
 
 | Repo | Purpose | Access |
 |---|---|---|
-| `subhash16921/konnexa` | App code + CI/CD caller workflows | All developers |
-| `subhash16921/konnexa-infra` | Terraform environment configs | Platform engineers only |
-| `subhash16921/shared-workflows` | Reusable GitHub Actions + Terraform modules | Read for all, write for platform engineers |
+| `subhash16921/konnexa` | App code + CI/CD workflows + Terraform environment configs | All developers |
+| `subhash16921/shared-workflows` | Reusable GitHub Actions templates + Terraform modules | Read for all, write for platform engineers |
+
+Terraform environment configs (`infra/`) live in the `konnexa` repo alongside app code.
+This avoids repo context-switching when an infra change is needed alongside a feature.
+Reusable Terraform modules stay in `shared-workflows` so they can be versioned and shared
+across future products.
 
 ## GitHub Teams & Access Matrix
 
@@ -28,13 +32,18 @@ environment-specific configurations live in a dedicated `konnexa-infra` repo.
 | Repo | `developers` | `platform-engineers` | `leads` |
 |---|---|---|---|
 | `konnexa` | Write | Write | Write |
-| `konnexa-infra` | No access | Write | Read |
 | `shared-workflows` | Read | Write | Read |
 
-### Branch protection on `konnexa-infra`
+### CODEOWNERS for infra changes in `konnexa`
 
-- `main` — require PR, CODEOWNERS approval, no direct push
-- PRD environment changes require `leads` + `platform-engineers` to approve
+Even though all developers can access the repo, infra changes require platform engineer
+approval via CODEOWNERS:
+
+```
+# konnexa — CODEOWNERS
+infra/                     @subhash16921/platform-engineers
+infra/environments/prd/**  @subhash16921/platform-engineers @subhash16921/leads
+```
 
 ## Azure Subscriptions
 
@@ -141,26 +150,33 @@ module "acr" {
 }
 ```
 
-## konnexa-infra Repo Structure
+## konnexa Repo — infra/ Structure
 
 ```
-konnexa-infra/
-  bootstrap/
-    bootstrap.sh          ← creates tfstate storage account (run once, manually)
-  environments/
-    dev/
-      main.tf             ← calls shared modules, wires outputs
-      variables.tf
-      terraform.tfvars    ← dev-specific values
-      backend.tf          ← points to aztfstknxdev
-    svt/
-      ...
-    prd/
-      ...
+konnexa/
+  apps/
+    api/
+    web/
+  infra/
+    bootstrap/
+      bootstrap.sh        ← creates tfstate storage account (run once, manually)
+    environments/
+      dev/
+        main.tf           ← calls shared modules, wires outputs
+        variables.tf
+        terraform.tfvars  ← dev-specific values
+        backend.tf        ← points to aztfstknxdev
+      svt/
+        ...
+      prd/
+        ...
   .github/
     workflows/
-      terraform.yml       ← plan on PR, apply on merge to DEV/SVT/main
-  CODEOWNERS
+      pr-validate.yml     ← existing: lint + test on PR
+      ci.yml              ← existing: Docker build + push on merge
+      cd.yml              ← existing: deploy on CI success
+      terraform.yml       ← new: tf plan on PR, tf apply on merge
+  CODEOWNERS              ← infra/ requires platform-engineers approval
 ```
 
 ## GitHub Actions — terraform.yml
@@ -190,9 +206,9 @@ release. Neither steps on the other's toes.
 
 ## What To Do Next Session
 
-1. Create `subhash16921/konnexa-infra` repo (private)
-2. Create GitHub Teams (`developers`, `platform-engineers`, `leads`) and apply access matrix
-3. Write `bootstrap.sh` — run once per subscription to create TF state storage account
+1. Create GitHub Teams (`developers`, `platform-engineers`, `leads`) and apply access matrix
+2. Add `CODEOWNERS` file to `konnexa` repo (`infra/` → platform-engineers approval)
+3. Write `infra/bootstrap/bootstrap.sh` — run once per subscription to create TF state storage account
    - `aztfstknxdev` in `AZ-SUB-KONNEXA-DEV`
    - `aztfstknxsvt` in `AZ-SUB-KONNEXA-SVT`
    - `aztfstknxprd` in `AZ-SUB-KONNEXA-PRD`
