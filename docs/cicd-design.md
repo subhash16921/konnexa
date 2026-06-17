@@ -23,15 +23,24 @@ org repo; konnexa has thin caller workflows that orchestrate them.
 
 ## Promotion Flow
 
+Feature branches always raise **separate PRs** directly against DEV, SVT, and main.
+DEV and SVT are never promoted into each other — each environment only receives code
+from feature branches. Each environment builds and pushes to its own ACR independently.
+
 ```
-features/xxx  (created from main)
-     │
-     └── PR → DEV ──merge──▶ CI ──▶ CD (DEV)
-                   │
-                   └── PR → SVT ──merge──▶ CI ──▶ CD (SVT)
-                                 │
-                                 └── PR → main ──merge──▶ CI ──▶ CD (PRD)
+main  (source of truth)
+  │
+  └── feature/xxx  (created from main)
+        │
+        ├── PR → DEV ──merge──▶ CI (builds → DEV ACR) ──▶ CD (deploys to DEV)
+        │                         test in DEV, if ok ↓
+        ├── PR → SVT ──merge──▶ CI (builds → SVT ACR) ──▶ CD (deploys to SVT)
+        │                         test in SVT, if ok ↓
+        └── PR → main ──merge──▶ CI (builds → PRD ACR) ──▶ CD (deploys to PRD)
 ```
+
+Two developers can merge different features to DEV simultaneously — SVT and main are
+unaffected until each developer explicitly raises a PR against those branches.
 
 ## Workflow Files
 

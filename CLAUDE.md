@@ -81,38 +81,35 @@ docker-compose.local.yml
 
 ## Branching strategy
 
-Feature branches are always created from `main`. The promotion flow is:
+Feature branches are always created from `main`. Each feature branch raises **separate PRs**
+directly against DEV, SVT, and main in sequence. DEV and SVT are never promoted into each
+other — they only ever receive code directly from feature branches.
 
 ```
-feature/your-feature   (cut from main)
+main  (source of truth)
+  │
+  └── feature/your-feature   (cut from main)
         │
-        │  PR → DEV
-        │  ├── PR validation triggers automatically (lint + tests)
-        │  └── On merge → CI builds Docker images → CD deploys to DEV
-        │
-        │  PR → SVT  (from DEV after DEV validation)
-        │  ├── PR validation triggers automatically
-        │  └── On merge → CI builds Docker images → CD deploys to SVT
-        │
-        │  PR → main  (from SVT after SVT sign-off)
-        │  ├── PR validation triggers automatically
-        │  └── On merge → CI builds Docker images → CD deploys to PRD
+        ├── PR → DEV    ← PR validation triggers → on merge: CI builds → CD deploys to DEV
+        │                  test in DEV, if ok ↓
+        ├── PR → SVT    ← PR validation triggers → on merge: CI builds → CD deploys to SVT
+        │                  test in SVT, if ok ↓
+        └── PR → main   ← PR validation triggers → on merge: CI builds → CD deploys to PRD
 ```
+
+Each environment builds its own image independently from the feature branch at merge time.
+Two developers can have their feature branches merged to DEV simultaneously — SVT and main
+are unaffected until each developer explicitly raises a PR against those branches.
 
 ### Rules
 - **Always branch from `main`**: `git checkout main && git checkout -b feature/your-feature`
 - **Branch naming**: `feature/`, `fix/`, `chore/` prefix — e.g. `feature/add-sms-templates`
 - **Never commit directly** to `DEV`, `SVT`, or `main` — all changes go via PR
-- **PR to DEV**: triggers `pr-validate.yml` (ruff + pytest for API changes, eslint + tsc for web changes)
-- **Merge to DEV**: triggers `ci.yml` (Docker build + push to ACR) then `cd.yml` (deploy to DEV Container Apps)
-- **Merge to SVT**: same CI/CD flow → deploys to SVT
-- **Merge to main**: same CI/CD flow → deploys to PRD
-
-### Keeping branches in sync
-After merging to `main`, keep DEV and SVT up to date:
-```bash
-git push origin main:DEV main:SVT
-```
+- **Never raise a PR from DEV → SVT or SVT → main** — always from the feature branch
+- **PR validation**: triggers automatically on PR creation (lint + tests)
+- **Merge to DEV**: triggers CI (Docker build + push to DEV ACR) then CD (deploy to DEV)
+- **Merge to SVT**: triggers CI (Docker build + push to SVT ACR) then CD (deploy to SVT)
+- **Merge to main**: triggers CI (Docker build + push to PRD ACR) then CD (deploy to PRD)
 
 ### Pipeline files
 - `.github/workflows/pr-validate.yml` — path-filtered lint + test on PR

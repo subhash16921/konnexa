@@ -40,50 +40,39 @@ environment-specific configurations live in a dedicated `konnexa-infra` repo.
 
 | Subscription | ID | Purpose |
 |---|---|---|
-| `AZ-SUB-KONNEXA-MGMT` | TBD (create next session) | Shared platform: ACR + Terraform state |
-| `AZ-SUB-KONNEXA-DEV` | `74e375ce-88a0-48ce-aac2-d804d22eb3f4` | DEV workloads only |
-| `AZ-SUB-KONNEXA-SVT` | `f12dd743-3f61-4bdd-89ba-b8fc163af107` | SVT workloads only |
-| `AZ-SUB-KONNEXA-PRD` | `88dfa5ae-acc2-4a89-be06-5040ea3d0cb5` | PRD workloads only |
+| `AZ-SUB-KONNEXA-DEV` | `74e375ce-88a0-48ce-aac2-d804d22eb3f4` | DEV workloads + DEV ACR + DEV TF state |
+| `AZ-SUB-KONNEXA-SVT` | `f12dd743-3f61-4bdd-89ba-b8fc163af107` | SVT workloads + SVT ACR + SVT TF state |
+| `AZ-SUB-KONNEXA-PRD` | `88dfa5ae-acc2-4a89-be06-5040ea3d0cb5` | PRD workloads + PRD ACR + PRD TF state |
 
-`AZ-SUB-KONNEXA-MGMT` is the **management subscription** (Microsoft CAF pattern) — it holds
-shared platform resources that outlive any individual environment. If a workload subscription
-is deleted, ACR and Terraform state are unaffected.
-
-Access to MGMT subscription: `platform-engineers` only. DEV/SVT/PRD engineers have no access.
+Each subscription is fully self-contained. This matches the branching strategy where each
+environment builds and stores its own image independently — no cross-subscription image
+promotion, no shared registry.
 
 ## Terraform Backend
 
-All state lives in `AZ-SUB-KONNEXA-MGMT` in a single storage account with separate
-containers per environment. Centralised access control, one place to audit.
+One storage account per subscription — state is isolated within its own subscription
+boundary so each environment's access controls naturally protect its own state.
 
-| Component | Value |
-|---|---|
-| Subscription | `AZ-SUB-KONNEXA-MGMT` |
-| Resource group | `AZ-RG-TFSTATE-KONNEXA` |
-| Storage account | `aztfstknxmgmt` |
-| Container (DEV state) | `tfstate-dev` |
-| Container (SVT state) | `tfstate-svt` |
-| Container (PRD state) | `tfstate-prd` |
-
-| Environment | Key |
-|---|---|
-| DEV | `konnexa.tfstate` (in `tfstate-dev` container) |
-| SVT | `konnexa.tfstate` (in `tfstate-svt` container) |
-| PRD | `konnexa.tfstate` (in `tfstate-prd` container) |
+| Environment | Subscription | Resource Group | Storage Account | Container | Key |
+|---|---|---|---|---|---|
+| DEV | `AZ-SUB-KONNEXA-DEV` | `AZ-RG-TFSTATE-KONNEXA-DEV` | `aztfstknxdev` | `tfstate` | `konnexa.tfstate` |
+| SVT | `AZ-SUB-KONNEXA-SVT` | `AZ-RG-TFSTATE-KONNEXA-SVT` | `aztfstknxsvt` | `tfstate` | `konnexa.tfstate` |
+| PRD | `AZ-SUB-KONNEXA-PRD` | `AZ-RG-TFSTATE-KONNEXA-PRD` | `aztfstknxprd` | `tfstate` | `konnexa.tfstate` |
 
 ### Bootstrap (run once per subscription before any Terraform)
 
 `konnexa-infra/bootstrap/bootstrap.sh` — creates the resource group, storage account,
-and container. Must be run manually with `az login` before pipelines can use the backend.
+and container in each subscription. Must be run manually with `az login` before pipelines
+can use the backend.
 
 ### Backend config example (dev)
 
 ```hcl
 terraform {
   backend "azurerm" {
-    resource_group_name  = "AZ-RG-TFSTATE-KONNEXA"
-    storage_account_name = "aztfstknxmgmt"
-    container_name       = "tfstate-dev"
+    resource_group_name  = "AZ-RG-TFSTATE-KONNEXA-DEV"
+    storage_account_name = "aztfstknxdev"
+    container_name       = "tfstate"
     key                  = "konnexa.tfstate"
   }
 }
@@ -97,7 +86,7 @@ Exception: storage accounts — lowercase alphanumeric only, max 24 chars
 | Resource | Pattern | DEV example |
 |---|---|---|
 | Resource group | `AZ-RG-{PURPOSE}-KONNEXA-{ENV}` | `AZ-RG-KONNEXA-DEV` |
-| Container Registry | `AZ-ACR-KONNEXA` (shared, no env suffix) | `AZ-ACR-KONNEXA` |
+| Container Registry | `konnexaacr{env}` (lowercase, no hyphens) | `konnexaacrdev` |
 | Container App Environment | `AZ-CAE-KONNEXA-{ENV}` | `AZ-CAE-KONNEXA-DEV` |
 | Container App | `AZ-CA-KONNEXA-{APP}-{ENV}` | `AZ-CA-KONNEXA-API-DEV` |
 | Key Vault | `AZ-KV-KONNEXA-{ENV}` | `AZ-KV-KONNEXA-DEV` |
@@ -108,20 +97,19 @@ Exception: storage accounts — lowercase alphanumeric only, max 24 chars
 
 ## Container Registry
 
-ACR lives in `AZ-SUB-KONNEXA-MGMT` — shared across all environments, neutral home not
-tied to any workload subscription lifecycle.
+One ACR per subscription — each environment builds and stores its own image independently.
+This aligns with the branching strategy: feature branches raise separate PRs against DEV,
+SVT, and main, so each environment runs its own CI build and pushes to its own registry.
 
-```
-AZ-ACR-KONNEXA   →   konnexaacr.azurecr.io
-```
+| Environment | ACR Name | Login Server |
+|---|---|---|
+| DEV | `konnexaacrdev` | `konnexaacrdev.azurecr.io` |
+| SVT | `konnexaacrsvt` | `konnexaacrsvt.azurecr.io` |
+| PRD | `konnexaacrprd` | `konnexaacrprd.azurecr.io` |
 
-RBAC on ACR (all cross-subscription from workload subs to MGMT):
-- `AZ-SP-DEVOPS-KONNEXA-DEV` → `AcrPush`
-- `AZ-SP-DEVOPS-KONNEXA-SVT` → `AcrPush`
-- `AZ-SP-DEVOPS-KONNEXA-PRD` → `AcrPush`
-
-A 4th App Registration `AZ-SP-DEVOPS-KONNEXA-MGMT` will be needed for the Terraform
-pipeline to manage resources in the MGMT subscription (create/update ACR, storage account).
+Each ACR lives in its own subscription. The CI service principal for each environment
+(`AZ-SP-DEVOPS-KONNEXA-DEV/SVT/PRD`) already has Contributor on its own subscription,
+which covers `AcrPush`. No cross-subscription access needed.
 
 ## Terraform Module Structure
 
@@ -202,14 +190,15 @@ release. Neither steps on the other's toes.
 
 ## What To Do Next Session
 
-1. Create `AZ-SUB-KONNEXA-MGMT` subscription in Azure portal
-2. Create `AZ-SP-DEVOPS-KONNEXA-MGMT` App Registration + federated credential + Contributor RBAC on MGMT subscription
-3. Create `subhash16921/konnexa-infra` repo (private)
-4. Create GitHub Teams (`developers`, `platform-engineers`, `leads`) and apply access matrix
-5. Write `bootstrap.sh` — creates `AZ-RG-TFSTATE-KONNEXA` + `aztfstknxmgmt` + 3 containers in MGMT subscription
-6. Write Terraform modules in `shared-workflows/terraform/modules/`
+1. Create `subhash16921/konnexa-infra` repo (private)
+2. Create GitHub Teams (`developers`, `platform-engineers`, `leads`) and apply access matrix
+3. Write `bootstrap.sh` — run once per subscription to create TF state storage account
+   - `aztfstknxdev` in `AZ-SUB-KONNEXA-DEV`
+   - `aztfstknxsvt` in `AZ-SUB-KONNEXA-SVT`
+   - `aztfstknxprd` in `AZ-SUB-KONNEXA-PRD`
+4. Write Terraform modules in `shared-workflows/terraform/modules/`
    - Start with: `acr`, `container-app-env`, `container-app`
-7. Write `konnexa-infra/environments/dev/` end to end
-8. Write `konnexa-infra/.github/workflows/terraform.yml`
-9. Tag `shared-workflows` at `v1.0.0` once modules are ready
-10. Run bootstrap, then `terraform apply` for DEV first
+5. Write `konnexa-infra/environments/dev/` end to end
+6. Write `konnexa-infra/.github/workflows/terraform.yml`
+7. Tag `shared-workflows` at `v1.0.0` once modules are ready
+8. Run bootstrap for DEV, then `terraform apply` for DEV first
