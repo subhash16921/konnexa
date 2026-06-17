@@ -4,7 +4,7 @@ using 'main.bicep'
 // Do NOT commit postgresAdminPassword — pass it via --parameters or a CI secret.
 
 param environmentName = 'prod'
-param location = 'eastus'  // change to your preferred region
+param location = 'northindia'
 
 param postgresAdminLogin = 'kxadmin'
 // param postgresAdminPassword = ''  // supply via CLI: --parameters postgresAdminPassword=$SECRET
