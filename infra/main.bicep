@@ -48,6 +48,8 @@ module kv 'modules/keyVault.bicep' = {
   }
 }
 
+// ── Step 2 (ACR) and beyond will be added in subsequent feature branches ─────
+
 // ── Outputs ───────────────────────────────────────────────────────────────────
 
 output resourceGroupName string = rg.name
