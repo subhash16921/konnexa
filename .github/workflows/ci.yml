@@ -12,20 +12,21 @@ jobs:
     outputs:
       build-tag: ${{ steps.tag.outputs.build-tag }}
       environment: ${{ steps.tag.outputs.environment }}
+      acr-name: ${{ steps.tag.outputs.acr-name }}
     steps:
       - name: Generate build tag
         id: tag
         run: |
           case "${{ github.ref_name }}" in
-            main) ENV="PRD" ;;
-            SVT)  ENV="SVT" ;;
-            *)    ENV="DEV" ;;
+            main) ENV="PRD"; ACR="konnexaacrprd" ;;
+            SVT)  ENV="SVT"; ACR="konnexaacrsvt" ;;
+            *)    ENV="DEV"; ACR="konnexaacrdev" ;;
           esac
           DATE=$(date +%Y%m%d)
           BUILD_TAG="${DATE}_${ENV}.${{ github.run_number }}"
-          echo "environment=${ENV}"   >> "$GITHUB_OUTPUT"
+          echo "environment=${ENV}"    >> "$GITHUB_OUTPUT"
+          echo "acr-name=${ACR}"      >> "$GITHUB_OUTPUT"
           echo "build-tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"
-          echo "Build tag: ${BUILD_TAG}"
 
   # ── Build API image ───────────────────────────────────────────────────────
   build-api:
@@ -33,7 +34,7 @@ jobs:
     uses: subhash16921/shared-workflows/.github/workflows/ci/_build-api.yml@main
     with:
       image-name: konnexa-api
-      acr-name: konnexaacr
+      acr-name: ${{ needs.prepare.outputs.acr-name }}
       working-directory: apps/api
       build-tag: ${{ needs.prepare.outputs.build-tag }}
     secrets: inherit
@@ -44,7 +45,7 @@ jobs:
     uses: subhash16921/shared-workflows/.github/workflows/ci/_build-web.yml@main
     with:
       image-name: konnexa-web
-      acr-name: konnexaacr
+      acr-name: ${{ needs.prepare.outputs.acr-name }}
       working-directory: apps/web
       build-tag: ${{ needs.prepare.outputs.build-tag }}
     secrets: inherit

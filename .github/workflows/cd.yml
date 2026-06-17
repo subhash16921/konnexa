@@ -48,7 +48,7 @@ jobs:
       environment:    ${{ needs.download-manifest.outputs.environment }}
       app-name:       konnexa-api
       image-tag:      ${{ needs.download-manifest.outputs.api-image }}
-      resource-group: konnexa-rg
+      resource-group: AZ-RG-KONNEXA-${{ needs.download-manifest.outputs.environment }}
     secrets: inherit
 
   # ── Deploy Web ────────────────────────────────────────────────────────────
@@ -59,5 +59,5 @@ jobs:
       environment:    ${{ needs.download-manifest.outputs.environment }}
       app-name:       konnexa-web
       image-tag:      ${{ needs.download-manifest.outputs.web-image }}
-      resource-group: konnexa-rg
+      resource-group: AZ-RG-KONNEXA-${{ needs.download-manifest.outputs.environment }}
     secrets: inherit
