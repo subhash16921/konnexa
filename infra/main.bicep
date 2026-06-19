@@ -1,45 +1,61 @@
 targetScope = 'subscription'
 
-@description('Environment label: dev, svt, prd')
-@allowed(['dev', 'svt', 'prd'])
-param environmentName string
+@allowed([
+  'dev'
+  'svt'
+  'prd'
+])
+param environmentSuffix string = 'dev'
 
-@description('Short application name used in all resource names')
-param appName string = 'konnexa'
-
-@description('Azure region for all resources')
+@description('Azure region for all resources.')
 param location string = 'centralindia'
 
-var rgName = 'rg-${appName}-${environmentName}'
+@description('Lowercase application key used for resource naming.')
+param appName string = 'konnexa'
+
+@description('Resource group name following rg-<app>-<env> convention.')
+param resourceGroupName string = 'rg-${appName}-${environmentSuffix}'
+
+@description('Managed identity name following id-<app>-<env> convention.')
+param identityName string = 'id-${appName}-${environmentSuffix}'
+
+@description('Key Vault name following kv-<app>-<env> convention.')
+param keyVaultName string = 'kv-${appName}-${environmentSuffix}'
+
+var defaultTags = {
+  environment: environmentSuffix
+  project: appName
+}
 
 module rg 'modules/resourceGroup.bicep' = {
-  name: 'resourceGroup'
+  name: 'rg-${appName}-${environmentSuffix}'
   params: {
-    rgName: rgName
+    rgName: resourceGroupName
     location: location
-    tags: {
-      environment: environmentName
-      project: appName
-    }
+    tags: defaultTags
   }
 }
 
 module identity 'modules/identity.bicep' = {
-  name: 'identity'
-  scope: resourceGroup(rgName)
+  name: 'id-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [rg]
   params: {
     location: location
-    identityName: 'id-${appName}-${environmentName}'
+    identityName: identityName
+    tags: defaultTags
   }
 }
 
 module kv 'modules/keyVault.bicep' = {
-  name: 'keyVault'
-  scope: resourceGroup(rgName)
+  name: 'kv-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [rg]
   params: {
     location: location
-    keyVaultName: 'kv-${appName}-${environmentName}'
+    keyVaultName: keyVaultName
     appIdentityPrincipalId: identity.outputs.principalId
+    tags: defaultTags
   }
 }
 
@@ -48,5 +64,5 @@ module kv 'modules/keyVault.bicep' = {
 output resourceGroupName string = rg.outputs.name
 output keyVaultName string = kv.outputs.keyVaultName
 output keyVaultUri string = kv.outputs.keyVaultUri
-output identityName string = 'id-${appName}-${environmentName}'
+output identityName string = identity.outputs.name
 output identityClientId string = identity.outputs.clientId

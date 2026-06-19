@@ -1,11 +1,12 @@
 param location string
 param keyVaultName string
-// Principal ID of the user-assigned managed identity that needs to read secrets
 param appIdentityPrincipalId string
+param tags object = {}
 
 resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: keyVaultName
   location: location
+  tags: tags
   properties: {
     sku: { family: 'A', name: 'standard' }
     tenantId: tenant().tenantId
@@ -18,7 +19,6 @@ resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
   }
 }
 
-// Key Vault Secrets User — grants read-only access to secret values
 var kvSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
 
 resource secretsUserRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {

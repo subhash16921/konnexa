@@ -1,0 +1,17 @@
+on:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile Bicep
+        run: az bicep build --file infra/main.bicep --outfile infra/main.compiled.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: infra-artifact
+          path: infra/main.compiled.json
+          retention-days: 7
