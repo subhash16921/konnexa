@@ -1,0 +1,40 @@
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+      ci-run-id:
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ inputs.ci-run-id }}
+          name: web-manifest
+
+      - name: Deploy Web to Container Apps
+        run: |
+          IMAGE=$(jq -r '.image' web-manifest.json)
+          az containerapp update \
+            --name konnexa-web \
+            --resource-group ${{ inputs.resource-group }} \
+            --image "$IMAGE"

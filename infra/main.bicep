@@ -1,63 +1,68 @@
 targetScope = 'subscription'
 
-// ── Parameters ───────────────────────────────────────────────────────────────
+@allowed([
+  'dev'
+  'svt'
+  'prd'
+])
+param environmentSuffix string = 'dev'
 
-@description('Environment label: dev, svt, prd')
-@allowed(['dev', 'svt', 'prd'])
-param environmentName string
-
-@description('Azure region for all resources')
+@description('Azure region for all resources.')
 param location string = 'centralindia'
 
-// ── Naming ───────────────────────────────────────────────────────────────────
+@description('Lowercase application key used for resource naming.')
+param appName string = 'konnexa'
 
-var prefix = 'kx-${environmentName}'
-var rgName = 'AZ-RG-KONNEXA-${toUpper(environmentName)}'
+@description('Resource group name following rg-<app>-<env> convention.')
+param resourceGroupName string = 'rg-${appName}-${environmentSuffix}'
 
-// Suffix for globally unique resource names (ACR, Key Vault etc.)
-// Derived from subscription + env so it is stable across deployments
-var suffix = take(uniqueString(subscription().id, environmentName), 8)
+@description('Managed identity name following id-<app>-<env> convention.')
+param identityName string = 'id-${appName}-${environmentSuffix}'
 
-// ── Resource Group ────────────────────────────────────────────────────────────
+@description('Key Vault name following kv-<app>-<env> convention.')
+param keyVaultName string = 'kv-${appName}-${environmentSuffix}'
 
-resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
-  name: rgName
-  location: location
-  tags: {
-    environment: environmentName
-    project: 'konnexa'
-  }
+var defaultTags = {
+  environment: environmentSuffix
+  project: appName
 }
 
-// ── Managed Identity ──────────────────────────────────────────────────────────
+module rg 'modules/resourceGroup.bicep' = {
+  name: 'rg-${appName}-${environmentSuffix}'
+  params: {
+    rgName: resourceGroupName
+    location: location
+    tags: defaultTags
+  }
+}
 
 module identity 'modules/identity.bicep' = {
-  name: 'identity'
-  scope: rg
+  name: 'id-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [rg]
   params: {
     location: location
-    identityName: '${prefix}-id'
+    identityName: identityName
+    tags: defaultTags
   }
 }
 
-// ── Key Vault ─────────────────────────────────────────────────────────────────
-
 module kv 'modules/keyVault.bicep' = {
-  name: 'keyVault'
-  scope: rg
+  name: 'kv-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [rg]
   params: {
     location: location
-    keyVaultName: 'kxkv${suffix}'
+    keyVaultName: keyVaultName
     appIdentityPrincipalId: identity.outputs.principalId
+    tags: defaultTags
   }
 }
 
 // ── Step 2 (ACR) and beyond will be added in subsequent feature branches ─────
 
-// ── Outputs ───────────────────────────────────────────────────────────────────
-
-output resourceGroupName string = rg.name
+output resourceGroupName string = rg.outputs.name
 output keyVaultName string = kv.outputs.keyVaultName
 output keyVaultUri string = kv.outputs.keyVaultUri
-output identityName string = '${prefix}-id'
+output identityName string = identity.outputs.name
 output identityClientId string = identity.outputs.clientId

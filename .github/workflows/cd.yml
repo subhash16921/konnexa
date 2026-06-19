@@ -8,56 +8,95 @@ on:
     branches: [DEV, SVT, main]
 
 jobs:
-  # ── Gate: only proceed if CI succeeded ───────────────────────────────────
-  # ── Download build manifest and resolve target environment ───────────────
-  download-manifest:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+  prepare:
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
-      api-image:   ${{ steps.read.outputs.api-image }}
-      web-image:   ${{ steps.read.outputs.web-image }}
-      environment: ${{ steps.read.outputs.environment }}
-      build-tag:   ${{ steps.read.outputs.build-tag }}
+      environment:    ${{ steps.env.outputs.environment }}
+      resource-group: ${{ steps.env.outputs.resource-group }}
+      ci-run-id:      ${{ github.event.workflow_run.id }}
+      has-infra:      ${{ steps.artifacts.outputs.has-infra }}
+      has-api:        ${{ steps.artifacts.outputs.has-api }}
+      has-web:        ${{ steps.artifacts.outputs.has-web }}
     steps:
-      - name: Download build manifest from CI run
+      - name: Resolve environment
+        id: env
+        run: |
+          case "${{ github.event.workflow_run.head_branch }}" in
+            main) ENV=PRD ;;
+            SVT)  ENV=SVT ;;
+            *)    ENV=DEV ;;
+          esac
+          echo "environment=$ENV" >> "$GITHUB_OUTPUT"
+          echo "resource-group=rg-konnexa-$(echo $ENV | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Check infra artifact
+        id: check-infra
         uses: dawidd6/action-download-artifact@v6
         with:
           run_id: ${{ github.event.workflow_run.id }}
-          name: build-manifest
-          path: .
+          name: infra-artifact
+          if-no-artifact-found: ignore
+          path: /tmp/check
 
-      - name: Read manifest and resolve environment
-        id: read
+      - name: Check api artifact
+        id: check-api
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ github.event.workflow_run.id }}
+          name: api-manifest
+          if-no-artifact-found: ignore
+          path: /tmp/check
+
+      - name: Check web artifact
+        id: check-web
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ github.event.workflow_run.id }}
+          name: web-manifest
+          if-no-artifact-found: ignore
+          path: /tmp/check
+
+      - name: Set artifact flags
+        id: artifacts
         run: |
-          cat build-manifest.json
-          echo "api-image=$(jq -r '.api_image'  build-manifest.json)" >> "$GITHUB_OUTPUT"
-          echo "web-image=$(jq -r '.web_image'  build-manifest.json)" >> "$GITHUB_OUTPUT"
-          echo "build-tag=$(jq -r '.build_tag'  build-manifest.json)" >> "$GITHUB_OUTPUT"
+          echo "has-infra=${{ steps.check-infra.outputs.found_artifact }}" >> "$GITHUB_OUTPUT"
+          echo "has-api=${{ steps.check-api.outputs.found_artifact }}"     >> "$GITHUB_OUTPUT"
+          echo "has-web=${{ steps.check-web.outputs.found_artifact }}"     >> "$GITHUB_OUTPUT"
 
-          case "${{ github.event.workflow_run.head_branch }}" in
-            main) echo "environment=PRD" >> "$GITHUB_OUTPUT" ;;
-            SVT)  echo "environment=SVT" >> "$GITHUB_OUTPUT" ;;
-            *)    echo "environment=DEV" >> "$GITHUB_OUTPUT" ;;
-          esac
-
-  # ── Deploy API ────────────────────────────────────────────────────────────
-  deploy-api:
-    needs: download-manifest
-    uses: subhash16921/shared-workflows/.github/workflows/cd/_deploy-container-app.yml@main
+  deploy-infra:
+    needs: prepare
+    if: needs.prepare.outputs.has-infra == 'true'
+    uses: ./.github/workflows/_deploy-infra.yml
     with:
-      environment:    ${{ needs.download-manifest.outputs.environment }}
-      app-name:       konnexa-api
-      image-tag:      ${{ needs.download-manifest.outputs.api-image }}
-      resource-group: AZ-RG-KONNEXA-${{ needs.download-manifest.outputs.environment }}
+      environment: ${{ needs.prepare.outputs.environment }}
+      ci-run-id:   ${{ needs.prepare.outputs.ci-run-id }}
     secrets: inherit
 
-  # ── Deploy Web ────────────────────────────────────────────────────────────
-  deploy-web:
-    needs: download-manifest
-    uses: subhash16921/shared-workflows/.github/workflows/cd/_deploy-container-app.yml@main
+  deploy-api:
+    needs: [prepare, deploy-infra]
+    if: |
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.has-api == 'true' &&
+      (needs.deploy-infra.result == 'success' || needs.deploy-infra.result == 'skipped')
+    uses: ./.github/workflows/_deploy-api.yml
     with:
-      environment:    ${{ needs.download-manifest.outputs.environment }}
-      app-name:       konnexa-web
-      image-tag:      ${{ needs.download-manifest.outputs.web-image }}
-      resource-group: AZ-RG-KONNEXA-${{ needs.download-manifest.outputs.environment }}
+      environment:    ${{ needs.prepare.outputs.environment }}
+      resource-group: ${{ needs.prepare.outputs.resource-group }}
+      ci-run-id:      ${{ needs.prepare.outputs.ci-run-id }}
+    secrets: inherit
+
+  deploy-web:
+    needs: [prepare, deploy-infra]
+    if: |
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.has-web == 'true' &&
+      (needs.deploy-infra.result == 'success' || needs.deploy-infra.result == 'skipped')
+    uses: ./.github/workflows/_deploy-web.yml
+    with:
+      environment:    ${{ needs.prepare.outputs.environment }}
+      resource-group: ${{ needs.prepare.outputs.resource-group }}
+      ci-run-id:      ${{ needs.prepare.outputs.ci-run-id }}
     secrets: inherit
