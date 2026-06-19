@@ -22,6 +22,9 @@ param identityName string = 'id-${appName}-${environmentSuffix}'
 @description('Key Vault name following kv-<app>-<env> convention.')
 param keyVaultName string = 'kv-${appName}-${environmentSuffix}'
 
+@description('Container Registry name — alphanumeric, no hyphens.')
+var acrName = '${appName}acr${environmentSuffix}'
+
 var defaultTags = {
   environment: environmentSuffix
   project: appName
@@ -59,10 +62,21 @@ module kv 'modules/keyVault.bicep' = {
   }
 }
 
-// ── Step 2 (ACR) and beyond will be added in subsequent feature branches ─────
+module acr 'modules/containerRegistry.bicep' = {
+  name: 'acr-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [rg]
+  params: {
+    location: location
+    registryName: acrName
+    acrPullPrincipalId: identity.outputs.principalId
+  }
+}
 
 output resourceGroupName string = rg.outputs.name
 output keyVaultName string = kv.outputs.keyVaultName
 output keyVaultUri string = kv.outputs.keyVaultUri
 output identityName string = identity.outputs.name
 output identityClientId string = identity.outputs.clientId
+output acrLoginServer string = acr.outputs.loginServer
+output acrName string = acr.outputs.registryName

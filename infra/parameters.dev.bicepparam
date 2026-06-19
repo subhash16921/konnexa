@@ -1,4 +1,4 @@
 using 'main.bicep'
 
-param environmentName = 'dev'
+param environmentSuffix = 'dev'
 param location = 'centralindia'
