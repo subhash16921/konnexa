@@ -102,6 +102,7 @@ jobs:
       - name: Trigger CD
         run: |
           gh workflow run cd.yml \
+            -R ${{ github.repository }} \
             --ref ${{ github.ref_name }} \
             --field ci-run-id=${{ github.run_id }} \
             --field environment=${{ needs.prepare.outputs.environment }}
