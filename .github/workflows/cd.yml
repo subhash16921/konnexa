@@ -1,20 +1,26 @@
 name: CD — Deploy
-run-name: "CD ${{ github.event.workflow_run.head_branch }}.${{ github.event.workflow_run.run_number }}"
+run-name: "CD ${{ inputs.environment }}.${{ inputs.ci-run-id }}"
 
 on:
-  workflow_run:
-    workflows: ["CI — Build & Push"]
-    types: [completed]
-    branches: [DEV, SVT, main]
+  workflow_dispatch:
+    inputs:
+      ci-run-id:
+        description: 'CI run ID to deploy artifacts from'
+        required: true
+        type: string
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options: [DEV, SVT, PRD]
 
 jobs:
   prepare:
-    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
       environment:    ${{ steps.env.outputs.environment }}
       resource-group: ${{ steps.env.outputs.resource-group }}
-      ci-run-id:      ${{ github.event.workflow_run.id }}
+      ci-run-id:      ${{ inputs.ci-run-id }}
       has-infra:      ${{ steps.artifacts.outputs.has-infra }}
       has-api:        ${{ steps.artifacts.outputs.has-api }}
       has-web:        ${{ steps.artifacts.outputs.has-web }}
@@ -22,11 +28,7 @@ jobs:
       - name: Resolve environment
         id: env
         run: |
-          case "${{ github.event.workflow_run.head_branch }}" in
-            main) ENV=PRD ;;
-            SVT)  ENV=SVT ;;
-            *)    ENV=DEV ;;
-          esac
+          ENV="${{ inputs.environment }}"
           echo "environment=$ENV" >> "$GITHUB_OUTPUT"
           echo "resource-group=rg-konnexa-$(echo $ENV | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
@@ -34,7 +36,7 @@ jobs:
         id: check-infra
         uses: dawidd6/action-download-artifact@v6
         with:
-          run_id: ${{ github.event.workflow_run.id }}
+          run_id: ${{ inputs.ci-run-id }}
           name: infra-artifact
           if-no-artifact-found: ignore
           path: /tmp/check
@@ -43,7 +45,7 @@ jobs:
         id: check-api
         uses: dawidd6/action-download-artifact@v6
         with:
-          run_id: ${{ github.event.workflow_run.id }}
+          run_id: ${{ inputs.ci-run-id }}
           name: api-manifest
           if-no-artifact-found: ignore
           path: /tmp/check
@@ -52,7 +54,7 @@ jobs:
         id: check-web
         uses: dawidd6/action-download-artifact@v6
         with:
-          run_id: ${{ github.event.workflow_run.id }}
+          run_id: ${{ inputs.ci-run-id }}
           name: web-manifest
           if-no-artifact-found: ignore
           path: /tmp/check
