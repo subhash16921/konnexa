@@ -14,6 +14,7 @@ on:
 permissions:
   id-token: write
   contents: read
+  actions: write
 
 jobs:
   prepare:
@@ -28,6 +29,8 @@ jobs:
       build-tag:   ${{ steps.resolve.outputs.build-tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - uses: dorny/paths-filter@v3
         id: filter
@@ -47,13 +50,19 @@ jobs:
           esac
 
           OVERRIDE="${{ github.event.inputs.release-override }}"
-          BUILD_INFRA="${{ steps.filter.outputs.infra }}"
-          BUILD_API="${{ steps.filter.outputs.api }}"
-          BUILD_WEB="${{ steps.filter.outputs.web }}"
 
-          [[ "$OVERRIDE" == *"infra"* ]] && BUILD_INFRA="true"
-          [[ "$OVERRIDE" == *"api"*   ]] && BUILD_API="true"
-          [[ "$OVERRIDE" == *"web"*   ]] && BUILD_WEB="true"
+          if [ -n "$OVERRIDE" ]; then
+            # Override is authoritative — build ONLY what's listed, ignore path detection
+            BUILD_INFRA="false"; BUILD_API="false"; BUILD_WEB="false"
+            [[ "$OVERRIDE" == *"infra"* ]] && BUILD_INFRA="true"
+            [[ "$OVERRIDE" == *"api"*   ]] && BUILD_API="true"
+            [[ "$OVERRIDE" == *"web"*   ]] && BUILD_WEB="true"
+          else
+            # No override — fall back to path-based change detection
+            BUILD_INFRA="${{ steps.filter.outputs.infra }}"
+            BUILD_API="${{ steps.filter.outputs.api }}"
+            BUILD_WEB="${{ steps.filter.outputs.web }}"
+          fi
 
           DATE=$(date +%Y%m%d)
           echo "environment=${ENV}"                                 >> "$GITHUB_OUTPUT"
@@ -88,3 +97,22 @@ jobs:
       acr-name:    ${{ needs.prepare.outputs.acr-name }}
       build-tag:   ${{ needs.prepare.outputs.build-tag }}
     secrets: inherit
+
+  dispatch-cd:
+    needs: [prepare, build-infra, build-api, build-web]
+    if: |
+      always() &&
+      (needs.build-infra.result == 'success' ||
+       needs.build-api.result   == 'success' ||
+       needs.build-web.result   == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger CD
+        run: |
+          gh workflow run cd.yml \
+            -R ${{ github.repository }} \
+            --ref ${{ github.ref_name }} \
+            --field ci-run-id=${{ github.run_id }} \
+            --field environment=${{ needs.prepare.outputs.environment }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
