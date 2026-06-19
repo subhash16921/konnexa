@@ -38,7 +38,7 @@ jobs:
         with:
           run_id: ${{ inputs.ci-run-id }}
           name: infra-artifact
-          if-no-artifact-found: ignore
+          if_no_artifact_found: ignore
           path: /tmp/check
 
       - name: Check api artifact
@@ -47,7 +47,7 @@ jobs:
         with:
           run_id: ${{ inputs.ci-run-id }}
           name: api-manifest
-          if-no-artifact-found: ignore
+          if_no_artifact_found: ignore
           path: /tmp/check
 
       - name: Check web artifact
@@ -56,7 +56,7 @@ jobs:
         with:
           run_id: ${{ inputs.ci-run-id }}
           name: web-manifest
-          if-no-artifact-found: ignore
+          if_no_artifact_found: ignore
           path: /tmp/check
 
       - name: Set artifact flags
