@@ -25,6 +25,43 @@ param keyVaultName string = 'kv-${appName}-${environmentSuffix}'
 @description('Container Registry name — alphanumeric only, no hyphens (ACR naming rule).')
 param registryName string = '${appName}acr${environmentSuffix}'
 
+@description('Log Analytics workspace name.')
+param lawName string = 'log-${appName}-${environmentSuffix}'
+
+@description('Application Insights name.')
+param appInsightsName string = 'appi-${appName}-${environmentSuffix}'
+
+@description('PostgreSQL flexible server name — globally unique, lowercase.')
+param pgServerName string = 'psql-${appName}-${environmentSuffix}'
+
+@description('PostgreSQL administrator login.')
+param pgAdminLogin string = 'konnexaadmin'
+
+@secure()
+@description('PostgreSQL administrator password — supplied at deploy time from Key Vault.')
+param pgAdminPassword string
+
+@description('Azure Cache for Redis name — globally unique.')
+param redisName string = 'redis-${appName}-${environmentSuffix}'
+
+@description('Service Bus namespace name — globally unique.')
+param sbNamespaceName string = 'sbns-${appName}-${environmentSuffix}'
+
+@description('Container App Environment name.')
+param caeName string = 'cae-${appName}-${environmentSuffix}'
+
+@description('API container app name — must match the deploy-api workflow.')
+param apiAppName string = '${appName}-api'
+
+@description('Web container app name — must match the deploy-web workflow.')
+param webAppName string = '${appName}-web'
+
+@description('Initial API image — a placeholder; deploy-api swaps in the real image post-provision.')
+param apiImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
+
+@description('Initial Web image — a placeholder; deploy-web swaps in the real image post-provision.')
+param webImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
+
 var defaultTags = {
   environment: environmentSuffix
   project: appName
@@ -74,7 +111,75 @@ module acr 'modules/containerRegistry.bicep' = {
   }
 }
 
-// ── Step 3 (Container Apps) and beyond will be added in subsequent feature branches ─────
+module monitoring 'modules/monitoring.bicep' = {
+  name: 'monitoring-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [rg]
+  params: {
+    location: location
+    lawName: lawName
+    appInsightsName: appInsightsName
+  }
+}
+
+module postgres 'modules/postgres.bicep' = {
+  name: 'postgres-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [kv]
+  params: {
+    location: location
+    serverName: pgServerName
+    keyVaultName: keyVaultName
+    adminLogin: pgAdminLogin
+    adminPassword: pgAdminPassword
+  }
+}
+
+module redis 'modules/redis.bicep' = {
+  name: 'redis-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [kv]
+  params: {
+    location: location
+    cacheName: redisName
+    keyVaultName: keyVaultName
+  }
+}
+
+module serviceBus 'modules/serviceBus.bicep' = {
+  name: 'servicebus-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [kv]
+  params: {
+    location: location
+    namespaceName: sbNamespaceName
+    keyVaultName: keyVaultName
+  }
+}
+
+module containerApps 'modules/containerApps.bicep' = {
+  name: 'containerapps-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  params: {
+    location: location
+    caeName: caeName
+    apiAppName: apiAppName
+    webAppName: webAppName
+    apiImage: apiImage
+    webImage: webImage
+    identityId: identity.outputs.identityId
+    identityClientId: identity.outputs.clientId
+    acrLoginServer: acr.outputs.loginServer
+    logAnalyticsCustomerId: monitoring.outputs.workspaceCustomerId
+    logAnalyticsSharedKey: monitoring.outputs.workspaceSharedKey
+    appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+    keyVaultUri: kv.outputs.keyVaultUri
+    dbUrlSecretName: postgres.outputs.dbUrlSecretName
+    redisUrlSecretName: redis.outputs.redisUrlSecretName
+    sbConnectionStringSecretName: serviceBus.outputs.sbConnectionStringSecretName
+    workflowQueueName: serviceBus.outputs.workflowQueueName
+  }
+}
 
 output resourceGroupName string = rg.outputs.name
 output keyVaultName string = kv.outputs.keyVaultName
@@ -83,3 +188,6 @@ output identityName string = identity.outputs.name
 output identityClientId string = identity.outputs.clientId
 output acrLoginServer string = acr.outputs.loginServer
 output acrName string = acr.outputs.registryName
+output apiUrl string = containerApps.outputs.apiUrl
+output webUrl string = containerApps.outputs.webUrl
+output caeName string = containerApps.outputs.caeName
