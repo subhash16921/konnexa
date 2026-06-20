@@ -1,0 +1,24 @@
+name: Branch Naming Policy
+
+on:
+  pull_request:
+    branches: [DEV, SVT, main]
+
+jobs:
+  validate-branch-name:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate head branch name
+        run: |
+          BRANCH="${{ github.head_ref }}"
+          echo "Head branch: $BRANCH"
+          PATTERN='^(features|releases|hotfix|bugfix)/ID-[0-9]+_.+$'
+          if [[ "$BRANCH" =~ $PATTERN ]]; then
+            echo "✅ '$BRANCH' matches the naming policy."
+          else
+            echo "::error::Branch '$BRANCH' does not match the required naming policy."
+            echo "Expected: <features|releases|hotfix|bugfix>/ID-<number>_<summary>"
+            echo "Examples:  features/ID-1234_add-sms-templates"
+            echo "           bugfix/ID-87_fix-call-routing"
+            exit 1
+          fi
