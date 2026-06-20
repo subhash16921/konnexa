@@ -32,7 +32,12 @@ jobs:
       - name: Deploy Bicep
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
+          # Read the Postgres admin password from Key Vault (never stored in GitHub)
+          PG_PWD=$(az keyvault secret show \
+            --vault-name "kv-konnexa-${ENV_LABEL}" \
+            --name postgres-admin-password \
+            --query value -o tsv)
           az deployment sub create \
             --location centralindia \
             --template-file main.compiled.json \
-            --parameters environmentSuffix=$ENV_LABEL appName=konnexa
+            --parameters environmentSuffix=$ENV_LABEL appName=konnexa pgAdminPassword="$PG_PWD"
