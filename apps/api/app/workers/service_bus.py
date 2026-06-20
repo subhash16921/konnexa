@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from azure.servicebus import ServiceBusClient, ServiceBusMessage
 
@@ -58,14 +58,12 @@ def schedule_dialler_retry(
     }
 
     # Azure Service Bus requires naive UTC datetime for scheduled_enqueue_time_utc
-    enqueue_utc = enqueue_at.astimezone(timezone.utc).replace(tzinfo=None)
+    enqueue_utc = enqueue_at.astimezone(UTC).replace(tzinfo=None)
 
     with ServiceBusClient.from_connection_string(
         settings.azure_service_bus_connection_string
     ) as client:
-        sender = client.get_queue_sender(
-            queue_name=settings.azure_service_bus_dialler_queue
-        )
+        sender = client.get_queue_sender(queue_name=settings.azure_service_bus_dialler_queue)
         with sender:
             msg = ServiceBusMessage(json.dumps(payload))
             msg.scheduled_enqueue_time_utc = enqueue_utc

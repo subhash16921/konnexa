@@ -12,6 +12,7 @@ Messages are produced by schedule_dialler_retry() in app/workers/service_bus.py.
 In dev (no Service Bus configured), retries are pushed to Redis immediately
 and this worker is not needed.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,8 +21,7 @@ import signal
 import sys
 import uuid
 
-from azure.servicebus import ServiceBusClient, ServiceBusMessage
-from sqlalchemy import select
+from azure.servicebus import ServiceBusClient
 
 from app.core.config import settings
 from app.core.redis import get_redis
@@ -51,9 +51,9 @@ def _handle_retry_message(raw: str) -> bool:
         return True  # complete so it doesn't block the queue
 
     try:
-        campaign_id  = uuid.UUID(payload["campaign_id"])
+        campaign_id = uuid.UUID(payload["campaign_id"])
         recipient_id = uuid.UUID(payload["recipient_id"])
-        org_id       = uuid.UUID(payload["org_id"])
+        org_id = uuid.UUID(payload["org_id"])
     except (KeyError, ValueError) as exc:
         log.error("Malformed retry message %r: %s", payload, exc)
         return False
@@ -76,7 +76,9 @@ def _handle_retry_message(raw: str) -> bool:
 
         if recipient.status not in ("pending", "exhausted"):
             # Already dialled again or completed — skip
-            log.info("Retry: recipient %s has status %r — not re-queuing", recipient_id, recipient.status)
+            log.info(
+                "Retry: recipient %s has status %r — not re-queuing", recipient_id, recipient.status
+            )
             return True
 
         campaign = db.get(Campaign, campaign_id)
@@ -124,7 +126,9 @@ def run() -> None:
         with receiver:
             log.info("Listening on queue: %s", settings.azure_service_bus_dialler_queue)
             while not stop:
-                messages = receiver.receive_messages(max_message_count=10, max_wait_time=MAX_WAIT_TIME_SECONDS)
+                messages = receiver.receive_messages(
+                    max_message_count=10, max_wait_time=MAX_WAIT_TIME_SECONDS
+                )
                 for msg in messages:
                     if stop:
                         receiver.abandon_message(msg)

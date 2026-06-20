@@ -38,6 +38,8 @@ def test_create_campaign_with_template(client):
 
 def test_list_campaigns_returns_all(client):
     client.post("/v1/campaigns", json=CAMPAIGN_PAYLOAD, headers=ORG_HEADERS)
-    client.post("/v1/campaigns", json={**CAMPAIGN_PAYLOAD, "name": "Summer campaign"}, headers=ORG_HEADERS)
+    client.post(
+        "/v1/campaigns", json={**CAMPAIGN_PAYLOAD, "name": "Summer campaign"}, headers=ORG_HEADERS
+    )
     r = client.get("/v1/campaigns", headers=ORG_HEADERS)
     assert len(r.json()) == 2

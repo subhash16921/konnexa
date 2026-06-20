@@ -10,6 +10,7 @@ Covers:
     callback task creation, retry scheduling)
   - Supervisor dashboard snapshot
 """
+
 from __future__ import annotations
 
 import io
@@ -55,6 +56,7 @@ def fake_redis():
 @pytest.fixture
 def dclient(db, fake_redis):
     """TestClient with real test DB + in-process fake Redis. No TEST_ORG pre-seeded."""
+
     def _get_db():
         yield db
 
@@ -403,9 +405,10 @@ class TestDispositionCodes:
             headers=headers,
         )
         assert r.status_code == 204
-        assert dclient.get(
-            f"/v1/organizations/{org_id}/disposition-codes", headers=headers
-        ).json() == []
+        assert (
+            dclient.get(f"/v1/organizations/{org_id}/disposition-codes", headers=headers).json()
+            == []
+        )
 
 
 # ══════════════════════════ Campaign status ═══════════════════════════════════
@@ -658,11 +661,13 @@ class TestDisposition:
 
     def test_callback_without_date_returns_422(self, db, dclient, disposition_setup):
         org_uuid = disposition_setup["org_uuid"]
-        db.add(DispositionCode(
-            organization_id=org_uuid,
-            code="callback_requested",
-            label="Callback Requested",
-        ))
+        db.add(
+            DispositionCode(
+                organization_id=org_uuid,
+                code="callback_requested",
+                label="Callback Requested",
+            )
+        )
         db.commit()
 
         headers = disposition_setup["headers"]
@@ -682,11 +687,13 @@ class TestDisposition:
         from app.models.crm import Task
 
         org_uuid = disposition_setup["org_uuid"]
-        db.add(DispositionCode(
-            organization_id=org_uuid,
-            code="callback_requested",
-            label="Callback Requested",
-        ))
+        db.add(
+            DispositionCode(
+                organization_id=org_uuid,
+                code="callback_requested",
+                label="Callback Requested",
+            )
+        )
         db.commit()
 
         headers = disposition_setup["headers"]
@@ -702,9 +709,7 @@ class TestDisposition:
             )
         assert r.status_code == 200
 
-        tasks = db.scalars(
-            select(Task).where(Task.organization_id == org_uuid)
-        ).all()
+        tasks = db.scalars(select(Task).where(Task.organization_id == org_uuid)).all()
         assert len(tasks) == 1
         assert tasks[0].title == "Call back — campaign follow-up"
 
@@ -714,12 +719,14 @@ class TestDisposition:
         from app.models.dialler import DNCEntry
 
         org_uuid = disposition_setup["org_uuid"]
-        db.add(DispositionCode(
-            organization_id=org_uuid,
-            code="dnc_request",
-            label="DNC Request",
-            triggers_dnc=True,
-        ))
+        db.add(
+            DispositionCode(
+                organization_id=org_uuid,
+                code="dnc_request",
+                label="DNC Request",
+                triggers_dnc=True,
+            )
+        )
         db.commit()
 
         headers = disposition_setup["headers"]
@@ -732,20 +739,20 @@ class TestDisposition:
             )
         assert r.status_code == 200
 
-        entries = db.scalars(
-            select(DNCEntry).where(DNCEntry.organization_id == org_uuid)
-        ).all()
+        entries = db.scalars(select(DNCEntry).where(DNCEntry.organization_id == org_uuid)).all()
         assert any(e.phone == "+14155550100" for e in entries)
 
     def test_retry_rule_schedules_retry(self, db, dclient, disposition_setup):
         org_uuid = disposition_setup["org_uuid"]
-        db.add(DispositionCode(
-            organization_id=org_uuid,
-            code="no_answer",
-            label="No Answer",
-            retry_after_min=60,
-            max_retries=3,
-        ))
+        db.add(
+            DispositionCode(
+                organization_id=org_uuid,
+                code="no_answer",
+                label="No Answer",
+                retry_after_min=60,
+                max_retries=3,
+            )
+        )
         db.commit()
 
         headers = disposition_setup["headers"]

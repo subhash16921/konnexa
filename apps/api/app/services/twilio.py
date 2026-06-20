@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 from app.core.config import settings
@@ -68,8 +67,7 @@ def initiate_call(
     kwargs: dict = dict(from_=from_number, to=to_number, url=twiml_url)
     if status_callback_url:
         kwargs["status_callback"] = status_callback_url
-        kwargs["status_callback_event"] = [
-            "initiated", "ringing", "answered", "completed"]
+        kwargs["status_callback_event"] = ["initiated", "ringing", "answered", "completed"]
         kwargs["status_callback_method"] = "POST"
     call = client.calls.create(**kwargs)
     return InitiatedCall(twilio_call_sid=call.sid, status=call.status)
@@ -131,10 +129,14 @@ def get_conference_sid_by_name(
 ) -> str | None:
     """Look up an active conference SID by its friendly name."""
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
-    conferences = client.conferences.list(friendly_name=conference_name, status="in-progress", limit=1)
+    conferences = client.conferences.list(
+        friendly_name=conference_name, status="in-progress", limit=1
+    )
     return conferences[0].sid if conferences else None
 
 
@@ -148,7 +150,9 @@ def get_agent_participant_call_sid(
     Identifies the agent as the participant whose call SID is NOT the contact's.
     """
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
     participants = client.conferences(conference_sid).participants.list()
@@ -160,15 +164,15 @@ def get_agent_participant_call_sid(
 
 @dataclass(frozen=True)
 class ConferenceParticipant:
-    call_sid: str       # participant's call SID (used to update/remove)
+    call_sid: str  # participant's call SID (used to update/remove)
 
 
 def add_conference_monitor(
     *,
     conference_sid: str,
     from_number: str,
-    supervisor_identity: str,   # Twilio Client identity (user UUID as string)
-    mode: str,                  # "listen" | "whisper" | "barge"
+    supervisor_identity: str,  # Twilio Client identity (user UUID as string)
+    mode: str,  # "listen" | "whisper" | "barge"
     agent_call_sid: str | None = None,
     twilio_subaccount_sid: str | None = None,
 ) -> ConferenceParticipant:
@@ -180,7 +184,9 @@ def add_conference_monitor(
     barge:   muted=False (everyone hears everyone)
     """
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
 
@@ -216,7 +222,9 @@ def update_conference_monitor(
 ) -> None:
     """Change the supervisor's monitoring mode mid-call."""
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
 
@@ -247,7 +255,9 @@ def remove_conference_monitor(
 ) -> None:
     """Remove the supervisor participant from the conference."""
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
     client.conferences(conference_sid).participants(supervisor_call_sid).delete()

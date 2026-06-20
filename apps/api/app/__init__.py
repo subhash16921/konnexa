@@ -1,2 +1,1 @@
 """Konnexa API package."""
-

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.models.identity import Invite, Membership, User
+from app.models.identity import Invite, Membership
 from app.schemas.auth import InviteCreate, InviteRead
 
 router = APIRouter(prefix="/invites", tags=["invites"])
@@ -17,19 +17,25 @@ router = APIRouter(prefix="/invites", tags=["invites"])
 
 def _active_seat_count(db: Session, org_id: uuid.UUID) -> int:
     """Count active members + pending (non-expired, non-accepted) invites."""
-    members = db.scalar(
-        select(func.count()).where(
-            Membership.organization_id == org_id,
-            Membership.status == "active",
+    members = (
+        db.scalar(
+            select(func.count()).where(
+                Membership.organization_id == org_id,
+                Membership.status == "active",
+            )
         )
-    ) or 0
-    pending = db.scalar(
-        select(func.count()).where(
-            Invite.organization_id == org_id,
-            Invite.accepted_at.is_(None),
-            Invite.expires_at > datetime.now(UTC),
+        or 0
+    )
+    pending = (
+        db.scalar(
+            select(func.count()).where(
+                Invite.organization_id == org_id,
+                Invite.accepted_at.is_(None),
+                Invite.expires_at > datetime.now(UTC),
+            )
         )
-    ) or 0
+        or 0
+    )
     return members + pending
 
 
@@ -58,6 +64,7 @@ def create_invite(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin only")
 
     from app.models.identity import Organization
+
     org = db.get(Organization, membership.organization_id)
 
     seat_count = _active_seat_count(db, membership.organization_id)

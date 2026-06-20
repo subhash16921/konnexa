@@ -68,6 +68,7 @@ def org(db):
 @pytest.fixture
 def client(db, org):
     """TestClient with get_db overridden to use the test session."""
+
     def _get_db_override():
         yield db
 

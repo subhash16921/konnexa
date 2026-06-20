@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 WHATSAPP_PAYLOAD = {
     "id": "wamid.abc123",
     "type": "message",
@@ -41,8 +40,9 @@ def test_webhook_different_providers(client, db):
 
 def test_webhook_idempotency(client, db):
     """Duplicate deliveries of the same provider_event_id must return 202, not 500."""
-    from app.models.ops import WebhookEvent
     from sqlalchemy import select
+
+    from app.models.ops import WebhookEvent
 
     r1 = client.post("/v1/webhooks/whatsapp", json=WHATSAPP_PAYLOAD)
     assert r1.status_code == 202

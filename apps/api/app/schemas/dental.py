@@ -31,4 +31,3 @@ class AppointmentRead(Timestamped):
     ends_at: datetime | None = None
     provider_name: str | None = None
     location: str | None = None
-
