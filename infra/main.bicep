@@ -56,6 +56,9 @@ param apiAppName string = '${appName}-api'
 @description('Web container app name — must match the deploy-web workflow.')
 param webAppName string = '${appName}-web'
 
+@description('Migration job name — must match the deploy-api workflow.')
+param migrateJobName string = '${appName}-migrate'
+
 @description('Initial API image — a placeholder; deploy-api swaps in the real image post-provision.')
 param apiImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
@@ -165,6 +168,7 @@ module containerApps 'modules/containerApps.bicep' = {
     caeName: caeName
     apiAppName: apiAppName
     webAppName: webAppName
+    migrateJobName: migrateJobName
     apiImage: apiImage
     webImage: webImage
     identityId: identity.outputs.identityId

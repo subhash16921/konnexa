@@ -32,6 +32,31 @@ jobs:
           run_id: ${{ inputs.ci-run-id }}
           name: api-manifest
 
+      - name: Run database migrations (Container Apps Job)
+        run: |
+          IMAGE=$(jq -r '.image' api-manifest.json)
+          JOB=konnexa-migrate
+          RG=${{ inputs.resource-group }}
+
+          # Point the job at the freshly built image, then run alembic upgrade head
+          az containerapp job update --name "$JOB" -g "$RG" --image "$IMAGE" -o none
+          EXEC=$(az containerapp job start --name "$JOB" -g "$RG" --query name -o tsv)
+          echo "Started migration execution: $EXEC"
+
+          # Poll until the execution finishes
+          for i in $(seq 1 40); do
+            STATUS=$(az containerapp job execution show \
+              --name "$EXEC" --job-name "$JOB" -g "$RG" \
+              --query properties.status -o tsv 2>/dev/null || echo "Pending")
+            echo "  [$i] $STATUS"
+            case "$STATUS" in
+              Succeeded) echo "✅ Migrations applied"; break ;;
+              Failed|Degraded) echo "::error::Migration job failed"; exit 1 ;;
+              *) sleep 15 ;;
+            esac
+            if [ "$i" -eq 40 ]; then echo "::error::Migration timed out"; exit 1; fi
+          done
+
       - name: Deploy API to Container Apps
         run: |
           IMAGE=$(jq -r '.image' api-manifest.json)
