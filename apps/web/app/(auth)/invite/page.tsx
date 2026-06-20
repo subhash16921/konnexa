@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ interface InviteDetails {
   role: string;
 }
 
-export default function InvitePage() {
+function InviteForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
@@ -136,5 +136,19 @@ export default function InvitePage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function InvitePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4">
+          <p className="text-sm text-muted-foreground">Loading invite…</p>
+        </div>
+      }
+    >
+      <InviteForm />
+    </Suspense>
   );
 }
