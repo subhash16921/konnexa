@@ -124,6 +124,17 @@ function DiallerContent({ params }: Params) {
   const formatTime = (s: number) =>
     `${Math.floor(s / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
 
+  const mapStatusToPhase = useCallback((status: string | null) => {
+    switch (status) {
+      case "dialling": setPhase("dialling"); break;
+      case "on_call": setPhase("on_call"); break;
+      case "acw": setPhase("acw"); break;
+      case "paused": setPhase("paused"); break;
+      case "idle": setPhase("waiting"); break;
+      default: setPhase("waiting");
+    }
+  }, []);
+
   // Load org_id and disposition codes on mount
   useEffect(() => {
     fetch("/api/auth/me")
@@ -162,18 +173,7 @@ function DiallerContent({ params }: Params) {
         }
       })
       .catch(() => setPhase("no_session"));
-  }, [campaignId]);
-
-  const mapStatusToPhase = useCallback((status: string | null) => {
-    switch (status) {
-      case "dialling": setPhase("dialling"); break;
-      case "on_call": setPhase("on_call"); break;
-      case "acw": setPhase("acw"); break;
-      case "paused": setPhase("paused"); break;
-      case "idle": setPhase("waiting"); break;
-      default: setPhase("waiting");
-    }
-  }, []);
+  }, [campaignId, mapStatusToPhase]);
 
   // Init Twilio Device
   const initDevice = useCallback(async () => {

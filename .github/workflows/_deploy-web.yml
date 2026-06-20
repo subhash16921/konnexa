@@ -38,4 +38,5 @@ jobs:
           az containerapp update \
             --name konnexa-web \
             --resource-group ${{ inputs.resource-group }} \
-            --image "$IMAGE"
+            --image "$IMAGE" \
+            --revision-suffix "d$(date -u +%Y%m%d-%H%M%S)"

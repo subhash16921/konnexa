@@ -29,6 +29,13 @@ jobs:
           run_id: ${{ inputs.ci-run-id }}
           name: infra-artifact
 
+      - name: Ensure resource providers registered
+        run: |
+          # Container Apps need Microsoft.App; register and wait so the async
+          # registration completes before the app deploy jobs run.
+          az provider register -n Microsoft.App --wait
+          az provider register -n Microsoft.OperationalInsights --wait
+
       - name: Deploy Bicep
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
@@ -38,6 +45,7 @@ jobs:
             --name postgres-admin-password \
             --query value -o tsv)
           az deployment sub create \
+            --name "konnexa-infra-$(date -u +%Y%m%d-%H%M%S)" \
             --location centralindia \
             --template-file main.compiled.json \
             --parameters environmentSuffix=$ENV_LABEL appName=konnexa pgAdminPassword="$PG_PWD"
