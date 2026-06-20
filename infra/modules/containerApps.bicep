@@ -2,6 +2,7 @@ param location string
 param caeName string
 param apiAppName string
 param webAppName string
+param migrateJobName string
 
 @description('Full image reference, e.g. kxacr123.azurecr.io/konnexa-api:latest')
 param apiImage string
@@ -195,6 +196,60 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   }
 }
 
+// ── Migration Job ────────────────────────────────────────────────────────────
+// Runs `alembic upgrade head` once per trigger, using the API image. Decoupled
+// from the app replicas so migrations never race across replicas. Manual trigger
+// — CD points it at the freshly built image and starts it before deploying api.
+
+resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: migrateJobName
+  location: location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: { '${identityId}': {} }
+  }
+  properties: {
+    environmentId: cae.id
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 600
+      replicaRetryLimit: 1
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      registries: [
+        {
+          server: acrLoginServer
+          identity: identityId
+        }
+      ]
+      secrets: [
+        {
+          name: 'database-url'
+          keyVaultUrl: '${keyVaultUri}secrets/${dbUrlSecretName}'
+          identity: identityId
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'migrate'
+          image: apiImage
+          command: ['alembic']
+          args: ['upgrade', 'head']
+          resources: { cpu: json('0.5'), memory: '1Gi' }
+          env: [
+            { name: 'DATABASE_URL', secretRef: 'database-url' }
+          ]
+        }
+      ]
+    }
+  }
+}
+
 output apiUrl string = 'https://${apiApp.properties.configuration.ingress.fqdn}'
 output webUrl string = 'https://${webApp.properties.configuration.ingress.fqdn}'
 output caeName string = cae.name
+output migrateJobName string = migrateJob.name
