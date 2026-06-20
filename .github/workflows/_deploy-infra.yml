@@ -38,6 +38,7 @@ jobs:
             --name postgres-admin-password \
             --query value -o tsv)
           az deployment sub create \
+            --name "konnexa-infra-$(date -u +%Y%m%d-%H%M%S)" \
             --location centralindia \
             --template-file main.compiled.json \
             --parameters environmentSuffix=$ENV_LABEL appName=konnexa pgAdminPassword="$PG_PWD"
