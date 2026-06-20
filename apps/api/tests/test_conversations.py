@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from .conftest import ORG_HEADERS, TEST_ORG_ID
+from .conftest import ORG_HEADERS
 
 CONTACT_PAYLOAD = {"display_name": "Asha Menon"}
 
@@ -58,7 +58,11 @@ def test_create_outbound_message(client):
     conv = client.post(
         "/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS
     ).json()
-    payload = {"conversation_id": conv["id"], "body": "Hello, your appointment is confirmed.", "direction": "outbound"}
+    payload = {
+        "conversation_id": conv["id"],
+        "body": "Hello, your appointment is confirmed.",
+        "direction": "outbound",
+    }
     r = client.post("/v1/conversations/messages", json=payload, headers=ORG_HEADERS)
     assert r.status_code == 201
     msg = r.json()

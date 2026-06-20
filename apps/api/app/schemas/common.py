@@ -20,8 +20,10 @@ class Timestamped(ORMModel):
 
 # ── Cursor pagination helpers ─────────────────────────────────────────────────
 
+
 def encode_cursor(*values: object) -> str:
     """Encode sort-key values into an opaque URL-safe cursor string."""
+
     def _s(v: object) -> object:
         if isinstance(v, datetime):
             return v.isoformat()
@@ -35,4 +37,3 @@ def encode_cursor(*values: object) -> str:
 def decode_cursor(cursor: str) -> list:
     """Decode a cursor string back to a list of raw values."""
     return json.loads(base64.urlsafe_b64decode(cursor.encode()))
-

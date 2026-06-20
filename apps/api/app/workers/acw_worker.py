@@ -15,6 +15,7 @@ Requirements:
     the CONFIG command (always available on self-hosted; may need NOEVICTION
     policy on Azure Managed Redis).
 """
+
 from __future__ import annotations
 
 import logging
@@ -25,14 +26,12 @@ from datetime import UTC, datetime
 
 import redis
 
-from app.core.config import settings
 from app.core.redis import get_redis
 from app.db.session import SessionLocal
 from app.models.dialler import CampaignCall, CampaignSession
 from app.services.dialler import (
-    ACW_KEY,
-    AgentStatus,
     INFLIGHT_KEY,
+    AgentStatus,
     agent_state_set,
     dial_next,
 )
@@ -60,7 +59,11 @@ def _handle_acw_expiry(campaign_call_id: uuid.UUID, r: redis.Redis) -> None:
 
         if campaign_call.disposition_code is not None:
             # Agent already submitted — expiry is a no-op
-            log.debug("ACW expiry: %s already has disposition '%s'", campaign_call_id, campaign_call.disposition_code)
+            log.debug(
+                "ACW expiry: %s already has disposition '%s'",
+                campaign_call_id,
+                campaign_call.disposition_code,
+            )
             return
 
         session = db.get(CampaignSession, campaign_call.session_id)
@@ -146,7 +149,7 @@ def run() -> None:
         if not key.startswith(ACW_KEY_PREFIX):
             continue
 
-        raw_id = key[len(ACW_KEY_PREFIX):]
+        raw_id = key[len(ACW_KEY_PREFIX) :]
         try:
             campaign_call_id = uuid.UUID(raw_id)
         except ValueError:

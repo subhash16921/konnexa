@@ -31,4 +31,3 @@ class TaskRead(Timestamped):
     priority: str
     due_at: datetime | None = None
     completed_at: datetime | None = None
-

@@ -21,7 +21,9 @@ class Appointment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False
     )
     external_appointment_id: Mapped[str | None] = mapped_column(String(140))
-    appointment_type: Mapped[str] = mapped_column(String(80), nullable=False, default="consultation")
+    appointment_type: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="consultation"
+    )
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="scheduled")
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -42,7 +44,9 @@ class AppointmentEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     event_type: Mapped[str] = mapped_column(String(60), nullable=False)
     from_status: Mapped[str | None] = mapped_column(String(40))
     to_status: Mapped[str | None] = mapped_column(String(40))
-    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
 
@@ -54,7 +58,9 @@ class RecallRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(140), nullable=False)
     interval_months: Mapped[int] = mapped_column(Integer, nullable=False, default=6)
-    template_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("templates.id"))
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("templates.id")
+    )
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True)
 
 
@@ -76,7 +82,9 @@ class RecallInstance(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="pending")
-    last_message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("messages.id"))
+    last_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("messages.id")
+    )
 
 
 class TreatmentFollowup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -89,9 +97,10 @@ class TreatmentFollowup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     contact_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False
     )
-    appointment_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("appointments.id"))
+    appointment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("appointments.id")
+    )
     treatment_name: Mapped[str] = mapped_column(String(160), nullable=False)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="pending")
     notes: Mapped[str | None] = mapped_column(Text)
-

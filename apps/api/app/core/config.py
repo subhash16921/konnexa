@@ -7,8 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Konnexa API"
     environment: str = "local"
@@ -31,11 +30,11 @@ class Settings(BaseSettings):
 
     twilio_account_sid: str | None = None
     twilio_auth_token: str | None = None
-    twilio_api_key_sid: str | None = None       # API Key SID (SK...) for signing Access Tokens
-    twilio_api_key_secret: str | None = None    # API Key Secret
-    twilio_twiml_app_sid: str | None = None     # TwiML App SID for browser Voice SDK
-    twilio_from_number: str | None = None       # Twilio number used as outbound caller ID
-    twilio_validate_webhooks: bool = False      # enable in production
+    twilio_api_key_sid: str | None = None  # API Key SID (SK...) for signing Access Tokens
+    twilio_api_key_secret: str | None = None  # API Key Secret
+    twilio_twiml_app_sid: str | None = None  # TwiML App SID for browser Voice SDK
+    twilio_from_number: str | None = None  # Twilio number used as outbound caller ID
+    twilio_validate_webhooks: bool = False  # enable in production
 
 
 @lru_cache

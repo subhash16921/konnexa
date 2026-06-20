@@ -36,9 +36,7 @@ def list_calls(
             sa_val, id_val = decode_cursor(after)
             cursor_id = uuid.UUID(id_val)
             if sa_val is None:
-                stmt = stmt.where(
-                    and_(Call.started_at.is_(None), Call.id < cursor_id)
-                )
+                stmt = stmt.where(and_(Call.started_at.is_(None), Call.id < cursor_id))
             else:
                 cursor_sa = datetime.fromisoformat(sa_val).replace(tzinfo=UTC)
                 stmt = stmt.where(
@@ -81,4 +79,3 @@ def update_call_status(
     db.commit()
     db.refresh(call)
     return call
-

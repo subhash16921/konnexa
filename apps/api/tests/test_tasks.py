@@ -6,7 +6,9 @@ from .conftest import ORG_HEADERS
 
 
 def _make_contact(client):
-    return client.post("/v1/contacts", json={"display_name": "Test Patient"}, headers=ORG_HEADERS).json()
+    return client.post(
+        "/v1/contacts", json={"display_name": "Test Patient"}, headers=ORG_HEADERS
+    ).json()
 
 
 def test_list_tasks_empty(client):

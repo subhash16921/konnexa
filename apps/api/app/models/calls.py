@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
@@ -48,4 +48,3 @@ class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     conference_sid: Mapped[str | None] = mapped_column(String(80), nullable=True)
     disposition: Mapped[str | None] = mapped_column(String(40), nullable=True)
-

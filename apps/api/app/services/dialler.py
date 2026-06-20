@@ -7,6 +7,7 @@ Key responsibilities:
   - Agent state management in Redis
   - dial_next: the core loop that drives an agent session forward
 """
+
 from __future__ import annotations
 
 import json
@@ -30,31 +31,31 @@ from app.services import twilio as twilio_svc
 
 # ─────────────────────────── Redis key helpers ────────────────────────────────
 
-QUEUE_KEY      = "campaign:{}:queue"        # List<recipient_id>
-INFLIGHT_KEY   = "campaign:{}:inflight"     # Set<recipient_id>
-STATS_KEY      = "campaign:{}:stats"        # Hash
-AGENT_KEY      = "agent:{}:dialler"         # Hash
-ACW_KEY        = "acw:{}"                   # String (TTL)
-DASHBOARD_CH   = "org:{}:dashboard"         # Pub/Sub channel
-DNC_KEY        = "dnc:{}"                   # Set<e164_phone>
+QUEUE_KEY = "campaign:{}:queue"  # List<recipient_id>
+INFLIGHT_KEY = "campaign:{}:inflight"  # Set<recipient_id>
+STATS_KEY = "campaign:{}:stats"  # Hash
+AGENT_KEY = "agent:{}:dialler"  # Hash
+ACW_KEY = "acw:{}"  # String (TTL)
+DASHBOARD_CH = "org:{}:dashboard"  # Pub/Sub channel
+DNC_KEY = "dnc:{}"  # Set<e164_phone>
 
-AGENT_STATE_TTL  = 8 * 3600   # 8 hours
-INFLIGHT_TTL     = 4 * 3600   # max call duration; auto-cleans stuck entries after a crash
-DNC_TTL          = 60          # seconds — short enough that manual removes propagate quickly
+AGENT_STATE_TTL = 8 * 3600  # 8 hours
+INFLIGHT_TTL = 4 * 3600  # max call duration; auto-cleans stuck entries after a crash
+DNC_TTL = 60  # seconds — short enough that manual removes propagate quickly
 
 
 class AgentStatus(StrEnum):
-    idle      = "idle"
-    dialling  = "dialling"
-    on_call   = "on_call"
-    acw       = "acw"
-    paused    = "paused"
+    idle = "idle"
+    dialling = "dialling"
+    on_call = "on_call"
+    acw = "acw"
+    paused = "paused"
 
 
 # ─────────────────────────── Calling hours (B5) ──────────────────────────────
 
-TCPA_START = dtime(8, 0)   # 08:00 AM — regulatory floor
-TCPA_END   = dtime(21, 0)  # 09:00 PM — regulatory ceiling
+TCPA_START = dtime(8, 0)  # 08:00 AM — regulatory floor
+TCPA_END = dtime(21, 0)  # 09:00 PM — regulatory ceiling
 
 
 def _resolve_tz(tz_str: str | None) -> ZoneInfo | None:
@@ -84,12 +85,13 @@ def calling_hours_ok(campaign: Campaign, contact_timezone: str | None = None) ->
 
     # Campaign config bounded by TCPA
     start = max(campaign.calling_hours_start, TCPA_START)
-    end   = min(campaign.calling_hours_end,   TCPA_END)
+    end = min(campaign.calling_hours_end, TCPA_END)
 
     return start <= now_t <= end
 
 
 # ─────────────────────────── Agent state ─────────────────────────────────────
+
 
 def agent_state_get(r: redis.Redis, user_id: uuid.UUID) -> dict:
     return r.hgetall(AGENT_KEY.format(user_id)) or {}
@@ -106,6 +108,7 @@ def agent_state_clear(r: redis.Redis, user_id: uuid.UUID) -> None:
 
 
 # ─────────────────────────── Queue management ────────────────────────────────
+
 
 def load_campaign_queue(
     db: Session,
@@ -147,12 +150,12 @@ def load_campaign_queue(
     r.hset(
         STATS_KEY.format(campaign_id),
         mapping={
-            "total":       len(recipients),
-            "dialled":     0,
-            "connected":   0,
-            "pending":     len(recipients),
+            "total": len(recipients),
+            "dialled": 0,
+            "connected": 0,
+            "pending": len(recipients),
             "dnc_skipped": 0,
-            "exhausted":   0,
+            "exhausted": 0,
         },
     )
 
@@ -164,6 +167,7 @@ def _publish(r: redis.Redis, org_id: uuid.UUID, event: dict) -> None:
 
 
 # ─────────────────────────── dial_next engine ────────────────────────────────
+
 
 @dataclass
 class DialResult:
@@ -201,7 +205,7 @@ def dial_next(
         agent_state_set(r, session.agent_user_id, status=AgentStatus.paused.value)
         return DialResult(action="hours_blocked", reason="Outside calling hours")
 
-    queue_key    = QUEUE_KEY.format(session.campaign_id)
+    queue_key = QUEUE_KEY.format(session.campaign_id)
     inflight_key = INFLIGHT_KEY.format(session.campaign_id)
 
     # Load DNC set — Redis-first, 60 s TTL, falls back to DB on cache miss.
@@ -212,9 +216,7 @@ def dial_next(
     else:
         dnc_set = set(
             db.scalars(
-                select(DNCEntry.phone).where(
-                    DNCEntry.organization_id == session.organization_id
-                )
+                select(DNCEntry.phone).where(DNCEntry.organization_id == session.organization_id)
             ).all()
         )
         if dnc_set:
@@ -286,11 +288,11 @@ def dial_next(
         # Get from-number (campaign channel account)
         channel_account = (
             db.get(ChannelAccount, campaign.channel_account_id)
-            if campaign.channel_account_id else None
+            if campaign.channel_account_id
+            else None
         )
         from_number = (
-            channel_account.provider_account_id
-            if channel_account else settings.twilio_from_number
+            channel_account.provider_account_id if channel_account else settings.twilio_from_number
         )
         if not from_number:
             return DialResult(action="queue_empty", reason="No from-number configured on campaign")
@@ -335,8 +337,7 @@ def dial_next(
                 status_callback_url=f"{base}/v1/webhooks/twilio/dialler/status",
                 amd_enabled=campaign.amd_enabled,
                 amd_callback_url=(
-                    f"{base}/v1/webhooks/twilio/dialler/amd"
-                    if campaign.amd_enabled else None
+                    f"{base}/v1/webhooks/twilio/dialler/amd" if campaign.amd_enabled else None
                 ),
                 twilio_subaccount_sid=subaccount_sid,
             )
@@ -356,9 +357,9 @@ def dial_next(
             f"dialler:twilio:{result.twilio_call_sid}",
             mapping={
                 "campaign_call_id": str(campaign_call.id),
-                "session_id":       str(session.id),
-                "org_id":           str(session.organization_id),
-                "recipient_id":     str(recipient_id),
+                "session_id": str(session.id),
+                "org_id": str(session.organization_id),
+                "recipient_id": str(recipient_id),
             },
         )
         r.expire(f"dialler:twilio:{result.twilio_call_sid}", 3600)
@@ -383,8 +384,8 @@ def dial_next(
             r,
             session.organization_id,
             {
-                "type":       "agent_dialling",
-                "agent_id":   str(session.agent_user_id),
+                "type": "agent_dialling",
+                "agent_id": str(session.agent_user_id),
                 "session_id": str(session.id),
                 "campaign_id": str(session.campaign_id),
             },

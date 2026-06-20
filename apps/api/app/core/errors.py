@@ -1,4 +1,5 @@
 """RFC 9457 Problem Details error responses."""
+
 from __future__ import annotations
 
 from fastapi import Request
@@ -42,9 +43,7 @@ async def validation_exception_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
     errors = exc.errors()
-    detail = "; ".join(
-        f"{' -> '.join(str(loc) for loc in e['loc'])}: {e['msg']}" for e in errors
-    )
+    detail = "; ".join(f"{' -> '.join(str(loc) for loc in e['loc'])}: {e['msg']}" for e in errors)
     return JSONResponse(
         status_code=422,
         content=_problem(422, detail, str(request.url.path)),

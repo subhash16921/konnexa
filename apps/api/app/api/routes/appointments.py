@@ -77,4 +77,3 @@ def update_appointment_status(
     db.commit()
     db.refresh(appointment)
     return appointment
-

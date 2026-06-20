@@ -7,6 +7,7 @@ Create Date: 2026-06-16
 Add composite indexes on organization_id for the three tables whose list
 endpoints were doing full table scans: contacts, conversations, tasks.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence

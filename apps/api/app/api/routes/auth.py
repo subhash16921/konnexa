@@ -40,9 +40,11 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> TokenRe
     db.add(user)
     try:
         db.flush()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Org slug already taken")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Org slug already taken"
+        ) from exc
 
     membership = Membership(organization_id=org.id, user_id=user.id, role="admin")
     db.add(membership)

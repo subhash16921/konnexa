@@ -51,6 +51,7 @@ class InviteRead(BaseModel):
 
 class InviteDetails(BaseModel):
     """Public details returned when a staff member opens their invite link."""
+
     invite_id: uuid.UUID
     org_name: str
     email: str
@@ -64,7 +65,7 @@ class AcceptInviteRequest(BaseModel):
 
 
 class MemberRead(BaseModel):
-    id: str          # membership id
+    id: str  # membership id
     user_id: str
     email: str
     full_name: str

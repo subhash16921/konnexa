@@ -25,6 +25,7 @@ VALID_AVAILABILITY = {"available", "busy", "break", "offline"}
 
 # ── Token ─────────────────────────────────────────────────────────────────────
 
+
 @router.get("/token")
 def get_voice_token(
     current_user: tuple[User, Membership] = Depends(get_current_user),
@@ -32,12 +33,14 @@ def get_voice_token(
 ) -> dict:
     """Return a short-lived Twilio Access Token for the browser Voice SDK."""
     missing = [
-        k for k, v in {
+        k
+        for k, v in {
             "TWILIO_ACCOUNT_SID": settings.twilio_account_sid,
             "TWILIO_API_KEY_SID": settings.twilio_api_key_sid,
             "TWILIO_API_KEY_SECRET": settings.twilio_api_key_secret,
             "TWILIO_TWIML_APP_SID": settings.twilio_twiml_app_sid,
-        }.items() if not v
+        }.items()
+        if not v
     ]
     if missing:
         raise HTTPException(
@@ -55,12 +58,15 @@ def get_voice_token(
         identity=identity,
         ttl=3600,
     )
-    token.add_grant(VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=True))
+    token.add_grant(
+        VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=True)
+    )
 
     return {"token": token.to_jwt(), "identity": identity}
 
 
 # ── Availability ──────────────────────────────────────────────────────────────
+
 
 class AvailabilityUpdate(BaseModel):
     status: str
@@ -94,6 +100,7 @@ def get_availability(
 
 
 # ── TwiML for outbound browser calls ─────────────────────────────────────────
+
 
 @router.post("/twiml", response_class=PlainTextResponse)
 async def voice_twiml(request: Request) -> PlainTextResponse:
@@ -135,6 +142,7 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
 
 
 # ── TwiML for inbound calls → route to available agent ───────────────────────
+
 
 @router.post("/twiml/inbound", response_class=PlainTextResponse)
 async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
@@ -203,6 +211,7 @@ async def voice_twiml_inbound_complete(request: Request) -> PlainTextResponse:
 
 
 # ── Record outbound call ──────────────────────────────────────────────────────
+
 
 @router.post("/calls")
 def create_outbound_call(

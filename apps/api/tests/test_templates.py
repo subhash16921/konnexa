@@ -42,6 +42,7 @@ def test_list_templates_returns_created(client):
 
 def test_template_isolation_across_orgs(client):
     import uuid
+
     client.post("/v1/templates", json=TEMPLATE_PAYLOAD, headers=ORG_HEADERS)
     other = {"X-Organization-Id": str(uuid.uuid4())}
     r = client.get("/v1/templates", headers=other)

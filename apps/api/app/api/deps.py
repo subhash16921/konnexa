@@ -21,11 +21,11 @@ def get_organization_id(
         try:
             payload = decode_access_token(authorization[7:])
             return uuid.UUID(payload["org_id"])
-        except (jwt.PyJWTError, KeyError, ValueError):
+        except (jwt.PyJWTError, KeyError, ValueError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or expired token",
-            )
+            ) from exc
 
     if x_organization_id:
         try:
@@ -46,7 +46,7 @@ def get_current_user(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> tuple[User, Membership]:
-    """Decode Bearer JWT and return (User, Membership). Used by /auth/me and future protected routes."""
+    """Decode Bearer JWT and return (User, Membership). Used by /auth/me and protected routes."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -56,11 +56,11 @@ def get_current_user(
         payload = decode_access_token(authorization[7:])
         user_id = uuid.UUID(payload["sub"])
         org_id = uuid.UUID(payload["org_id"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+    except (jwt.PyJWTError, KeyError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
-        )
+        ) from exc
 
     user = db.get(User, user_id)
     if not user or not user.is_active:

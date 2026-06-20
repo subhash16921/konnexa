@@ -1,9 +1,18 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, time
+from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -96,5 +105,9 @@ class CampaignCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     disposition_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     disposition_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     acw_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    acw_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    scheduled_callback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acw_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    scheduled_callback_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

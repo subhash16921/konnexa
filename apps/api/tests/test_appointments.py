@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import uuid
 
-from .conftest import ORG_HEADERS, TEST_ORG_ID
+from .conftest import ORG_HEADERS
 
 STARTS_AT = "2026-06-10T11:00:00+05:30"
 ENDS_AT = "2026-06-10T11:30:00+05:30"
 
 
 def _make_contact(client):
-    return client.post("/v1/contacts", json={"display_name": "Priya Shah"}, headers=ORG_HEADERS).json()
+    return client.post(
+        "/v1/contacts", json={"display_name": "Priya Shah"}, headers=ORG_HEADERS
+    ).json()
 
 
 def _appt_payload(contact_id: str) -> dict:

@@ -41,4 +41,3 @@ class CallStatusUpdate(BaseModel):
     recording_url: str | None = None
     recording_sid: str | None = None
     ended_at: datetime | None = None
-
