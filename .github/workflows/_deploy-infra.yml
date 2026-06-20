@@ -29,6 +29,13 @@ jobs:
           run_id: ${{ inputs.ci-run-id }}
           name: infra-artifact
 
+      - name: Ensure resource providers registered
+        run: |
+          # Container Apps need Microsoft.App; register and wait so the async
+          # registration completes before the app deploy jobs run.
+          az provider register -n Microsoft.App --wait
+          az provider register -n Microsoft.OperationalInsights --wait
+
       - name: Deploy Bicep
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
