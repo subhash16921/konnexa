@@ -23,7 +23,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # NOTE: `npm run lint` (next lint) is skipped until ESLint is configured —
-      # it currently drops into an interactive setup prompt that hangs CI.
+      - name: Lint (ESLint via next lint)
+        run: npm run lint
+
       - name: Typecheck
         run: npm run typecheck

@@ -49,3 +49,23 @@ jobs:
     uses: ./.github/workflows/_validate-nextjs.yml
     with:
       working-directory: apps/web
+
+  # Single required gate: always runs and reports, so path-filtered jobs that are
+  # skipped on unrelated PRs don't leave a required check stuck "pending". Fails
+  # only if a validation job actually failed.
+  pr-checks:
+    needs: [validate-infra, validate-api, validate-web]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify validations
+        run: |
+          results="infra=${{ needs.validate-infra.result }} api=${{ needs.validate-api.result }} web=${{ needs.validate-web.result }}"
+          echo "Results: $results"
+          for r in "${{ needs.validate-infra.result }}" "${{ needs.validate-api.result }}" "${{ needs.validate-web.result }}"; do
+            if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
+              echo "::error::A validation job failed ($results)"
+              exit 1
+            fi
+          done
+          echo "All validations passed or were skipped."
