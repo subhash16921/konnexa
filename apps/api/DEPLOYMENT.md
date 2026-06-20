@@ -8,3 +8,5 @@ This service is built and deployed via the Konnexa CI/CD pipeline:
   resolved from Key Vault at runtime.
 
 Changes under `apps/api/**` trigger an API build on merge to DEV/SVT/main.
+
+The API listens on port 8000 and exposes `/healthz` for Container Apps probes.
