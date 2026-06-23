@@ -7,10 +7,30 @@ from twilio.rest import Client
 from app.core.config import settings
 
 
-def _client() -> Client:
+def master_client() -> Client:
+    """Client authenticated as the master account (used for provisioning)."""
     if not settings.twilio_account_sid or not settings.twilio_auth_token:
         raise RuntimeError("Twilio credentials are not configured.")
     return Client(settings.twilio_account_sid, settings.twilio_auth_token)
+
+
+# Backwards-compatible alias for existing call sites that use the master account.
+_client = master_client
+
+
+def client_for_org(subaccount_sid: str) -> Client:
+    """Client authenticated as an org's Twilio subaccount.
+
+    Fetches the subaccount auth token from Key Vault. A subaccount authenticates
+    with its own SID + token, so no master credentials are involved here.
+    """
+    from app.core import keyvault
+    from app.services.twilio_provisioning import subaccount_secret_name
+
+    token = keyvault.get_secret(subaccount_secret_name(subaccount_sid))
+    if not token:
+        raise RuntimeError(f"No auth token in Key Vault for Twilio subaccount {subaccount_sid}.")
+    return Client(subaccount_sid, token)
 
 
 @dataclass(frozen=True)

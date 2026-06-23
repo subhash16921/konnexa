@@ -19,6 +19,13 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     seat_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
 
+    # Twilio multi-tenancy: each org gets one Twilio subaccount. Only the SID is
+    # stored here; the subaccount auth_token lives in Key Vault (see
+    # app.services.twilio_provisioning). twilio_status tracks provisioning state:
+    # "unprovisioned" | "active" | "failed".
+    twilio_subaccount_sid: Mapped[str | None] = mapped_column(String(80), index=True)
+    twilio_status: Mapped[str] = mapped_column(String(40), nullable=False, default="unprovisioned")
+
     memberships: Mapped[list[Membership]] = relationship(back_populates="organization")
     invites: Mapped[list[Invite]] = relationship(back_populates="organization")
 

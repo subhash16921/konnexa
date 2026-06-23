@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,13 +20,25 @@ from app.schemas.auth import (
     RegisterRequest,
     TokenResponse,
 )
+from app.services import twilio_provisioning
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=TokenResponse, status_code=201)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    """Create a new organization with the first admin user."""
+def register(
+    payload: RegisterRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Create a new organization with the first admin user.
+
+    Twilio subaccount provisioning is kicked off asynchronously (it calls an
+    external API) so registration returns immediately. The org starts in
+    twilio_status="pending" and the background task flips it to active/failed.
+    """
     existing = db.scalar(select(User).where(User.email == payload.email))
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
@@ -48,10 +61,27 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> TokenRe
 
     membership = Membership(organization_id=org.id, user_id=user.id, role="admin")
     db.add(membership)
+    _schedule_provisioning(background_tasks, org)
     db.commit()
 
     token = create_access_token(user_id=str(user.id), org_id=str(org.id), role="admin")
     return TokenResponse(access_token=token)
+
+
+def _schedule_provisioning(background_tasks: BackgroundTasks, org: Organization) -> None:
+    """Mark the org pending and queue async subaccount provisioning.
+
+    No-op (leaves status "unprovisioned") when Twilio isn't configured, so local
+    dev and tests don't spawn background work against an unconfigured provider.
+    Today this runs as an in-process background task; the unit of work
+    (twilio_provisioning.run_provisioning) is self-contained so it can move to a
+    Service Bus worker later without changing this call site.
+    """
+    if not twilio_provisioning.is_configured():
+        log.info("Twilio not configured — skipping provisioning for org %s", org.id)
+        return
+    org.twilio_status = "pending"
+    background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -90,6 +120,38 @@ def me(current: tuple = Depends(get_current_user)) -> MeResponse:
         organization_id=str(membership.organization_id),
         role=membership.role,
     )
+
+
+@router.post("/provision-twilio", status_code=202)
+def retry_provision_twilio(
+    background_tasks: BackgroundTasks,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Admin-only: (re)trigger Twilio subaccount provisioning for the caller's org.
+
+    Used to recover an org stuck in twilio_status="failed", or to provision once
+    Twilio credentials become available. Idempotent — a no-op if already active.
+    """
+    user, membership = current
+    if membership.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
+
+    org = db.get(Organization, membership.organization_id)
+    if org is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    if org.twilio_subaccount_sid:
+        return {"twilio_status": org.twilio_status, "detail": "Already provisioned"}
+    if not twilio_provisioning.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Twilio is not configured",
+        )
+
+    org.twilio_status = "pending"
+    db.commit()
+    background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
+    return {"twilio_status": "pending", "detail": "Provisioning started"}
 
 
 @router.get("/invite", response_model=InviteDetails)
