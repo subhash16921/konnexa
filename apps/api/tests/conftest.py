@@ -42,6 +42,20 @@ def disable_rate_limiting():
 
 
 @pytest.fixture(autouse=True)
+def _no_live_twilio(monkeypatch):
+    """Ensure tests never trigger real Twilio provisioning.
+
+    A local .env can carry real Twilio creds; without this, register's async
+    provisioning background task would run against the non-test SessionLocal.
+    Tests that exercise provisioning mock the Twilio client directly.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "twilio_account_sid", None)
+    monkeypatch.setattr(settings, "twilio_auth_token", None)
+
+
+@pytest.fixture(autouse=True)
 def reset_db(engine):
     """Delete all rows after every test so each test starts from an empty state."""
     yield
