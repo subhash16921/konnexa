@@ -34,6 +34,19 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' =
   }
 }
 
+// Azure PostgreSQL blocks CREATE EXTENSION unless the extension is allow-listed
+// at the server level. The initial migration creates "pgcrypto", so it must be
+// listed here (uppercase, comma-separated for multiple). azure.extensions is a
+// dynamic parameter — no server restart required.
+resource extensionsAllowList 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2023-12-01-preview' = {
+  parent: server
+  name: 'azure.extensions'
+  properties: {
+    value: 'PGCRYPTO'
+    source: 'user-override'
+  }
+}
+
 resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2023-12-01-preview' = {
   parent: server
   name: databaseName

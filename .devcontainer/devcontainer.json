@@ -39,7 +39,8 @@
         "ms-azuretools.vscode-azurecli",
         "hashicorp.terraform",
         "openai.chatgpt",
-        "github.vscode-github-actions"
+        "github.vscode-github-actions",
+        "ms-ossdata.vscode-pgsql"
       ],
       "settings": {
         "python.defaultInterpreterPath": "/usr/local/bin/python",
