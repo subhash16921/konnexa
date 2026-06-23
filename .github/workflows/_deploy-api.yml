@@ -43,12 +43,15 @@ jobs:
           EXEC=$(az containerapp job start --name "$JOB" -g "$RG" --query name -o tsv)
           echo "Started migration execution: $EXEC"
 
-          # Poll until the execution finishes
+          # Poll until the execution finishes.
+          # NOTE: use `execution list` filtered by name — `execution show` returns
+          # an empty status field for in-flight/just-finished executions, which
+          # makes the poll hang until timeout even after a successful run.
           for i in $(seq 1 40); do
-            STATUS=$(az containerapp job execution show \
-              --name "$EXEC" --job-name "$JOB" -g "$RG" \
-              --query properties.status -o tsv 2>/dev/null || echo "Pending")
-            echo "  [$i] $STATUS"
+            STATUS=$(az containerapp job execution list \
+              --name "$JOB" -g "$RG" \
+              --query "[?name=='$EXEC'].properties.status | [0]" -o tsv 2>/dev/null)
+            echo "  [$i] ${STATUS:-Pending}"
             case "$STATUS" in
               Succeeded) echo "✅ Migrations applied"; break ;;
               Failed|Degraded) echo "::error::Migration job failed"; exit 1 ;;
