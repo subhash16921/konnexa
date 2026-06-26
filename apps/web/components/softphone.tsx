@@ -143,7 +143,20 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
       callRef.current = call;
 
       call.on("ringing", () => setStatus("ringing"));
-      call.on("accept", () => { setStatus("in-call"); startTimer(); });
+      call.on("accept", () => {
+        setStatus("in-call");
+        startTimer();
+        // Record the call so it shows in Call history. Best-effort — a logging
+        // failure must not affect the live call.
+        void fetch("/api/voice/calls", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to_number: dialNumber.trim(),
+            twilio_call_sid: call.parameters?.CallSid,
+          }),
+        }).catch(() => {});
+      });
       call.on("disconnect", () => {
         setStatus("idle");
         stopTimer();
