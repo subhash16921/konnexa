@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed } from "lucide-react";
 
 import { Softphone } from "@/components/softphone";
@@ -58,13 +58,17 @@ export default function CallsPage() {
   const [loading, setLoading] = useState(true);
   const [showDialer, setShowDialer] = useState(false);
 
-  useEffect(() => {
+  const loadCalls = useCallback(() => {
     fetch("/api/calls")
       .then((r) => r.json())
       .then((data) => setCalls(Array.isArray(data) ? data : []))
       .catch(() => setCalls([]))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadCalls();
+  }, [loadCalls]);
 
   return (
     <>
@@ -78,7 +82,12 @@ export default function CallsPage() {
 
       {showDialer && (
         <div className="mb-5 max-w-xs">
-          <Softphone onCallEnd={() => setShowDialer(false)} />
+          <Softphone
+            onCallEnd={() => {
+              setShowDialer(false);
+              loadCalls();
+            }}
+          />
         </div>
       )}
 
