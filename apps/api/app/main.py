@@ -25,6 +25,7 @@ from app.api.routes import (
     health,
     invites,
     members,
+    numbers,
     tasks,
     templates,
     voice,
@@ -79,6 +80,7 @@ app.include_router(auth.router, prefix="/v1")
 app.include_router(appointments.router, prefix="/v1")
 app.include_router(invites.router, prefix="/v1")
 app.include_router(members.router, prefix="/v1")
+app.include_router(numbers.router, prefix="/v1")
 app.include_router(contacts.router, prefix="/v1")
 app.include_router(conversations.router, prefix="/v1")
 app.include_router(tasks.router, prefix="/v1")

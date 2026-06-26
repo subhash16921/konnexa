@@ -19,13 +19,16 @@ resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
   }
 }
 
-var kvSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
+// Secrets Officer (read + write). Write is required so the app can store
+// per-org Twilio subaccount auth tokens (twilio-subaccount-<sid>) at provisioning
+// time; it also covers the read needed to resolve secretRef-backed env vars.
+var kvSecretsOfficerRoleId = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
 
-resource secretsUserRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource secretsOfficerRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: kv
-  name: guid(kv.id, appIdentityPrincipalId, kvSecretsUserRoleId)
+  name: guid(kv.id, appIdentityPrincipalId, kvSecretsOfficerRoleId)
   properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvSecretsUserRoleId)
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvSecretsOfficerRoleId)
     principalId: appIdentityPrincipalId
     principalType: 'ServicePrincipal'
   }

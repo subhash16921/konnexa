@@ -96,6 +96,38 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'appinsights-connection-string'
           value: appInsightsConnectionString
         }
+        // Twilio (master account + browser Voice SDK). Secret names are created
+        // out-of-band in Key Vault per environment (one Twilio Project per env).
+        {
+          name: 'twilio-account-sid'
+          keyVaultUrl: '${keyVaultUri}secrets/twilio-account-sid'
+          identity: identityId
+        }
+        {
+          name: 'twilio-auth-token'
+          keyVaultUrl: '${keyVaultUri}secrets/twilio-auth-token'
+          identity: identityId
+        }
+        {
+          name: 'twilio-api-key-sid'
+          keyVaultUrl: '${keyVaultUri}secrets/twilio-api-key-sid'
+          identity: identityId
+        }
+        {
+          name: 'twilio-api-key-secret'
+          keyVaultUrl: '${keyVaultUri}secrets/twilio-api-key-secret'
+          identity: identityId
+        }
+        {
+          name: 'twilio-twiml-app-sid'
+          keyVaultUrl: '${keyVaultUri}secrets/twilio-twiml-app-sid'
+          identity: identityId
+        }
+        {
+          name: 'twilio-from-number'
+          keyVaultUrl: '${keyVaultUri}secrets/twilio-from-number'
+          identity: identityId
+        }
       ]
     }
     template: {
@@ -112,6 +144,16 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
             { name: 'ENVIRONMENT', value: 'production' }
             { name: 'API_CORS_ORIGINS', value: 'https://${webAppName}.${cae.properties.defaultDomain}' }
+            { name: 'TWILIO_ACCOUNT_SID', secretRef: 'twilio-account-sid' }
+            { name: 'TWILIO_AUTH_TOKEN', secretRef: 'twilio-auth-token' }
+            { name: 'TWILIO_API_KEY_SID', secretRef: 'twilio-api-key-sid' }
+            { name: 'TWILIO_API_KEY_SECRET', secretRef: 'twilio-api-key-secret' }
+            { name: 'TWILIO_TWIML_APP_SID', secretRef: 'twilio-twiml-app-sid' }
+            { name: 'TWILIO_FROM_NUMBER', secretRef: 'twilio-from-number' }
+            // azure-identity (DefaultAzureCredential) needs the user-assigned
+            // identity's client id to authenticate KV writes (subaccount tokens).
+            { name: 'AZURE_CLIENT_ID', value: identityClientId }
+            { name: 'AZURE_KEY_VAULT_URL', value: keyVaultUri }
           ]
           probes: [
             {
