@@ -39,14 +39,16 @@ class ProvisionResult:
     friendly_name: str
 
 
-def provision_org_subaccount(*, org_id: str, org_slug: str) -> ProvisionResult:
+def provision_org_subaccount(*, org_id: str) -> ProvisionResult:
     """Create a Twilio subaccount for an org and stash its token in Key Vault.
 
     Returns the SID for the caller to persist. Raises TwilioProvisioningError on
     any failure (the caller decides whether that should fail the surrounding
     operation — registration treats it as non-fatal).
     """
-    friendly_name = f"konnexa-{org_slug}-{org_id}"
+    # org_id (a UUID) is unique and deterministic; keep the name short — Twilio
+    # caps friendlyName at 64 chars (the list filter rejects anything longer).
+    friendly_name = f"konnexa-{org_id}"
     try:
         master = twilio_svc.master_client()
         # Idempotency: a prior attempt may have created the subaccount on Twilio
@@ -102,7 +104,7 @@ def run_provisioning(org_id: str, *, session: Session | None = None) -> None:
             log.info("run_provisioning: org %s already provisioned (%s)", org_id, org.twilio_status)
             return
         try:
-            result = provision_org_subaccount(org_id=str(org.id), org_slug=org.slug)
+            result = provision_org_subaccount(org_id=str(org.id))
             org.twilio_subaccount_sid = result.subaccount_sid
             org.twilio_status = "active"
         except TwilioProvisioningError:
