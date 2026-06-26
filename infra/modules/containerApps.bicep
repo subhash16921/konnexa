@@ -154,6 +154,9 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             // identity's client id to authenticate KV writes (subaccount tokens).
             { name: 'AZURE_CLIENT_ID', value: identityClientId }
             { name: 'AZURE_KEY_VAULT_URL', value: keyVaultUri }
+            // Public base URL used to build Twilio webhook URLs for inbound
+            // routing (number assignment points numbers' SMS/Voice webhooks here).
+            { name: 'API_BASE_URL', value: 'https://${apiAppName}.${cae.properties.defaultDomain}' }
           ]
           probes: [
             {
