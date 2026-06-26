@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -12,8 +13,8 @@ from app.api.deps import get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
-from app.models.crm import Contact
-from app.models.messaging import Conversation, Message
+from app.models.crm import Contact, ContactChannel
+from app.models.messaging import ChannelAccount, Conversation, Message
 from app.schemas.common import decode_cursor
 from app.schemas.conversations import (
     ConversationCreate,
@@ -21,6 +22,9 @@ from app.schemas.conversations import (
     MessageCreate,
     MessageRead,
 )
+from app.services import twilio as twilio_svc
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -213,6 +217,7 @@ def create_message(
         conversation_id=payload.conversation_id,
         contact_id=conversation.contact_id if conversation else None,
         direction=payload.direction,
+        channel_type=conversation.channel_type if conversation else "sms",
         message_type=payload.message_type,
         body=payload.body,
         status="queued" if payload.direction == "outbound" else "received",
@@ -222,7 +227,61 @@ def create_message(
         conversation.last_message_at = now
     db.add(message)
     db.commit()
+
+    if payload.direction == "outbound":
+        _dispatch_outbound(db, message, conversation)
+        db.commit()
+
     db.refresh(message)
     # Bust conversations cache — last_message_at just changed
     cache_bust(r, _CACHE_KEY.format(organization_id))
     return message
+
+
+def _dispatch_outbound(db: Session, message: Message, conversation: Conversation | None) -> None:
+    """Send an outbound SMS/WhatsApp via Twilio and record the result on the message.
+
+    Failures are non-fatal: the message is marked "failed" and the API still
+    returns. Voice and any non-Twilio channels are left untouched.
+
+    NOTE: uses the master account (the trial number lives there). Once numbers are
+    purchased into per-org subaccounts, route via twilio.client_for_org instead.
+    """
+    if conversation is None or message.channel_type not in ("sms", "whatsapp"):
+        return
+
+    channel_account = (
+        db.get(ChannelAccount, conversation.channel_account_id)
+        if conversation.channel_account_id
+        else None
+    )
+    to_channel = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.contact_id == conversation.contact_id,
+            ContactChannel.channel_type == message.channel_type,
+        )
+    )
+    if channel_account is None or to_channel is None:
+        # No number configured for this conversation yet — leave it queued rather
+        # than failed; it can be dispatched once a channel account/number exists.
+        log.info("Message %s queued (no from/to number to send from)", message.id)
+        return
+
+    try:
+        if message.channel_type == "whatsapp":
+            sent = twilio_svc.send_whatsapp(
+                from_number=channel_account.provider_account_id,
+                to_number=to_channel.channel_value,
+                body=message.body or "",
+            )
+        else:
+            sent = twilio_svc.send_sms(
+                from_number=channel_account.provider_account_id,
+                to_number=to_channel.channel_value,
+                body=message.body or "",
+            )
+        message.provider_message_id = sent.provider_message_id
+        message.status = sent.status
+    except Exception:
+        log.exception("Failed to send outbound message %s", message.id)
+        message.status = "failed"

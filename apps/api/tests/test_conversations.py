@@ -71,6 +71,67 @@ def test_create_outbound_message(client):
     assert msg["body"] == "Hello, your appointment is confirmed."
 
 
+def test_outbound_sms_is_dispatched_via_twilio(client, db, monkeypatch):
+    """An outbound SMS on a conversation with a number actually sends via Twilio."""
+    from sqlalchemy import select
+
+    from app.models.crm import Contact, ContactChannel
+    from app.models.messaging import ChannelAccount, Conversation, Message
+    from app.services import twilio as twilio_svc
+    from app.services.twilio import SentMessage
+
+    from .conftest import TEST_ORG_ID
+
+    contact = Contact(organization_id=TEST_ORG_ID, display_name="Bob")
+    db.add(contact)
+    db.flush()
+    db.add(
+        ContactChannel(
+            organization_id=TEST_ORG_ID,
+            contact_id=contact.id,
+            channel_type="sms",
+            channel_value="+12025550111",
+        )
+    )
+    ca = ChannelAccount(
+        organization_id=TEST_ORG_ID,
+        channel_type="sms",
+        provider="twilio",
+        provider_account_id="+16168982171",
+        status="active",
+    )
+    db.add(ca)
+    db.flush()
+    conv = Conversation(
+        organization_id=TEST_ORG_ID,
+        contact_id=contact.id,
+        channel_account_id=ca.id,
+        channel_type="sms",
+    )
+    db.add(conv)
+    db.commit()
+
+    sent: dict = {}
+
+    def fake_send_sms(*, from_number, to_number, body):
+        sent.update(from_number=from_number, to_number=to_number, body=body)
+        return SentMessage(provider_message_id="SM123", status="queued")
+
+    monkeypatch.setattr(twilio_svc, "send_sms", fake_send_sms)
+
+    r = client.post(
+        "/v1/conversations/messages",
+        json={"conversation_id": str(conv.id), "body": "hi there", "direction": "outbound"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 201
+    assert sent == {"from_number": "+16168982171", "to_number": "+12025550111", "body": "hi there"}
+
+    msg = db.scalar(select(Message).where(Message.conversation_id == conv.id))
+    assert msg.provider_message_id == "SM123"
+    assert msg.channel_type == "sms"
+
+
 def test_create_inbound_message(client):
     contact = _make_contact(client)
     conv = client.post(
