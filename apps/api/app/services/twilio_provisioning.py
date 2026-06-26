@@ -49,10 +49,21 @@ def provision_org_subaccount(*, org_id: str, org_slug: str) -> ProvisionResult:
     friendly_name = f"konnexa-{org_slug}-{org_id}"
     try:
         master = twilio_svc.master_client()
-        account = master.api.v2010.accounts.create(friendly_name=friendly_name)
+        # Idempotency: a prior attempt may have created the subaccount on Twilio
+        # but failed before storing its token (orphan). The friendly name is
+        # deterministic per org, so reuse an existing one instead of creating a
+        # duplicate (which on a real account multiplies subaccounts, and on a
+        # trial hits the subaccount cap). fetch() is needed because list() does
+        # not populate auth_token.
+        existing = master.api.v2010.accounts.list(friendly_name=friendly_name, limit=1)
+        if existing:
+            account = master.api.v2010.accounts(existing[0].sid).fetch()
+            log.info("Reusing existing Twilio subaccount %s for org %s", account.sid, org_id)
+        else:
+            account = master.api.v2010.accounts.create(friendly_name=friendly_name)
     except Exception as exc:  # noqa: BLE001 — surface any provider/SDK error uniformly
         raise TwilioProvisioningError(
-            f"Failed to create Twilio subaccount for org {org_id}: {exc}"
+            f"Failed to provision Twilio subaccount for org {org_id}: {exc}"
         ) from exc
 
     keyvault.set_secret(subaccount_secret_name(account.sid), account.auth_token)
