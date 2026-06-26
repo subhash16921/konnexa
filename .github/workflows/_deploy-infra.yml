@@ -39,13 +39,32 @@ jobs:
       - name: Deploy Bicep
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
+          RG="rg-konnexa-${ENV_LABEL}"
           # Read the Postgres admin password from Key Vault (never stored in GitHub)
           PG_PWD=$(az keyvault secret show \
             --vault-name "kv-konnexa-${ENV_LABEL}" \
             --name postgres-admin-password \
             --query value -o tsv)
+
+          # Preserve the currently-running app images. The Bicep apiImage/webImage
+          # params default to a placeholder; without this, an infra-only deploy
+          # would replace the live images with the placeholder (and in
+          # single-revision mode take the apps down). Pass the running images so
+          # infra deploys never disturb the apps. deploy-api/web still own image
+          # rollouts; on a brand-new env (no app yet) we fall back to the default.
+          IMG_PARAMS=""
+          API_IMG=$(az containerapp revision list -n konnexa-api -g "$RG" \
+            --query "[?properties.active && properties.runningState=='Running'].properties.template.containers[0].image | [0]" \
+            -o tsv 2>/dev/null || true)
+          WEB_IMG=$(az containerapp revision list -n konnexa-web -g "$RG" \
+            --query "[?properties.active && properties.runningState=='Running'].properties.template.containers[0].image | [0]" \
+            -o tsv 2>/dev/null || true)
+          case "$API_IMG" in *konnexa-api:*) IMG_PARAMS="$IMG_PARAMS apiImage=$API_IMG" ;; esac
+          case "$WEB_IMG" in *konnexa-web:*) IMG_PARAMS="$IMG_PARAMS webImage=$WEB_IMG" ;; esac
+          echo "Preserving images:${IMG_PARAMS:- (none — first deploy)}"
+
           az deployment sub create \
             --name "konnexa-infra-$(date -u +%Y%m%d-%H%M%S)" \
             --location centralindia \
             --template-file main.compiled.json \
-            --parameters environmentSuffix=$ENV_LABEL appName=konnexa pgAdminPassword="$PG_PWD"
+            --parameters environmentSuffix=$ENV_LABEL appName=konnexa pgAdminPassword="$PG_PWD" $IMG_PARAMS
