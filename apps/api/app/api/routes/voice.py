@@ -132,13 +132,41 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
         response.append(dial)
     elif to_number:
         caller_id: str = settings.twilio_from_number or ""
-        dial = Dial(caller_id=caller_id, answer_on_bridge=True)
+        # action fires when the dialed leg ends, carrying DialCallStatus +
+        # DialCallDuration so we can complete the Call record in history.
+        dial = Dial(
+            caller_id=caller_id,
+            answer_on_bridge=True,
+            action="/v1/voice/calls/status",
+            method="POST",
+        )
         dial.number(to_number)
         response.append(dial)
     else:
         response.say("No destination number provided.")
 
     return PlainTextResponse(str(response), media_type="text/xml")
+
+
+@router.post("/calls/status", response_class=PlainTextResponse)
+async def outbound_call_status(request: Request) -> PlainTextResponse:
+    """Twilio <Dial> action callback — records the outbound call's final status
+    and duration on the Call record (matched by the parent CallSid)."""
+    form = dict(await request.form())
+    call_sid = form.get("CallSid", "")
+    dial_status = form.get("DialCallStatus")  # completed|busy|no-answer|failed|canceled
+    dial_duration = form.get("DialCallDuration")
+    if call_sid:
+        with SessionLocal() as db:
+            call = db.scalar(select(Call).where(Call.twilio_call_sid == call_sid))
+            if call:
+                if dial_status:
+                    call.status = dial_status
+                if dial_duration and dial_duration.isdigit():
+                    call.duration_seconds = int(dial_duration)
+                call.ended_at = datetime.now(UTC)
+                db.commit()
+    return PlainTextResponse(str(VoiceResponse()), media_type="text/xml")
 
 
 # ── TwiML for inbound calls → route to available agent ───────────────────────
@@ -227,7 +255,7 @@ def create_outbound_call(
         direction="outbound",
         call_type="webrtc",
         status="initiated",
-        from_number=payload.get("from_number"),
+        from_number=payload.get("from_number") or settings.twilio_from_number,
         to_number=payload.get("to_number"),
         twilio_call_sid=payload.get("twilio_call_sid"),
         started_at=datetime.now(UTC),
