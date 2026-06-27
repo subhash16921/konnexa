@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed } from "lucide-react";
 
-import { Softphone } from "@/components/softphone";
+import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,8 +56,7 @@ function DirectionIcon({ direction, status }: { direction: string; status: strin
 export default function CallsPage() {
   const [calls, setCalls] = useState<Call[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showDialer, setShowDialer] = useState(false);
-  const [callbackNumber, setCallbackNumber] = useState<string | undefined>(undefined);
+  const { setCollapsed, requestDial, callEndedAt } = useSoftphone();
 
   const loadCalls = useCallback(() => {
     fetch("/api/calls")
@@ -78,34 +77,20 @@ export default function CallsPage() {
     [2000, 5000, 9000].forEach((d) => setTimeout(loadCalls, d));
   }, [loadCalls]);
 
-  const handleCallBack = (target: string) => {
-    setCallbackNumber(target);
-    setShowDialer(true);
-  };
+  // The docked softphone signals call-end via context — refresh history then.
+  useEffect(() => {
+    if (callEndedAt) refreshAfterCall();
+  }, [callEndedAt, refreshAfterCall]);
 
   return (
     <>
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-normal">Calls</h1>
-        <Button
-          onClick={() => {
-            setShowDialer((v) => !v);
-            setCallbackNumber(undefined);
-          }}
-        >
+        <Button onClick={() => setCollapsed(false)}>
           <Phone className="h-4 w-4" />
-          {showDialer ? "Close dialer" : "New call"}
+          New call
         </Button>
       </div>
-
-      {showDialer && (
-        <div className="mb-5 max-w-xs">
-          <Softphone
-            toNumber={callbackNumber}
-            onCallEnd={refreshAfterCall}
-          />
-        </div>
-      )}
 
       <Card>
         <CardHeader>
@@ -156,7 +141,7 @@ export default function CallsPage() {
                         {target && (
                           <Button
                             variant="ghost"
-                            onClick={() => handleCallBack(target)}
+                            onClick={() => requestDial(target)}
                             className="h-8 gap-1.5 px-2 text-xs"
                           >
                             <Phone className="h-3.5 w-3.5" /> Call back
