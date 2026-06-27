@@ -53,6 +53,12 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
     return `${m}:${sec}`;
   };
 
+  // Prefill the dial field when a number is passed in (e.g. "Call back"),
+  // unless a call is already in progress.
+  useEffect(() => {
+    if (toNumber && status === "idle") setDialNumber(toNumber);
+  }, [toNumber, status]);
+
   // Load current availability on mount
   useEffect(() => {
     fetch("/api/voice/availability")
