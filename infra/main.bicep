@@ -65,6 +65,9 @@ param apiImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 @description('Initial Web image — a placeholder; deploy-web swaps in the real image post-provision.')
 param webImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
+@description('Email address for alert notifications (override per env: use a DL / pager in prod).')
+param alertEmail string = 'subhash1692@gmail.com'
+
 var defaultTags = {
   environment: environmentSuffix
   project: appName
@@ -182,6 +185,20 @@ module containerApps 'modules/containerApps.bicep' = {
     redisUrlSecretName: redis.outputs.redisUrlSecretName
     sbConnectionStringSecretName: serviceBus.outputs.sbConnectionStringSecretName
     workflowQueueName: serviceBus.outputs.workflowQueueName
+  }
+}
+
+module alerts 'modules/alerts.bicep' = {
+  name: 'alerts-${appName}-${environmentSuffix}'
+  scope: resourceGroup(resourceGroupName)
+  params: {
+    location: location
+    env: environmentSuffix
+    alertEmail: alertEmail
+    appInsightsId: monitoring.outputs.appInsightsId
+    pgServerName: pgServerName
+    sbNamespaceName: sbNamespaceName
+    apiHealthUrl: '${containerApps.outputs.apiUrl}/healthz'
   }
 }
 
