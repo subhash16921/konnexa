@@ -156,6 +156,7 @@ export function Softphone() {
         setStatus("idle");
         stopTimer();
         callRef.current = null;
+        setActiveContact(undefined);
         notifyCallEnded();
       });
       call.on("cancel", () => {
@@ -219,6 +220,8 @@ export function Softphone() {
           setStatus("idle");
           stopTimer();
           callRef.current = null;
+          setDialNumber("");
+          setActiveContact(undefined);
           notifyCallEnded();
         });
         call.on("error", (err: Error) => {
