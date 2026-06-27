@@ -10,8 +10,30 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-type PhoneStatus = "idle" | "connecting" | "ringing" | "in-call" | "incoming" | "error";
+type PhoneStatus =
+  | "idle"
+  | "connecting"
+  | "ringing"
+  | "in-call"
+  | "incoming"
+  | "wrap-up"
+  | "error";
 type AvailabilityStatus = "available" | "busy" | "break" | "offline";
+
+// Call disposition codes for After-Call Work. Kept ≤10, clear names, per the
+// disposition-code standard.
+const DISPOSITIONS = [
+  "Completed",
+  "Callback requested",
+  "Voicemail",
+  "No answer",
+  "Not interested",
+  "Wrong number",
+  "Follow-up needed",
+] as const;
+
+// Seconds of After-Call Work before auto-returning the agent to ready (ACW timeout).
+const ACW_TIMEOUT = 120;
 
 const AVAILABILITY_DOT: Record<AvailabilityStatus, string> = {
   available: "bg-emerald-500",
@@ -30,11 +52,16 @@ export function Softphone() {
 
   const deviceRef = useRef<Device | null>(null);
   const callRef = useRef<Call | null>(null);
+  // Id of the Call record for the active/just-ended call (for ACW disposition).
+  const callIdRef = useRef<string | null>(null);
 
   const [status, setStatus] = useState<PhoneStatus>("idle");
   const [dialNumber, setDialNumber] = useState("");
   const [activeContact, setActiveContact] = useState<string | undefined>(undefined);
   const [duration, setDuration] = useState(0);
+  const [acwDisposition, setAcwDisposition] = useState("");
+  const [acwNotes, setAcwNotes] = useState("");
+  const [acwSeconds, setAcwSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [incomingFrom, setIncomingFrom] = useState<string | null>(null);
   const [availability, setAvailability] = useState<AvailabilityStatus>("offline");
@@ -121,7 +148,12 @@ export function Softphone() {
 
   // Never miss a call because the widget was minimized — auto-expand on activity.
   useEffect(() => {
-    if (status === "incoming" || status === "ringing" || status === "in-call") {
+    if (
+      status === "incoming" ||
+      status === "ringing" ||
+      status === "in-call" ||
+      status === "wrap-up"
+    ) {
       setCollapsed(false);
     }
   }, [status, setCollapsed]);
@@ -209,20 +241,33 @@ export function Softphone() {
         call.on("accept", () => {
           setStatus("in-call");
           startTimer();
-          // Record the call so it shows in history — best-effort.
-          void fetch("/api/voice/calls", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ to_number: to, twilio_call_sid: call.parameters?.CallSid }),
-          }).catch(() => {});
+          // Record the call (and keep its id for After-Call Work) — best-effort.
+          void (async () => {
+            try {
+              const res = await fetch("/api/voice/calls", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ to_number: to, twilio_call_sid: call.parameters?.CallSid }),
+              });
+              const data = await res.json();
+              if (data?.id) callIdRef.current = data.id;
+            } catch {
+              // best-effort
+            }
+          })();
         });
         call.on("disconnect", () => {
-          setStatus("idle");
           stopTimer();
           callRef.current = null;
-          setDialNumber("");
-          setActiveContact(undefined);
           notifyCallEnded();
+          setDialNumber("");
+          // Outbound calls enter After-Call Work for disposition; otherwise idle.
+          if (callIdRef.current) {
+            setStatus("wrap-up");
+          } else {
+            setStatus("idle");
+            setActiveContact(undefined);
+          }
         });
         call.on("error", (err: Error) => {
           setError(err.message);
@@ -265,12 +310,44 @@ export function Softphone() {
   };
 
   const handleHangup = () => {
+    // The call's "disconnect" handler manages the state transition (→ wrap-up).
     callRef.current?.disconnect();
     deviceRef.current?.disconnectAll();
-    setStatus("idle");
-    stopTimer();
-    notifyCallEnded();
   };
+
+  // After-Call Work: complete wrap-up, post the disposition + notes, go ready.
+  const completeWrapUp = useCallback(async () => {
+    const id = callIdRef.current;
+    const disposition = acwDisposition;
+    const notes = acwNotes;
+    callIdRef.current = null;
+    setStatus("idle");
+    setActiveContact(undefined);
+    setAcwDisposition("");
+    setAcwNotes("");
+    setAcwSeconds(0);
+    if (id && (disposition || notes)) {
+      await fetch(`/api/voice/calls/${id}/disposition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disposition: disposition || null, notes: notes || null }),
+      }).catch(() => {});
+    }
+  }, [acwDisposition, acwNotes]);
+
+  // ACW timer — counts up; auto-returns to ready at the ACW timeout.
+  useEffect(() => {
+    if (status !== "wrap-up") return;
+    setAcwSeconds(0);
+    const id = setInterval(() => setAcwSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [status]);
+
+  useEffect(() => {
+    if (status === "wrap-up" && acwSeconds >= ACW_TIMEOUT) {
+      void completeWrapUp();
+    }
+  }, [status, acwSeconds, completeWrapUp]);
 
   const statusLabel: Record<PhoneStatus, string> = {
     idle: "Ready",
@@ -278,6 +355,7 @@ export function Softphone() {
     ringing: "Ringing…",
     "in-call": formatDuration(duration),
     incoming: "Incoming call",
+    "wrap-up": "Wrap-up",
     error: "Error",
   };
 
@@ -287,12 +365,13 @@ export function Softphone() {
     ringing: "orange",
     "in-call": "emerald",
     incoming: "orange",
+    "wrap-up": "orange",
     error: "rose",
   };
 
   // The header badge shows the EFFECTIVE state: the call state while on a call
-  // ("On call" + timer), otherwise the agent's presence — never the ambiguous
-  // line-idle "Ready".
+  // ("On call" + timer), wrap-up while in ACW, otherwise the agent's presence —
+  // never the ambiguous line-idle "Ready".
   const onCall =
     status === "connecting" ||
     status === "ringing" ||
@@ -309,22 +388,27 @@ export function Softphone() {
   const headerLabel =
     status === "error"
       ? "Error"
-      : status === "in-call"
-        ? `On call ${formatDuration(duration)}`
-        : onCall
-          ? statusLabel[status]
-          : presenceLabel;
+      : status === "wrap-up"
+        ? `Wrap-up ${formatDuration(acwSeconds)}`
+        : status === "in-call"
+          ? `On call ${formatDuration(duration)}`
+          : onCall
+            ? statusLabel[status]
+            : presenceLabel;
   const headerTone =
     status === "error"
       ? "rose"
-      : onCall
-        ? "cyan"
-        : availability === "available"
-          ? "emerald"
-          : availability === "break"
-            ? "orange"
-            : "slate";
-  const headerDot = onCall ? "bg-cyan-500" : AVAILABILITY_DOT[availability];
+      : status === "wrap-up"
+        ? "orange"
+        : onCall
+          ? "cyan"
+          : availability === "available"
+            ? "emerald"
+            : availability === "break"
+              ? "orange"
+              : "slate";
+  const headerDot =
+    status === "wrap-up" ? "bg-orange-400" : onCall ? "bg-cyan-500" : AVAILABILITY_DOT[availability];
 
   return (
     <div className="fixed bottom-4 right-4 z-50 w-72 overflow-hidden rounded-xl border bg-card shadow-lg">
@@ -420,24 +504,61 @@ export function Softphone() {
             </div>
           )}
 
-          {/* Dial pad */}
-          {status !== "in-call" && status !== "ringing" && status !== "incoming" && (
-            <Input
-              type="tel"
-              placeholder="+1 (555) 000-0000"
-              value={dialNumber}
-              onChange={(e) => setDialNumber(e.target.value)}
-              disabled={status === "connecting"}
-              className="font-mono"
-            />
+          {/* After-Call Work (wrap-up) — disposition + notes before going ready */}
+          {status === "wrap-up" && (
+            <div className="flex flex-col gap-2 rounded-lg border border-orange-200 bg-orange-50/60 p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-orange-800">Wrap-up</p>
+                <span className="text-xs tabular-nums text-orange-600">
+                  {formatDuration(acwSeconds)}
+                </span>
+              </div>
+              <select
+                value={acwDisposition}
+                onChange={(e) => setAcwDisposition(e.target.value)}
+                className="rounded-md border bg-background px-2 py-1.5 text-sm"
+              >
+                <option value="">Select disposition…</option>
+                {DISPOSITIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                value={acwNotes}
+                onChange={(e) => setAcwNotes(e.target.value)}
+                placeholder="Notes (optional)"
+                rows={2}
+                className="resize-none rounded-md border bg-background px-2 py-1.5 text-sm"
+              />
+              <Button onClick={() => void completeWrapUp()} className="w-full">
+                Done
+              </Button>
+            </div>
           )}
+
+          {/* Dial pad */}
+          {status !== "in-call" &&
+            status !== "ringing" &&
+            status !== "incoming" &&
+            status !== "wrap-up" && (
+              <Input
+                type="tel"
+                placeholder="+1 (555) 000-0000"
+                value={dialNumber}
+                onChange={(e) => setDialNumber(e.target.value)}
+                disabled={status === "connecting"}
+                className="font-mono"
+              />
+            )}
 
           {/* Call / Hangup */}
           {status === "in-call" || status === "ringing" ? (
             <Button variant="destructive" onClick={handleHangup} className="w-full">
               Hang up
             </Button>
-          ) : status !== "incoming" ? (
+          ) : status !== "incoming" && status !== "wrap-up" ? (
             <Button
               onClick={handleCall}
               disabled={status === "connecting" || !dialNumber.trim() || availability === "offline"}
