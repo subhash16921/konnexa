@@ -31,3 +31,5 @@ output workspaceSharedKey string = law.listKeys().primarySharedKey
 
 output appInsightsConnectionString string = appInsights.properties.ConnectionString
 output appInsightsInstrumentationKey string = appInsights.properties.InstrumentationKey
+output appInsightsId string = appInsights.id
+output appInsightsName string = appInsights.name
