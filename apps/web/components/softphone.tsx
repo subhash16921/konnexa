@@ -37,15 +37,15 @@ export function Softphone() {
   const [pendingAvailability, setPendingAvailability] = useState<AvailabilityStatus | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const stopTimer = () => {
+  const stopTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = null;
-  };
+  }, []);
 
-  const startTimer = () => {
+  const startTimer = useCallback(() => {
     setDuration(0);
     timerRef.current = setInterval(() => setDuration((d) => d + 1), 1000);
-  };
+  }, []);
 
   const formatDuration = (s: number) => {
     const m = Math.floor(s / 60)
@@ -54,16 +54,6 @@ export function Softphone() {
     const sec = (s % 60).toString().padStart(2, "0");
     return `${m}:${sec}`;
   };
-
-  // A dial request from elsewhere (Call / Call back) prefills the field — but
-  // never interrupts a call in progress.
-  useEffect(() => {
-    if (pendingDial && status === "idle") {
-      setDialNumber(pendingDial.number);
-      setActiveContact(pendingDial.contactName);
-      clearPendingDial();
-    }
-  }, [pendingDial, status, clearPendingDial]);
 
   // Load current availability on mount
   useEffect(() => {
@@ -155,7 +145,7 @@ export function Softphone() {
     await device.register();
     deviceRef.current = device;
     return device;
-  }, [notifyCallEnded]);
+  }, [notifyCallEnded, stopTimer]);
 
   // Register the device when the agent goes available; tear down when offline.
   useEffect(() => {
@@ -173,51 +163,67 @@ export function Softphone() {
       stopTimer();
       deviceRef.current?.destroy();
     };
-  }, []);
+  }, [stopTimer]);
 
-  const handleCall = async () => {
-    if (!dialNumber.trim()) return;
-    setError(null);
-    setStatus("connecting");
+  // Place an outbound call to a specific number (used by the dial button and by
+  // click-to-call / Call-back from other pages).
+  const dial = useCallback(
+    async (number: string) => {
+      const to = number.trim();
+      if (!to) return;
+      setError(null);
+      setStatus("connecting");
 
-    const device = deviceRef.current ?? (await initDevice());
-    if (!device) return;
+      const device = deviceRef.current ?? (await initDevice());
+      if (!device) return;
 
-    try {
-      const call = await device.connect({ params: { To: dialNumber.trim() } });
-      callRef.current = call;
+      try {
+        const call = await device.connect({ params: { To: to } });
+        callRef.current = call;
 
-      call.on("ringing", () => setStatus("ringing"));
-      call.on("accept", () => {
-        setStatus("in-call");
-        startTimer();
-        // Record the call so it shows in Call history. Best-effort — a logging
-        // failure must not affect the live call.
-        void fetch("/api/voice/calls", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            to_number: dialNumber.trim(),
-            twilio_call_sid: call.parameters?.CallSid,
-          }),
-        }).catch(() => {});
-      });
-      call.on("disconnect", () => {
-        setStatus("idle");
-        stopTimer();
-        callRef.current = null;
-        notifyCallEnded();
-      });
-      call.on("error", (err: Error) => {
-        setError(err.message);
+        call.on("ringing", () => setStatus("ringing"));
+        call.on("accept", () => {
+          setStatus("in-call");
+          startTimer();
+          // Record the call so it shows in history — best-effort.
+          void fetch("/api/voice/calls", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ to_number: to, twilio_call_sid: call.parameters?.CallSid }),
+          }).catch(() => {});
+        });
+        call.on("disconnect", () => {
+          setStatus("idle");
+          stopTimer();
+          callRef.current = null;
+          notifyCallEnded();
+        });
+        call.on("error", (err: Error) => {
+          setError(err.message);
+          setStatus("error");
+          stopTimer();
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Call failed");
         setStatus("error");
-        stopTimer();
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Call failed");
-      setStatus("error");
-    }
-  };
+      }
+    },
+    [initDevice, startTimer, stopTimer, notifyCallEnded],
+  );
+
+  const handleCall = () => void dial(dialNumber);
+
+  // Click-to-call from elsewhere (Contacts "Call", Calls "Call back"): expand,
+  // prefill, and dial immediately when the agent can. Never interrupt a live call.
+  useEffect(() => {
+    if (!pendingDial || status !== "idle") return;
+    const { number, contactName } = pendingDial;
+    setDialNumber(number);
+    setActiveContact(contactName);
+    clearPendingDial();
+    setCollapsed(false);
+    if (availability !== "offline") void dial(number);
+  }, [pendingDial, status, clearPendingDial, setCollapsed, availability, dial]);
 
   const handleAccept = () => {
     callRef.current?.accept();
