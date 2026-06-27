@@ -56,7 +56,7 @@ function DirectionIcon({ direction, status }: { direction: string; status: strin
 export default function CallsPage() {
   const [calls, setCalls] = useState<Call[]>([]);
   const [loading, setLoading] = useState(true);
-  const { setCollapsed, requestDial, callEndedAt } = useSoftphone();
+  const { setCollapsed, requestDial } = useSoftphone();
 
   const loadCalls = useCallback(() => {
     fetch("/api/calls")
@@ -70,17 +70,26 @@ export default function CallsPage() {
     loadCalls();
   }, [loadCalls]);
 
-  // After a call ends, the Twilio completion callback (final status + duration)
-  // lands a moment later, so poll briefly to update the row without a manual refresh.
-  const refreshAfterCall = useCallback(() => {
-    loadCalls();
-    [2000, 5000, 9000].forEach((d) => setTimeout(loadCalls, d));
-  }, [loadCalls]);
-
-  // The docked softphone signals call-end via context — refresh history then.
+  // Real-time call updates via SSE — upsert each pushed Call event into the list
+  // (new calls prepend; status/duration changes replace in place). No polling.
   useEffect(() => {
-    if (callEndedAt) refreshAfterCall();
-  }, [callEndedAt, refreshAfterCall]);
+    const es = new EventSource("/api/voice/calls/stream");
+    es.onmessage = (e) => {
+      try {
+        const call = JSON.parse(e.data) as Call;
+        setCalls((prev) => {
+          const i = prev.findIndex((c) => c.id === call.id);
+          if (i === -1) return [call, ...prev];
+          const next = [...prev];
+          next[i] = call;
+          return next;
+        });
+      } catch {
+        // ignore keepalive / malformed frames
+      }
+    };
+    return () => es.close();
+  }, []);
 
   return (
     <>
