@@ -103,6 +103,7 @@ def get_voice_token(
 
 class AvailabilityUpdate(BaseModel):
     status: str
+    reason: str | None = None  # Not-Ready reason code, only for not-ready states
 
 
 @router.patch("/availability")
@@ -111,7 +112,7 @@ def set_availability(
     current_user: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Set the calling agent's availability status."""
+    """Set the calling agent's availability status (+ optional Not-Ready reason)."""
     if body.status not in VALID_AVAILABILITY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -119,17 +120,25 @@ def set_availability(
         )
     _, membership = current_user
     membership.availability_status = body.status
+    # The reason (AUX code) only applies to not-ready states; clear it otherwise.
+    membership.availability_reason = body.reason if body.status == "break" else None
     db.commit()
-    return {"availability_status": membership.availability_status}
+    return {
+        "availability_status": membership.availability_status,
+        "availability_reason": membership.availability_reason,
+    }
 
 
 @router.get("/availability")
 def get_availability(
     current_user: tuple[User, Membership] = Depends(get_current_user),
 ) -> dict:
-    """Get the calling agent's current availability status."""
+    """Get the calling agent's current availability status (+ Not-Ready reason)."""
     _, membership = current_user
-    return {"availability_status": membership.availability_status}
+    return {
+        "availability_status": membership.availability_status,
+        "availability_reason": membership.availability_reason,
+    }
 
 
 # ── TwiML for outbound browser calls ─────────────────────────────────────────

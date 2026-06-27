@@ -20,6 +20,10 @@ const AVAILABILITY_DOT: Record<AvailabilityStatus, string> = {
   offline: "bg-slate-400",
 };
 
+// Not-Ready reason codes (AUX codes) shown when an agent goes on Break.
+// Kept to 5, activity-specific and respectful, per CCaaS best practice.
+const NOT_READY_REASONS = ["Lunch", "Meeting", "Training", "Personal", "Short break"] as const;
+
 export function Softphone() {
   const { collapsed, setCollapsed, pendingDial, clearPendingDial, notifyCallEnded } =
     useSoftphone();
@@ -34,7 +38,9 @@ export function Softphone() {
   const [error, setError] = useState<string | null>(null);
   const [incomingFrom, setIncomingFrom] = useState<string | null>(null);
   const [availability, setAvailability] = useState<AvailabilityStatus>("offline");
+  const [availabilityReason, setAvailabilityReason] = useState<string | null>(null);
   const [pendingAvailability, setPendingAvailability] = useState<AvailabilityStatus | null>(null);
+  const [showReasonPicker, setShowReasonPicker] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stopTimer = useCallback(() => {
@@ -55,25 +61,32 @@ export function Softphone() {
     return `${m}:${sec}`;
   };
 
-  // Load current availability on mount
+  // Load current availability (+ reason) on mount
   useEffect(() => {
     fetch("/api/voice/availability")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setAvailability(d.availability_status))
+      .then((d) => {
+        if (!d) return;
+        setAvailability(d.availability_status);
+        setAvailabilityReason(d.availability_reason ?? null);
+      })
       .catch(() => {});
   }, []);
 
-  const setAvailabilityRemote = useCallback(async (s: AvailabilityStatus) => {
+  const setAvailabilityRemote = useCallback(async (s: AvailabilityStatus, reason?: string) => {
+    const r = s === "break" ? (reason ?? null) : null;
     setAvailability(s);
+    setAvailabilityReason(r);
     await fetch("/api/voice/availability", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: s }),
+      body: JSON.stringify({ status: s, reason: r }),
     });
   }, []);
 
   // Presence never controls the live call. If the agent changes state mid-call,
   // defer it (pending) and apply once the call ends — the CCaaS standard.
+  // Going to Break (when idle) prompts for a Not-Ready reason code first.
   const handleAvailabilityClick = (s: AvailabilityStatus) => {
     const onCall =
       status === "connecting" ||
@@ -84,8 +97,18 @@ export function Softphone() {
       setPendingAvailability(s === availability ? null : s);
       return;
     }
+    setShowReasonPicker(false);
+    if (s === "break") {
+      setShowReasonPicker(true);
+      return;
+    }
     setPendingAvailability(null);
     void setAvailabilityRemote(s);
+  };
+
+  const chooseReason = (reason: string) => {
+    setShowReasonPicker(false);
+    void setAvailabilityRemote("break", reason);
   };
 
   // Apply a deferred presence change once the call has ended.
@@ -264,6 +287,42 @@ export function Softphone() {
     error: "rose",
   };
 
+  // The header badge shows the EFFECTIVE state: the call state while on a call
+  // ("On call" + timer), otherwise the agent's presence — never the ambiguous
+  // line-idle "Ready".
+  const onCall =
+    status === "connecting" ||
+    status === "ringing" ||
+    status === "in-call" ||
+    status === "incoming";
+  const presenceLabel =
+    availability === "available"
+      ? "Available"
+      : availability === "break"
+        ? availabilityReason
+          ? `Break · ${availabilityReason}`
+          : "On break"
+        : "Offline";
+  const headerLabel =
+    status === "error"
+      ? "Error"
+      : status === "in-call"
+        ? `On call ${formatDuration(duration)}`
+        : onCall
+          ? statusLabel[status]
+          : presenceLabel;
+  const headerTone =
+    status === "error"
+      ? "rose"
+      : onCall
+        ? "cyan"
+        : availability === "available"
+          ? "emerald"
+          : availability === "break"
+            ? "orange"
+            : "slate";
+  const headerDot = onCall ? "bg-cyan-500" : AVAILABILITY_DOT[availability];
+
   return (
     <div className="fixed bottom-4 right-4 z-50 w-72 overflow-hidden rounded-xl border bg-card shadow-lg">
       {/* Header — always visible (presence + call status), per embedded-softphone standard */}
@@ -273,11 +332,11 @@ export function Softphone() {
         aria-label={collapsed ? "Expand softphone" : "Collapse softphone"}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${AVAILABILITY_DOT[availability]}`} />
+          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${headerDot}`} />
           <span className="truncate text-sm font-semibold">{activeContact ?? "Softphone"}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Badge tone={statusTone[status]}>{statusLabel[status]}</Badge>
+          <Badge tone={headerTone}>{headerLabel}</Badge>
           {collapsed ? (
             <ChevronUp className="h-4 w-4 text-muted-foreground" />
           ) : (
@@ -308,6 +367,30 @@ export function Softphone() {
               </button>
             ))}
           </div>
+
+          {/* Not-Ready reason code picker (shown when going on Break) */}
+          {showReasonPicker && (
+            <div className="flex flex-col gap-1.5 rounded-md border bg-muted/30 p-2">
+              <p className="text-xs font-medium text-muted-foreground">Reason for break</p>
+              <div className="flex flex-wrap gap-1.5">
+                {NOT_READY_REASONS.map((reason) => (
+                  <button
+                    key={reason}
+                    onClick={() => chooseReason(reason)}
+                    className="rounded-md border px-2 py-1 text-xs hover:border-orange-400 hover:bg-orange-50"
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {availability === "break" && availabilityReason && !showReasonPicker && (
+            <p className="text-center text-xs text-orange-600">
+              On break · <span className="font-medium">{availabilityReason}</span>
+            </p>
+          )}
 
           {pendingAvailability && (
             <p className="text-center text-xs text-orange-600">
