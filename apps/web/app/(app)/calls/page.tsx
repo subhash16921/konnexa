@@ -57,6 +57,7 @@ export default function CallsPage() {
   const [calls, setCalls] = useState<Call[]>([]);
   const [loading, setLoading] = useState(true);
   const [showDialer, setShowDialer] = useState(false);
+  const [callbackNumber, setCallbackNumber] = useState<string | undefined>(undefined);
 
   const loadCalls = useCallback(() => {
     fetch("/api/calls")
@@ -70,11 +71,28 @@ export default function CallsPage() {
     loadCalls();
   }, [loadCalls]);
 
+  // After a call ends, the Twilio completion callback (final status + duration)
+  // lands a moment later, so poll briefly to update the row without a manual refresh.
+  const refreshAfterCall = useCallback(() => {
+    loadCalls();
+    [2000, 5000, 9000].forEach((d) => setTimeout(loadCalls, d));
+  }, [loadCalls]);
+
+  const handleCallBack = (target: string) => {
+    setCallbackNumber(target);
+    setShowDialer(true);
+  };
+
   return (
     <>
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-normal">Calls</h1>
-        <Button onClick={() => setShowDialer((v) => !v)}>
+        <Button
+          onClick={() => {
+            setShowDialer((v) => !v);
+            setCallbackNumber(undefined);
+          }}
+        >
           <Phone className="h-4 w-4" />
           {showDialer ? "Close dialer" : "New call"}
         </Button>
@@ -83,10 +101,8 @@ export default function CallsPage() {
       {showDialer && (
         <div className="mb-5 max-w-xs">
           <Softphone
-            onCallEnd={() => {
-              setShowDialer(false);
-              loadCalls();
-            }}
+            toNumber={callbackNumber}
+            onCallEnd={refreshAfterCall}
           />
         </div>
       )}
@@ -112,26 +128,44 @@ export default function CallsPage() {
                   <th className="px-4 py-3 font-medium">Started</th>
                   <th className="px-4 py-3 font-medium">Duration</th>
                   <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium" />
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {calls.map((call) => (
-                  <tr key={call.id} className="hover:bg-muted/40">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <DirectionIcon direction={call.direction} status={call.status} />
-                        <span className="capitalize">{call.direction}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs">{call.from_number ?? "—"}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{call.to_number ?? "—"}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{formatTime(call.started_at)}</td>
-                    <td className="px-4 py-3">{formatDuration(call.duration_seconds)}</td>
-                    <td className="px-4 py-3">
-                      <Badge tone={STATUS_TONE[call.status] ?? "slate"}>{call.status}</Badge>
-                    </td>
-                  </tr>
-                ))}
+                {calls.map((call) => {
+                  const target =
+                    call.direction === "inbound" ? call.from_number : call.to_number;
+                  return (
+                    <tr key={call.id} className="hover:bg-muted/40">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <DirectionIcon direction={call.direction} status={call.status} />
+                          <span className="capitalize">{call.direction}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs">{call.from_number ?? "—"}</td>
+                      <td className="px-4 py-3 font-mono text-xs">{call.to_number ?? "—"}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {formatTime(call.started_at)}
+                      </td>
+                      <td className="px-4 py-3">{formatDuration(call.duration_seconds)}</td>
+                      <td className="px-4 py-3">
+                        <Badge tone={STATUS_TONE[call.status] ?? "slate"}>{call.status}</Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {target && (
+                          <Button
+                            variant="ghost"
+                            onClick={() => handleCallBack(target)}
+                            className="h-8 gap-1.5 px-2 text-xs"
+                          >
+                            <Phone className="h-3.5 w-3.5" /> Call back
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
