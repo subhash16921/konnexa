@@ -42,6 +42,7 @@ def _call_event(call: Call) -> dict:
         "started_at": call.started_at.isoformat() if call.started_at else None,
         "ended_at": call.ended_at.isoformat() if call.ended_at else None,
         "twilio_call_sid": call.twilio_call_sid,
+        "disposition": call.disposition,
     }
 
 
@@ -357,3 +358,32 @@ def create_outbound_call(
     db.refresh(call)
     _publish_call(r, organization_id, call)
     return {"id": str(call.id), "status": call.status}
+
+
+class DispositionUpdate(BaseModel):
+    disposition: str | None = None
+    notes: str | None = None
+
+
+@router.post("/calls/{call_id}/disposition")
+def set_call_disposition(
+    call_id: uuid.UUID,
+    body: DispositionUpdate,
+    current_user: tuple[User, Membership] = Depends(get_current_user),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> dict:
+    """After-Call Work: record the call's disposition (+ wrap-up notes)."""
+    call = db.get(Call, call_id)
+    if call is None or call.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Call not found")
+    if body.disposition is not None:
+        call.disposition = body.disposition
+    if body.notes:
+        payload = dict(call.payload or {})
+        payload["acw_notes"] = body.notes
+        call.payload = payload
+    db.commit()
+    _publish_call(r, organization_id, call)
+    return {"id": str(call.id), "disposition": call.disposition}
