@@ -61,6 +61,17 @@ if settings.applicationinsights_connection_string:
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 
+# Explicitly instrument this app for request/dependency telemetry — configure_azure_monitor
+# exports metrics but doesn't reliably auto-instrument the web framework on its own.
+if settings.applicationinsights_connection_string:
+    try:
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+        FastAPIInstrumentor.instrument_app(app)
+        logger.info("FastAPI request telemetry instrumented.")
+    except Exception:  # noqa: BLE001 — never fail startup on telemetry
+        logger.exception("Failed to instrument FastAPI for telemetry")
+
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
