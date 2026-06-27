@@ -7,16 +7,23 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models.identity import Membership, User
+
+# The X-Organization-Id header is a TEST-ONLY convenience. Allowing it in a
+# deployed environment is a cross-tenant auth bypass (any unauthenticated caller
+# could act as any org), so it is only honored in local/test.
+_ALLOW_ORG_HEADER = settings.environment in {"local", "test"}
 
 
 def get_organization_id(
     authorization: str | None = Header(default=None),
     x_organization_id: str | None = Header(default=None),
 ) -> uuid.UUID:
-    """Extract org UUID from Bearer JWT, falling back to X-Organization-Id header for tests."""
+    """Extract org UUID from the Bearer JWT. In local/test only, fall back to the
+    X-Organization-Id header (never in deployed environments)."""
     if authorization and authorization.startswith("Bearer "):
         try:
             payload = decode_access_token(authorization[7:])
@@ -27,7 +34,7 @@ def get_organization_id(
                 detail="Invalid or expired token",
             ) from exc
 
-    if x_organization_id:
+    if x_organization_id and _ALLOW_ORG_HEADER:
         try:
             return uuid.UUID(x_organization_id)
         except ValueError as exc:

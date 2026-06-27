@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEFAULT_JWT_SECRET = "change-me-in-production-use-a-long-random-string"
 
 
 class Settings(BaseSettings):
@@ -16,9 +18,19 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/konnexa"
     redis_url: str = "redis://localhost:6379/0"
 
-    jwt_secret_key: str = Field(default="change-me-in-production-use-a-long-random-string")
+    jwt_secret_key: str = Field(default=_DEFAULT_JWT_SECRET)
     jwt_algorithm: str = "HS256"
     jwt_expiry_hours: int = 8
+
+    @model_validator(mode="after")
+    def _enforce_secure_config(self) -> Settings:
+        """Fail fast in deployed environments rather than run with insecure defaults."""
+        if self.environment not in {"local", "test"} and self.jwt_secret_key == _DEFAULT_JWT_SECRET:
+            raise ValueError(
+                "JWT_SECRET_KEY must be set to a strong secret in non-local environments "
+                "(it is still the built-in placeholder)."
+            )
+        return self
 
     api_base_url: str = "http://localhost:8000"  # public-facing URL for Twilio webhooks
 
