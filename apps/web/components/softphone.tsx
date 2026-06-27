@@ -34,6 +34,7 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
   const [error, setError] = useState<string | null>(null);
   const [incomingFrom, setIncomingFrom] = useState<string | null>(null);
   const [availability, setAvailability] = useState<AvailabilityStatus>("offline");
+  const [pendingAvailability, setPendingAvailability] = useState<AvailabilityStatus | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stopTimer = () => {
@@ -60,14 +61,38 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
       .catch(() => {});
   }, []);
 
-  const setAvailabilityRemote = async (s: AvailabilityStatus) => {
+  const setAvailabilityRemote = useCallback(async (s: AvailabilityStatus) => {
     setAvailability(s);
     await fetch("/api/voice/availability", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: s }),
     });
+  }, []);
+
+  // Presence never controls the live call. If the agent changes state mid-call,
+  // defer it (pending) and apply once the call ends — the CCaaS standard.
+  const handleAvailabilityClick = (s: AvailabilityStatus) => {
+    const onCall =
+      status === "connecting" ||
+      status === "ringing" ||
+      status === "in-call" ||
+      status === "incoming";
+    if (onCall) {
+      setPendingAvailability(s === availability ? null : s);
+      return;
+    }
+    setPendingAvailability(null);
+    void setAvailabilityRemote(s);
   };
+
+  // Apply a deferred presence change once the call has ended.
+  useEffect(() => {
+    if (status === "idle" && pendingAvailability) {
+      void setAvailabilityRemote(pendingAvailability);
+      setPendingAvailability(null);
+    }
+  }, [status, pendingAvailability, setAvailabilityRemote]);
 
   const initDevice = useCallback(async () => {
     const { Device: TwilioDevice } = await import("@twilio/voice-sdk");
@@ -226,7 +251,7 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
         {(["available", "break", "offline"] as AvailabilityStatus[]).map((s) => (
           <button
             key={s}
-            onClick={() => setAvailabilityRemote(s)}
+            onClick={() => handleAvailabilityClick(s)}
             className={`flex-1 rounded-md border px-2 py-1 text-xs font-medium capitalize transition-colors ${
               availability === s
                 ? s === "available"
@@ -235,12 +260,19 @@ export function Softphone({ toNumber, contactName, onCallEnd }: SoftphoneProps) 
                   ? "border-orange-400 bg-orange-50 text-orange-700"
                   : "border-slate-400 bg-slate-100 text-slate-700"
                 : "border-transparent text-muted-foreground hover:border-border"
-            }`}
+            } ${pendingAvailability === s ? "ring-1 ring-orange-400 ring-offset-1" : ""}`}
           >
             {s}
           </button>
         ))}
       </div>
+
+      {pendingAvailability && (
+        <p className="text-center text-xs text-orange-600">
+          Switching to <span className="font-medium capitalize">{pendingAvailability}</span> after
+          this call
+        </p>
+      )}
 
       {/* Incoming call screen */}
       {status === "incoming" && (
