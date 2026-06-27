@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
 from datetime import UTC, datetime
 
+import redis as redis_lib
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,11 +18,40 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.api.deps import get_current_user, get_organization_id
 from app.core.config import settings
+from app.core.redis import get_redis
 from app.db.session import SessionLocal, get_db
 from app.models.calls import Call
 from app.models.identity import Membership, User
 
 router = APIRouter(prefix="/voice", tags=["voice"])
+
+# Per-org Redis pub/sub channel for real-time call updates (SSE).
+CALLS_CH = "org:{}:calls"
+
+
+def _call_event(call: Call) -> dict:
+    """Serialize a Call into the event shape the Calls view consumes."""
+    return {
+        "id": str(call.id),
+        "direction": call.direction,
+        "call_type": call.call_type,
+        "status": call.status,
+        "from_number": call.from_number,
+        "to_number": call.to_number,
+        "duration_seconds": call.duration_seconds,
+        "started_at": call.started_at.isoformat() if call.started_at else None,
+        "ended_at": call.ended_at.isoformat() if call.ended_at else None,
+        "twilio_call_sid": call.twilio_call_sid,
+    }
+
+
+def _publish_call(r: redis_lib.Redis, org_id, call: Call) -> None:
+    """Push a call update to the org's stream. Best-effort — never fail the request."""
+    try:
+        r.publish(CALLS_CH.format(org_id), json.dumps(_call_event(call)))
+    except Exception:  # noqa: BLE001 — realtime is best-effort
+        pass
+
 
 VALID_AVAILABILITY = {"available", "busy", "break", "offline"}
 
@@ -166,7 +199,56 @@ async def outbound_call_status(request: Request) -> PlainTextResponse:
                     call.duration_seconds = int(dial_duration)
                 call.ended_at = datetime.now(UTC)
                 db.commit()
+                _publish_call(get_redis(), call.organization_id, call)
     return PlainTextResponse(str(VoiceResponse()), media_type="text/xml")
+
+
+@router.get("/calls/stream")
+async def calls_stream(
+    request: Request,
+    current: tuple[User, Membership] = Depends(get_current_user),
+) -> StreamingResponse:
+    """SSE stream of real-time call updates for the caller's org.
+
+    Each data frame is a JSON Call event (see _call_event). Sends a keepalive
+    comment every 15 s to survive proxy idle timeouts.
+    """
+    _, membership = current
+    channel = CALLS_CH.format(membership.organization_id)
+
+    async def event_generator():
+        async_r = aioredis.from_url(settings.redis_url, decode_responses=True)
+        pubsub = async_r.pubsub()
+        await pubsub.subscribe(channel)
+        last_keepalive = asyncio.get_event_loop().time()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                now = asyncio.get_event_loop().time()
+                if message and message.get("type") == "message":
+                    yield f"data: {message['data']}\n\n"
+                    last_keepalive = now
+                elif now - last_keepalive >= 15:
+                    yield ": keepalive\n\n"
+                    last_keepalive = now
+                await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await pubsub.unsubscribe(channel)
+            await async_r.aclose()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 # ── TwiML for inbound calls → route to available agent ───────────────────────
@@ -247,6 +329,7 @@ def create_outbound_call(
     current_user: tuple[User, Membership] = Depends(get_current_user),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> dict:
     """Record an outbound call initiated from the browser softphone."""
     call = Call(
@@ -263,4 +346,5 @@ def create_outbound_call(
     db.add(call)
     db.commit()
     db.refresh(call)
+    _publish_call(r, organization_id, call)
     return {"id": str(call.id), "status": call.status}
