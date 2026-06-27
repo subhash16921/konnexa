@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FilePlus2, MessageSquareText, Phone, Search, X } from "lucide-react";
 
-import { Softphone } from "@/components/softphone";
+import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -191,7 +191,7 @@ function ContactDetail({ contact, onMessage, messagingLoading }: ContactDetailPr
   const channel = primaryChannel(contact);
   const voice = voiceChannel(contact);
   const tone = LIFECYCLE_TONES[contact.lifecycle_stage] ?? "slate";
-  const [showDialer, setShowDialer] = useState(false);
+  const { requestDial } = useSoftphone();
 
   const dialNumber = voice?.channel_value ?? channel?.channel_value ?? "";
 
@@ -220,10 +220,11 @@ function ContactDetail({ contact, onMessage, messagingLoading }: ContactDetailPr
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setShowDialer((v) => !v)}
+              disabled={!dialNumber}
+              onClick={() => requestDial(dialNumber, contact.display_name)}
             >
               <Phone className="h-4 w-4" />
-              {showDialer ? "Hide dialer" : "Call"}
+              Call
             </Button>
             <Button size="sm" disabled={messagingLoading} onClick={onMessage}>
               <MessageSquareText className="h-4 w-4" />
@@ -232,15 +233,6 @@ function ContactDetail({ contact, onMessage, messagingLoading }: ContactDetailPr
           </div>
         </CardContent>
       </Card>
-
-      {/* Inline softphone */}
-      {showDialer && (
-        <Softphone
-          toNumber={dialNumber}
-          contactName={contact.display_name}
-          onCallEnd={() => setShowDialer(false)}
-        />
-      )}
 
       {/* Info */}
       <Card>

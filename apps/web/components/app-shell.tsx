@@ -17,6 +17,8 @@ import {
   UsersRound
 } from "lucide-react";
 
+import { Softphone } from "@/components/softphone";
+import { SoftphoneProvider } from "@/components/softphone-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -44,7 +46,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <SoftphoneProvider>
+      <div className="min-h-screen bg-background">
       <aside className="fixed inset-y-0 left-0 hidden w-64 border-r bg-card lg:block">
         <div className="flex h-16 items-center gap-3 border-b px-5">
           <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">
@@ -100,6 +103,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="px-4 py-5 lg:px-6">{children}</main>
       </div>
+
+      {/* Persistent, docked agent softphone — present on every page */}
+      <Softphone />
     </div>
+    </SoftphoneProvider>
   );
 }
