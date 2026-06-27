@@ -47,6 +47,18 @@ def _cors_origins() -> list[str]:
     return [o.strip() for o in raw.split(",") if o.strip()]
 
 
+# Initialize Azure Monitor (App Insights) BEFORE the app is created so FastAPI,
+# outbound requests, psycopg and redis are auto-instrumented. Guarded — telemetry
+# must never block startup, and is skipped when no connection string is set (local).
+if settings.applicationinsights_connection_string:
+    try:
+        from azure.monitor.opentelemetry import configure_azure_monitor
+
+        configure_azure_monitor(connection_string=settings.applicationinsights_connection_string)
+        logger.info("Azure Monitor (App Insights) telemetry enabled.")
+    except Exception:  # noqa: BLE001 — never fail startup on telemetry
+        logger.exception("Failed to initialize Azure Monitor telemetry")
+
 app = FastAPI(title=settings.app_name, version="0.1.0")
 
 app.state.limiter = limiter
