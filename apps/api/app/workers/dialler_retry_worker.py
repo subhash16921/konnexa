@@ -25,7 +25,7 @@ from azure.servicebus import ServiceBusClient
 
 from app.core.config import settings
 from app.core.redis import get_redis
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, reset_rls_org_id, set_rls_org_id
 from app.models.templates import Campaign, CampaignRecipient
 from app.services.dialler import QUEUE_KEY
 
@@ -60,6 +60,7 @@ def _handle_retry_message(raw: str) -> bool:
 
     r = get_redis()
 
+    rls_token = set_rls_org_id(str(org_id))
     with SessionLocal() as db:
         recipient = db.get(CampaignRecipient, recipient_id)
         if not recipient:
@@ -89,6 +90,8 @@ def _handle_retry_message(raw: str) -> bool:
         # Reset daily_attempt_count at midnight; for simplicity we just allow the retry
         recipient.status = "pending"
         db.commit()
+
+    reset_rls_org_id(rls_token)
 
     # Push to the front of the queue (LPUSH = higher priority than newly loaded contacts)
     r.lpush(QUEUE_KEY.format(campaign_id), str(recipient_id))

@@ -35,7 +35,7 @@ QUEUE_KEY = "campaign:{}:queue"  # List<recipient_id>
 INFLIGHT_KEY = "campaign:{}:inflight"  # Set<recipient_id>
 STATS_KEY = "campaign:{}:stats"  # Hash
 AGENT_KEY = "agent:{}:dialler"  # Hash
-ACW_KEY = "acw:{}"  # String (TTL)
+ACW_KEY = "acw:{}:{}"  # (org_id, campaign_call_id) — org_id embedded so the ACW worker can set RLS context
 DASHBOARD_CH = "org:{}:dashboard"  # Pub/Sub channel
 DNC_KEY = "dnc:{}"  # Set<e164_phone>
 

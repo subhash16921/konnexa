@@ -510,7 +510,7 @@ async def dialler_status_callback(request: Request) -> Response:
             acw_timeout = campaign.acw_timeout_seconds if campaign else 30
 
             # Start ACW timer — expiry will trigger dial_next via worker (B9)
-            r.set(ACW_KEY.format(campaign_call_id), "1", ex=acw_timeout)
+            r.set(ACW_KEY.format(org_id, campaign_call_id), "1", ex=acw_timeout)
 
             agent_state_set(
                 r,

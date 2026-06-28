@@ -1,15 +1,29 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from contextvars import ContextVar, Token
 
-from sqlalchemy import URL, create_engine, event
+from sqlalchemy import URL, create_engine, event, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, Session as _SASession, sessionmaker
 
 from app.core.config import settings
 
 # Microsoft Entra token scope for Azure Database for PostgreSQL.
 _PG_TOKEN_SCOPE = "https://ossrdbms-aad.database.windows.net/.default"
+
+# Holds the current request's organization UUID (as a string) for RLS.
+# Empty string = no tenant context → every RLS policy evaluates to FALSE (no rows visible).
+# Set via set_rls_org_id() before any DB session is used in a request or worker task.
+_rls_org_id: ContextVar[str] = ContextVar("rls_org_id", default="")
+
+
+def set_rls_org_id(org_id: str | None) -> Token[str]:
+    return _rls_org_id.set(org_id or "")
+
+
+def reset_rls_org_id(token: Token[str]) -> None:
+    _rls_org_id.reset(token)
 
 
 def make_engine() -> Engine:
@@ -50,6 +64,19 @@ def make_engine() -> Engine:
 
 engine = make_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+@event.listens_for(_SASession, "after_begin")
+def _set_rls_context(session, transaction, connection) -> None:  # noqa: ANN001, ARG001
+    # set_config(param, value, is_local=TRUE) is the parameterizable equivalent of
+    # SET LOCAL — scopes the variable to the current transaction so it resets on
+    # commit/rollback, keeping connection-pool connections clean between requests.
+    # NULLIF(…, '')::uuid in the RLS policy returns NULL for an empty string, which
+    # makes the USING clause evaluate to FALSE → no rows visible (safe default).
+    connection.execute(
+        text("SELECT set_config('app.organization_id', :oid, TRUE)"),
+        {"oid": _rls_org_id.get()},
+    )
 
 
 def get_db() -> Generator[Session, None, None]:
