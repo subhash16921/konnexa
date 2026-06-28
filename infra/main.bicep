@@ -138,6 +138,8 @@ module postgres 'modules/postgres.bicep' = {
     keyVaultName: keyVaultName
     adminLogin: pgAdminLogin
     adminPassword: pgAdminPassword
+    appIdentityPrincipalId: identity.outputs.principalId
+    appIdentityName: identity.outputs.name
   }
 }
 
@@ -184,6 +186,9 @@ module containerApps 'modules/containerApps.bicep' = {
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
     keyVaultUri: kv.outputs.keyVaultUri
     dbUrlSecretName: postgres.outputs.dbUrlSecretName
+    pgHost: postgres.outputs.serverFqdn
+    pgUser: identity.outputs.name
+    pgDatabase: postgres.outputs.databaseName
     redisUrlSecretName: redis.outputs.redisUrlSecretName
     redisHost: redis.outputs.hostName
     redisPort: redis.outputs.port

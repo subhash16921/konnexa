@@ -28,6 +28,9 @@ param keyVaultUri string
 
 // Secret names stored in Key Vault (just the name portion, not the full URI)
 param dbUrlSecretName string
+param pgHost string
+param pgUser string
+param pgDatabase string
 param redisUrlSecretName string
 param redisHost string
 param redisPort int
@@ -147,6 +150,11 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           resources: { cpu: json('0.5'), memory: '1Gi' }
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
+            // Passwordless Postgres (Entra/MI): host + identity username + db.
+            // App prefers this token auth over DATABASE_URL when AZURE_POSTGRES_HOST is set.
+            { name: 'AZURE_POSTGRES_HOST', value: pgHost }
+            { name: 'AZURE_POSTGRES_USER', value: pgUser }
+            { name: 'AZURE_POSTGRES_DB', value: pgDatabase }
             { name: 'REDIS_URL', secretRef: 'redis-url' }
             // Passwordless Redis (Entra/MI): host + object id of the user-assigned
             // identity (used as the Entra username). App prefers this over REDIS_URL.
@@ -303,6 +311,12 @@ resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
           resources: { cpu: json('0.5'), memory: '1Gi' }
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
+            // Same passwordless Postgres path as the API (alembic builds the engine
+            // via the shared make_engine helper). AZURE_CLIENT_ID selects the UAMI.
+            { name: 'AZURE_POSTGRES_HOST', value: pgHost }
+            { name: 'AZURE_POSTGRES_USER', value: pgUser }
+            { name: 'AZURE_POSTGRES_DB', value: pgDatabase }
+            { name: 'AZURE_CLIENT_ID', value: identityClientId }
           ]
         }
       ]
