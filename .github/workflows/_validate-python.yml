@@ -45,6 +45,9 @@ jobs:
       - name: Ruff format check
         run: ruff format --check .
 
+      - name: Bandit SAST (fail on medium+ severity)
+        run: bandit -r app/ -c pyproject.toml -ll -q
+
       - name: Migrations apply cleanly
         run: alembic upgrade head
 

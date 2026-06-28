@@ -28,3 +28,6 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: npm audit (fail on high+ severity CVEs)
+        run: npm audit --audit-level=high
