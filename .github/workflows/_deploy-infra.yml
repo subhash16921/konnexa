@@ -33,6 +33,8 @@ jobs:
         run: |
           # Container Apps need Microsoft.App; register and wait so the async
           # registration completes before the app deploy jobs run.
+          # Requires Microsoft.Resources/providers/register/action at subscription scope
+          # — granted via the Konnexa Infra Deployer custom role (not Contributor).
           az provider register -n Microsoft.App --wait
           az provider register -n Microsoft.OperationalInsights --wait
 
@@ -63,8 +65,10 @@ jobs:
           case "$WEB_IMG" in *konnexa-web:*) IMG_PARAMS="$IMG_PARAMS webImage=$WEB_IMG" ;; esac
           echo "Preserving images:${IMG_PARAMS:- (none — first deploy)}"
 
-          az deployment sub create \
+          # main.bicep targets resourceGroup scope — Contributor is scoped to the RG,
+          # not the subscription (SOC 2 / ISO 27001 / CIS least-privilege compliance).
+          az deployment group create \
             --name "konnexa-infra-$(date -u +%Y%m%d-%H%M%S)" \
-            --location centralindia \
+            --resource-group "$RG" \
             --template-file main.compiled.json \
             --parameters environmentSuffix=$ENV_LABEL appName=konnexa pgAdminPassword="$PG_PWD" $IMG_PARAMS

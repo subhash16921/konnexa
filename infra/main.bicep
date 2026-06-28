@@ -1,4 +1,8 @@
-targetScope = 'subscription'
+targetScope = 'resourceGroup'
+
+// Resource group is created out-of-band once per environment before the first deploy:
+//   az group create -n rg-konnexa-<env> -l centralindia --tags environment=<env> project=konnexa
+// Microsoft Defender (subscription-scoped) lives in infra/defender.bicep — deploy separately for SVT/PRD.
 
 @allowed([
   'dev'
@@ -12,9 +16,6 @@ param location string = 'centralindia'
 
 @description('Lowercase application key used for resource naming.')
 param appName string = 'konnexa'
-
-@description('Resource group name following rg-<app>-<env> convention.')
-param resourceGroupName string = 'rg-${appName}-${environmentSuffix}'
 
 @description('Managed identity name following id-<app>-<env> convention.')
 param identityName string = 'id-${appName}-${environmentSuffix}'
@@ -68,27 +69,13 @@ param webImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 @description('Email address for alert notifications (override per env: use a DL / pager in prod).')
 param alertEmail string = 'subhash1692@gmail.com'
 
-@description('Enable Microsoft Defender for Containers (ACR scanning) and OSS Databases (Postgres). Adds per-image scan cost. Default off for DEV; enable for SVT/PRD.')
-param enableDefender bool = false
-
 var defaultTags = {
   environment: environmentSuffix
   project: appName
 }
 
-module rg 'modules/resourceGroup.bicep' = {
-  name: 'rg-${appName}-${environmentSuffix}'
-  params: {
-    rgName: resourceGroupName
-    location: location
-    tags: defaultTags
-  }
-}
-
 module identity 'modules/identity.bicep' = {
   name: 'id-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
-  dependsOn: [rg]
   params: {
     location: location
     identityName: identityName
@@ -96,10 +83,17 @@ module identity 'modules/identity.bicep' = {
   }
 }
 
+module monitoring 'modules/monitoring.bicep' = {
+  name: 'monitoring-${appName}-${environmentSuffix}'
+  params: {
+    location: location
+    lawName: lawName
+    appInsightsName: appInsightsName
+  }
+}
+
 module kv 'modules/keyVault.bicep' = {
   name: 'kv-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
-  dependsOn: [rg]
   params: {
     location: location
     keyVaultName: keyVaultName
@@ -114,8 +108,6 @@ module kv 'modules/keyVault.bicep' = {
 
 module acr 'modules/containerRegistry.bicep' = {
   name: 'acr-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
-  dependsOn: [rg]
   params: {
     location: location
     registryName: registryName
@@ -125,20 +117,8 @@ module acr 'modules/containerRegistry.bicep' = {
   }
 }
 
-module monitoring 'modules/monitoring.bicep' = {
-  name: 'monitoring-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
-  dependsOn: [rg]
-  params: {
-    location: location
-    lawName: lawName
-    appInsightsName: appInsightsName
-  }
-}
-
 module postgres 'modules/postgres.bicep' = {
   name: 'postgres-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
   dependsOn: [kv]
   params: {
     location: location
@@ -152,7 +132,6 @@ module postgres 'modules/postgres.bicep' = {
 
 module redis 'modules/redis.bicep' = {
   name: 'redis-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
   dependsOn: [kv]
   params: {
     location: location
@@ -164,7 +143,6 @@ module redis 'modules/redis.bicep' = {
 
 module serviceBus 'modules/serviceBus.bicep' = {
   name: 'servicebus-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
   dependsOn: [kv]
   params: {
     location: location
@@ -177,7 +155,6 @@ module serviceBus 'modules/serviceBus.bicep' = {
 
 module containerApps 'modules/containerApps.bicep' = {
   name: 'containerapps-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
   params: {
     location: location
     caeName: caeName
@@ -207,23 +184,8 @@ module containerApps 'modules/containerApps.bicep' = {
   }
 }
 
-// Defender for Containers → scans images in ACR on push + weekly rescan (works on Basic SKU).
-// Defender for OSS Databases → covers Postgres Flexible Server threat detection.
-// Both are subscription-scoped Microsoft.Security/pricings resources.
-// Enabled for SVT/PRD via the enableDefender param; kept off for DEV to avoid per-scan cost.
-resource defenderContainers 'Microsoft.Security/pricings@2023-01-01' = if (enableDefender) {
-  name: 'Containers'
-  properties: { pricingTier: 'Standard' }
-}
-
-resource defenderOssDb 'Microsoft.Security/pricings@2023-01-01' = if (enableDefender) {
-  name: 'OpenSourceRelationalDatabases'
-  properties: { pricingTier: 'Standard' }
-}
-
 module alerts 'modules/alerts.bicep' = {
   name: 'alerts-${appName}-${environmentSuffix}'
-  scope: resourceGroup(resourceGroupName)
   params: {
     location: location
     env: environmentSuffix
@@ -235,7 +197,6 @@ module alerts 'modules/alerts.bicep' = {
   }
 }
 
-output resourceGroupName string = rg.outputs.name
 output keyVaultName string = kv.outputs.keyVaultName
 output keyVaultUri string = kv.outputs.keyVaultUri
 output identityName string = identity.outputs.name
