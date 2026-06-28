@@ -5,7 +5,8 @@ from contextvars import ContextVar, Token
 
 from sqlalchemy import URL, create_engine, event, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, Session as _SASession, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session as _SASession
 
 from app.core.config import settings
 

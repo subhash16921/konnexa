@@ -55,9 +55,7 @@ _RLS_TABLES = [
     # migration lands.
 ]
 
-_POLICY_EXPR = (
-    "organization_id = NULLIF(current_setting('app.organization_id', TRUE), '')::uuid"
-)
+_POLICY_EXPR = "organization_id = NULLIF(current_setting('app.organization_id', TRUE), '')::uuid"
 
 
 def upgrade() -> None:

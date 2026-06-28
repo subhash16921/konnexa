@@ -153,7 +153,7 @@ def run() -> None:
             continue
 
         # Key format: "acw:{org_id}:{campaign_call_id}"
-        raw = key[len(ACW_KEY_PREFIX):]
+        raw = key[len(ACW_KEY_PREFIX) :]
         parts = raw.split(":", 1)
         if len(parts) != 2:
             log.warning("ACW expiry: malformed key %r (expected acw:<org_id>:<call_id>)", key)
