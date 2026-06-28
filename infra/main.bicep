@@ -149,6 +149,7 @@ module redis 'modules/redis.bicep' = {
     location: location
     cacheName: redisName
     keyVaultName: keyVaultName
+    appIdentityPrincipalId: identity.outputs.principalId
   }
 }
 
@@ -184,6 +185,9 @@ module containerApps 'modules/containerApps.bicep' = {
     keyVaultUri: kv.outputs.keyVaultUri
     dbUrlSecretName: postgres.outputs.dbUrlSecretName
     redisUrlSecretName: redis.outputs.redisUrlSecretName
+    redisHost: redis.outputs.hostName
+    redisPort: redis.outputs.port
+    redisObjectId: identity.outputs.principalId
     sbConnectionStringSecretName: serviceBus.outputs.sbConnectionStringSecretName
     sbNamespaceFqdn: serviceBus.outputs.namespaceFqdn
     workflowQueueName: serviceBus.outputs.workflowQueueName
