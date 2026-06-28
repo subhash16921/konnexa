@@ -160,6 +160,7 @@ module serviceBus 'modules/serviceBus.bicep' = {
     location: location
     namespaceName: sbNamespaceName
     keyVaultName: keyVaultName
+    appIdentityPrincipalId: identity.outputs.principalId
   }
 }
 
@@ -184,6 +185,7 @@ module containerApps 'modules/containerApps.bicep' = {
     dbUrlSecretName: postgres.outputs.dbUrlSecretName
     redisUrlSecretName: redis.outputs.redisUrlSecretName
     sbConnectionStringSecretName: serviceBus.outputs.sbConnectionStringSecretName
+    sbNamespaceFqdn: serviceBus.outputs.namespaceFqdn
     workflowQueueName: serviceBus.outputs.workflowQueueName
   }
 }
