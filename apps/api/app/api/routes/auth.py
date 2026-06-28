@@ -3,12 +3,13 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.limiter import limiter
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db
 from app.models.identity import Invite, Membership, Organization, User
@@ -28,7 +29,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=TokenResponse, status_code=201)
+@limiter.limit("5/minute")
 def register(
+    request: Request,
     payload: RegisterRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
@@ -85,7 +88,8 @@ def _schedule_provisioning(background_tasks: BackgroundTasks, org: Organization)
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+@limiter.limit("10/minute")
+def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     user = db.scalar(select(User).where(User.email == payload.email))
     if not user or not user.password_hash:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
@@ -155,7 +159,8 @@ def retry_provision_twilio(
 
 
 @router.get("/invite", response_model=InviteDetails)
-def get_invite(token: str, db: Session = Depends(get_db)) -> InviteDetails:
+@limiter.limit("20/minute")
+def get_invite(request: Request, token: str, db: Session = Depends(get_db)) -> InviteDetails:
     """Public: return invite details so the accept page can show clinic name and email."""
     invite = db.scalar(select(Invite).where(Invite.token == token))
     if not invite:
@@ -175,7 +180,12 @@ def get_invite(token: str, db: Session = Depends(get_db)) -> InviteDetails:
 
 
 @router.post("/accept-invite", response_model=TokenResponse)
-def accept_invite(payload: AcceptInviteRequest, db: Session = Depends(get_db)) -> TokenResponse:
+@limiter.limit("10/minute")
+def accept_invite(
+    request: Request,
+    payload: AcceptInviteRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
     """Public: staff member sets their name + password and joins the org."""
     invite = db.scalar(select(Invite).where(Invite.token == payload.token))
     if not invite:

@@ -68,6 +68,9 @@ param webImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 @description('Email address for alert notifications (override per env: use a DL / pager in prod).')
 param alertEmail string = 'subhash1692@gmail.com'
 
+@description('Enable Microsoft Defender for Containers (ACR scanning) and OSS Databases (Postgres). Adds per-image scan cost. Default off for DEV; enable for SVT/PRD.')
+param enableDefender bool = false
+
 var defaultTags = {
   environment: environmentSuffix
   project: appName
@@ -101,6 +104,10 @@ module kv 'modules/keyVault.bicep' = {
     location: location
     keyVaultName: keyVaultName
     appIdentityPrincipalId: identity.outputs.principalId
+    logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
+    // Purge protection is irreversible — keep DEV tear-down-able, protect SVT/PRD.
+    enablePurgeProtection: environmentSuffix != 'dev'
+    softDeleteRetentionInDays: environmentSuffix == 'prd' ? 90 : (environmentSuffix == 'svt' ? 30 : 7)
     tags: defaultTags
   }
 }
@@ -195,6 +202,20 @@ module containerApps 'modules/containerApps.bicep' = {
     sbNamespaceFqdn: serviceBus.outputs.namespaceFqdn
     workflowQueueName: serviceBus.outputs.workflowQueueName
   }
+}
+
+// Defender for Containers → scans images in ACR on push + weekly rescan (works on Basic SKU).
+// Defender for OSS Databases → covers Postgres Flexible Server threat detection.
+// Both are subscription-scoped Microsoft.Security/pricings resources.
+// Enabled for SVT/PRD via the enableDefender param; kept off for DEV to avoid per-scan cost.
+resource defenderContainers 'Microsoft.Security/pricings@2023-01-01' = if (enableDefender) {
+  name: 'Containers'
+  properties: { pricingTier: 'Standard' }
+}
+
+resource defenderOssDb 'Microsoft.Security/pricings@2023-01-01' = if (enableDefender) {
+  name: 'OpenSourceRelationalDatabases'
+  properties: { pricingTier: 'Standard' }
 }
 
 module alerts 'modules/alerts.bicep' = {

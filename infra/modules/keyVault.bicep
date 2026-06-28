@@ -1,6 +1,11 @@
 param location string
 param keyVaultName string
 param appIdentityPrincipalId string
+param logAnalyticsWorkspaceId string
+@description('Enable purge protection (irreversible). Set true for SVT/PRD; leave false for DEV so the env stays tear-down-able.')
+param enablePurgeProtection bool = false
+@description('Soft-delete retention in days. 90 for PRD (compliance), 30 for SVT, 7 for DEV.')
+param softDeleteRetentionInDays int = 7
 param tags object = {}
 
 resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
@@ -12,7 +17,8 @@ resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
     tenantId: tenant().tenantId
     enableRbacAuthorization: true
     enableSoftDelete: true
-    softDeleteRetentionInDays: 7
+    softDeleteRetentionInDays: softDeleteRetentionInDays
+    enablePurgeProtection: enablePurgeProtection ? true : null
     enabledForDeployment: false
     enabledForTemplateDeployment: false
     publicNetworkAccess: 'Enabled'
@@ -31,6 +37,29 @@ resource secretsOfficerRole 'Microsoft.Authorization/roleAssignments@2022-04-01'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvSecretsOfficerRoleId)
     principalId: appIdentityPrincipalId
     principalType: 'ServicePrincipal'
+  }
+}
+
+// AuditEvent diagnostic logs → Log Analytics for enterprise audit trail (who read/wrote which secret).
+resource kvDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  scope: kv
+  name: 'kv-diagnostics'
+  properties: {
+    workspaceId: logAnalyticsWorkspaceId
+    logs: [
+      {
+        category: 'AuditEvent'
+        enabled: true
+        retentionPolicy: { enabled: false, days: 0 }
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+        retentionPolicy: { enabled: false, days: 0 }
+      }
+    ]
   }
 }
 

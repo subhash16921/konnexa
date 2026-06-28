@@ -149,7 +149,11 @@ def _validate_signature(request: Request, form: dict) -> bool:
     if not settings.twilio_validate_webhooks:
         return True
     signature = request.headers.get("X-Twilio-Signature", "")
-    url = str(request.url)
+    # Container Apps terminates TLS; request.url shows the internal http:// scheme,
+    # which would break the HMAC check. Reconstruct the public URL from api_base_url.
+    base = settings.api_base_url.rstrip("/")
+    path = str(request.url.path)
+    url = base + path + (f"?{request.url.query}" if request.url.query else "")
     return twilio_svc.validate_webhook_signature(url, form, signature)
 
 
