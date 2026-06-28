@@ -138,8 +138,6 @@ module postgres 'modules/postgres.bicep' = {
     keyVaultName: keyVaultName
     adminLogin: pgAdminLogin
     adminPassword: pgAdminPassword
-    appIdentityPrincipalId: identity.outputs.principalId
-    appIdentityName: identity.outputs.name
   }
 }
 

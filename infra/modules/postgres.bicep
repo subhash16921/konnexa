@@ -10,12 +10,6 @@ param adminLogin string
 @description('PostgreSQL administrator password')
 param adminPassword string
 
-@description('Object (principal) id of the app managed identity — added as an Entra admin for passwordless auth')
-param appIdentityPrincipalId string
-
-@description('Name of the app managed identity — the Entra login/username the app connects with')
-param appIdentityName string
-
 @description('Compute tier: Burstable, GeneralPurpose, or MemoryOptimized')
 param tier string = 'Burstable'
 
@@ -43,17 +37,15 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' =
   }
 }
 
-// Add the app managed identity as an Entra administrator so it can authenticate
-// with a token instead of a password. The resource name is the principal's object id.
-resource aadAdmin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2023-12-01-preview' = {
-  parent: server
-  name: appIdentityPrincipalId
-  properties: {
-    principalType: 'ServicePrincipal'
-    principalName: appIdentityName
-    tenantId: tenant().tenantId
-  }
-}
+// NOTE: the Entra admin (the app managed identity) is bootstrapped OUT-OF-BAND via
+// CLI, not here. Declaring the administrators child resource in the same template
+// that PUTs the server fails every deploy with
+// "AadAuthOperationCannotBePerformedWhenServerIsNotAccessible" — the server is
+// briefly inaccessible while ARM re-applies authConfig, exactly when the admin PUT
+// runs. Bootstrap once per environment (idempotent), then it persists:
+//   az postgres flexible-server microsoft-entra-admin create \
+//     -s <serverName> -g <rg> --type ServicePrincipal \
+//     --object-id <miPrincipalId> --display-name <miName>
 
 // Azure PostgreSQL blocks CREATE EXTENSION unless the extension is allow-listed
 // at the server level. The initial migration creates "pgcrypto", so it must be
