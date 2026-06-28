@@ -780,7 +780,7 @@ def submit_disposition(
             recipient.status = "exhausted"
 
     # Cancel ACW timer and release inflight lock
-    r.delete(ACW_KEY.format(campaign_call_id))
+    r.delete(ACW_KEY.format(campaign_call.organization_id, campaign_call_id))
     r.srem(INFLIGHT_KEY.format(campaign_call.campaign_id), str(campaign_call.campaign_recipient_id))
 
     # Advance agent state

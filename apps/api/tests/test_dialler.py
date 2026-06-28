@@ -188,7 +188,7 @@ def disposition_setup(db, dclient, auth, fake_redis):
         status=AgentStatus.acw.value,
         current_campaign_call_id=str(campaign_call.id),
     )
-    fake_redis.set(ACW_KEY.format(campaign_call.id), "1", ex=30)
+    fake_redis.set(ACW_KEY.format(org_uuid, campaign_call.id), "1", ex=30)
 
     return {
         "headers": headers,
