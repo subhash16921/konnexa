@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_organization_id
 from app.db.session import get_db
 from app.models.calls import Call
+from app.models.crm import Contact, ContactChannel
 from app.schemas.calls import CallCreate, CallRead, CallStatusUpdate
 from app.schemas.common import decode_cursor
 
@@ -48,7 +49,27 @@ def list_calls(
                 )
         except Exception:
             pass
-    return list(db.scalars(stmt))
+
+    calls = list(db.scalars(stmt))
+    # Resolve the contact name by the "other party" number (CRM call-log standard):
+    # outbound → the To number, inbound → the From number. One batched lookup.
+    numbers = {(c.from_number if c.direction == "inbound" else c.to_number) for c in calls}
+    numbers.discard(None)
+    name_map: dict[str, str] = {}
+    if numbers:
+        rows = db.execute(
+            select(ContactChannel.channel_value, Contact.display_name)
+            .join(Contact, Contact.id == ContactChannel.contact_id)
+            .where(
+                ContactChannel.organization_id == organization_id,
+                ContactChannel.channel_value.in_(numbers),
+            )
+        ).all()
+        name_map = {cv: dn for cv, dn in rows}
+    for c in calls:
+        party = c.from_number if c.direction == "inbound" else c.to_number
+        c._contact_name = name_map.get(party)
+    return calls
 
 
 @router.post("", response_model=CallRead, status_code=201)

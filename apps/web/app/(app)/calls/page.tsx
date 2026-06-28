@@ -21,6 +21,7 @@ interface Call {
   twilio_call_sid: string | null;
   disposition: string | null;
   notes: string | null;
+  contact_name: string | null;
 }
 
 const STATUS_TONE: Record<string, "emerald" | "rose" | "orange" | "slate" | "cyan"> = {
@@ -83,7 +84,8 @@ export default function CallsPage() {
           const i = prev.findIndex((c) => c.id === call.id);
           if (i === -1) return [call, ...prev];
           const next = [...prev];
-          next[i] = call;
+          // SSE events don't carry the resolved contact name — keep the existing one.
+          next[i] = { ...call, contact_name: call.contact_name ?? prev[i].contact_name };
           return next;
         });
       } catch {
@@ -140,8 +142,30 @@ export default function CallsPage() {
                           <span className="capitalize">{call.direction}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs">{call.from_number ?? "—"}</td>
-                      <td className="px-4 py-3 font-mono text-xs">{call.to_number ?? "—"}</td>
+                      <td className="px-4 py-3">
+                        {call.direction === "inbound" && call.contact_name ? (
+                          <div>
+                            <div className="font-medium">{call.contact_name}</div>
+                            <div className="font-mono text-xs text-muted-foreground">
+                              {call.from_number}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="font-mono text-xs">{call.from_number ?? "—"}</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {call.direction !== "inbound" && call.contact_name ? (
+                          <div>
+                            <div className="font-medium">{call.contact_name}</div>
+                            <div className="font-mono text-xs text-muted-foreground">
+                              {call.to_number}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="font-mono text-xs">{call.to_number ?? "—"}</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {formatTime(call.started_at)}
                       </td>
