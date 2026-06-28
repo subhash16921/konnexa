@@ -6,7 +6,6 @@ import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
@@ -18,7 +17,7 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.api.deps import get_current_user, get_organization_id
 from app.core.config import settings
-from app.core.redis import get_redis
+from app.core.redis import get_async_redis, get_redis
 from app.db.session import SessionLocal, get_db
 from app.models.calls import Call
 from app.models.identity import Membership, User
@@ -228,7 +227,7 @@ async def calls_stream(
     channel = CALLS_CH.format(membership.organization_id)
 
     async def event_generator():
-        async_r = aioredis.from_url(settings.redis_url, decode_responses=True)
+        async_r = get_async_redis()
         pubsub = async_r.pubsub()
         await pubsub.subscribe(channel)
         last_keepalive = asyncio.get_event_loop().time()
