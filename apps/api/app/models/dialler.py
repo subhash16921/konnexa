@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -61,6 +62,13 @@ class CampaignSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_campaign_sessions_campaign_status", "campaign_id", "status"),
         Index("ix_campaign_sessions_agent_status", "agent_user_id", "status"),
+        # One active/paused dialler session per agent at a time (partial unique).
+        Index(
+            "uq_campaign_sessions_agent_active",
+            "agent_user_id",
+            unique=True,
+            postgresql_where=text("status IN ('active', 'paused')"),
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(

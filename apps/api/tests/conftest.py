@@ -29,6 +29,13 @@ def engine():
     eng = create_engine(TEST_DB_URL, pool_pre_ping=True)
     Base.metadata.drop_all(eng)
     Base.metadata.create_all(eng)
+    # Webhook handlers (and other background paths) open their own session via
+    # SessionLocal() rather than the get_db dependency, so the dependency override
+    # doesn't reach them. Bind SessionLocal to the test engine so those writes land
+    # in the test schema instead of the real app database.
+    from app.db import session as _db_session
+
+    _db_session.SessionLocal.configure(bind=eng)
     yield eng
     Base.metadata.drop_all(eng)
 
