@@ -45,3 +45,19 @@ def get_redis() -> redis.Redis:
             credential_provider=_entra_provider(settings.azure_redis_object_id),
         )
     return redis.from_url(settings.redis_url, decode_responses=True)
+
+
+def get_async_redis() -> redis.asyncio.Redis:
+    """Async Redis client (e.g. for SSE pub/sub), with the same Entra/MI preference
+    as get_redis(). The credential provider's async path falls back to the sync one."""
+    import redis.asyncio as aioredis
+
+    if settings.azure_redis_host and settings.azure_redis_object_id:
+        return aioredis.Redis(
+            host=settings.azure_redis_host,
+            port=settings.azure_redis_port,
+            ssl=True,
+            decode_responses=True,
+            credential_provider=_entra_provider(settings.azure_redis_object_id),
+        )
+    return aioredis.from_url(settings.redis_url, decode_responses=True)
