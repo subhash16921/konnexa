@@ -1,0 +1,56 @@
+name: ACR Image Cleanup
+run-name: "ACR cleanup ${{ github.run_number }}"
+
+# Purge untagged manifests and images older than 30 days from all per-env registries.
+# Runs weekly; can also be triggered manually with a dry-run flag.
+on:
+  schedule:
+    - cron: '0 2 * * 0' # Sunday 02:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Preview what would be deleted without deleting'
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - environment: DEV
+            acr: konnexaacrdev
+          - environment: SVT
+            acr: konnexaacrsvt
+          - environment: PRD
+            acr: konnexaacrprd
+    environment: ${{ matrix.environment }}
+    steps:
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Purge old images (${{ matrix.environment }})
+        run: |
+          DRY_RUN_FLAG=""
+          if [ "${{ inputs.dry-run }}" = "true" ] || [ "${{ github.event_name }}" = "schedule" ]; then
+            : # schedule runs are live; only manual dispatch with dry-run=true is a preview
+          fi
+          if [ "${{ inputs.dry-run }}" = "true" ]; then
+            DRY_RUN_FLAG="--dry-run"
+          fi
+
+          for REPO in konnexa-api konnexa-web; do
+            echo "=== Purging $REPO in ${{ matrix.acr }} (tags >30d + untagged) ==="
+            az acr run \
+              --registry ${{ matrix.acr }} \
+              --cmd "acr purge --filter '${REPO}:.*' --ago 30d --untagged ${DRY_RUN_FLAG}" \
+              /dev/null
+          done

@@ -180,6 +180,10 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             // Public base URL used to build Twilio webhook URLs for inbound
             // routing (number assignment points numbers' SMS/Voice webhooks here).
             { name: 'API_BASE_URL', value: 'https://${apiAppName}.${cae.properties.defaultDomain}' }
+            // Validate Twilio webhook signatures using the HMAC-SHA1 scheme.
+            // The URL for validation is reconstructed from API_BASE_URL (not request.url)
+            // to account for TLS termination at the Container Apps ingress.
+            { name: 'TWILIO_VALIDATE_WEBHOOKS', value: 'true' }
             { name: 'JWT_SECRET_KEY', secretRef: 'jwt-secret-key' }
           ]
           probes: [
