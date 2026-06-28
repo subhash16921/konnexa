@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     api_base_url: str = "http://localhost:8000"  # public-facing URL for Twilio webhooks
 
     azure_service_bus_connection_string: str | None = None
+    azure_service_bus_namespace: str | None = None  # FQDN — managed-identity auth (preferred)
     azure_service_bus_workflow_queue: str = "konnexa-workflows"
     azure_service_bus_dialler_queue: str = "konnexa-dialler-retries"
     azure_key_vault_url: str | None = None

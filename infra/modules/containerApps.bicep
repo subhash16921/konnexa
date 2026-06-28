@@ -30,6 +30,7 @@ param keyVaultUri string
 param dbUrlSecretName string
 param redisUrlSecretName string
 param sbConnectionStringSecretName string
+param sbNamespaceFqdn string
 param workflowQueueName string
 
 // ── Managed Environment ──────────────────────────────────────────────────────
@@ -145,6 +146,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'REDIS_URL', secretRef: 'redis-url' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'servicebus-connection-string' }
+            { name: 'AZURE_SERVICE_BUS_NAMESPACE', value: sbNamespaceFqdn }
             { name: 'AZURE_SERVICE_BUS_WORKFLOW_QUEUE', value: workflowQueueName }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
             { name: 'ENVIRONMENT', value: 'production' }

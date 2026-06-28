@@ -1,6 +1,7 @@
 param location string
 param namespaceName string
 param keyVaultName string
+param appIdentityPrincipalId string
 
 @description('Name of the workflow queue — must match AZURE_SERVICE_BUS_WORKFLOW_QUEUE in the API config')
 param workflowQueueName string = 'konnexa-workflows'
@@ -24,7 +25,34 @@ resource workflowQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-previe
   }
 }
 
-// Use the built-in root rule — scope it down in production with a dedicated policy
+// Passwordless: grant the app identity Send + Receive over the namespace via RBAC
+// (replaces the root SAS key). Least-privilege per role; the single shared identity
+// both sends (API) and receives (worker).
+var dataSenderRoleId = '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39'
+var dataReceiverRoleId = '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0'
+
+resource sbSenderRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: sbNamespace
+  name: guid(sbNamespace.id, appIdentityPrincipalId, dataSenderRoleId)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', dataSenderRoleId)
+    principalId: appIdentityPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource sbReceiverRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: sbNamespace
+  name: guid(sbNamespace.id, appIdentityPrincipalId, dataReceiverRoleId)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', dataReceiverRoleId)
+    principalId: appIdentityPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Kept as a fallback during the passwordless transition; the app prefers the
+// namespace FQDN + managed identity when configured.
 resource rootKey 'Microsoft.ServiceBus/namespaces/AuthorizationRules@2022-10-01-preview' existing = {
   parent: sbNamespace
   name: 'RootManageSharedAccessKey'
@@ -43,5 +71,6 @@ resource sbConnectionStringSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01'
 }
 
 output namespaceName string = sbNamespace.name
+output namespaceFqdn string = '${sbNamespace.name}.servicebus.windows.net'
 output workflowQueueName string = workflowQueue.name
 output sbConnectionStringSecretName string = sbConnectionStringSecret.name
