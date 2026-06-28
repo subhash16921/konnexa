@@ -120,6 +120,7 @@ module acr 'modules/containerRegistry.bicep' = {
     location: location
     registryName: registryName
     acrPullPrincipalId: identity.outputs.principalId
+    logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     tags: defaultTags
   }
 }
@@ -143,6 +144,7 @@ module postgres 'modules/postgres.bicep' = {
     location: location
     serverName: pgServerName
     keyVaultName: keyVaultName
+    logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     adminLogin: pgAdminLogin
     adminPassword: pgAdminPassword
   }
@@ -168,6 +170,7 @@ module serviceBus 'modules/serviceBus.bicep' = {
     location: location
     namespaceName: sbNamespaceName
     keyVaultName: keyVaultName
+    logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     appIdentityPrincipalId: identity.outputs.principalId
   }
 }
