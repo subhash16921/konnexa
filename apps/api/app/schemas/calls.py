@@ -33,6 +33,8 @@ class CallRead(Timestamped):
     started_at: datetime | None = None
     answered_at: datetime | None = None
     ended_at: datetime | None = None
+    disposition: str | None = None
+    notes: str | None = None
 
 
 class CallStatusUpdate(BaseModel):

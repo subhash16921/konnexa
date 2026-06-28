@@ -48,3 +48,8 @@ class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     conference_sid: Mapped[str | None] = mapped_column(String(80), nullable=True)
     disposition: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+    @property
+    def notes(self) -> str | None:
+        """After-Call Work wrap-up notes (stored in payload)."""
+        return (self.payload or {}).get("acw_notes")

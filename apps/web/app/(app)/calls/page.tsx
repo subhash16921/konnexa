@@ -20,6 +20,7 @@ interface Call {
   ended_at: string | null;
   twilio_call_sid: string | null;
   disposition: string | null;
+  notes: string | null;
 }
 
 const STATUS_TONE: Record<string, "emerald" | "rose" | "orange" | "slate" | "cyan"> = {
@@ -123,6 +124,7 @@ export default function CallsPage() {
                   <th className="px-4 py-3 font-medium">Started</th>
                   <th className="px-4 py-3 font-medium">Duration</th>
                   <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Disposition</th>
                   <th className="px-4 py-3 font-medium" />
                 </tr>
               </thead>
@@ -146,10 +148,18 @@ export default function CallsPage() {
                       <td className="px-4 py-3">{formatDuration(call.duration_seconds)}</td>
                       <td className="px-4 py-3">
                         <Badge tone={STATUS_TONE[call.status] ?? "slate"}>{call.status}</Badge>
-                        {call.disposition && (
-                          <span className="ml-2 text-xs text-muted-foreground">
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {call.disposition ? (
+                          <span
+                            title={call.notes ?? undefined}
+                            className={call.notes ? "cursor-help border-b border-dotted" : ""}
+                          >
                             {call.disposition}
+                            {call.notes ? " 💬" : ""}
                           </span>
+                        ) : (
+                          "—"
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
