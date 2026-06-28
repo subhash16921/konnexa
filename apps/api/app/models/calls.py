@@ -53,3 +53,8 @@ class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     def notes(self) -> str | None:
         """After-Call Work wrap-up notes (stored in payload)."""
         return (self.payload or {}).get("acw_notes")
+
+    @property
+    def contact_name(self) -> str | None:
+        """Resolved contact display name (set transiently by the list endpoint)."""
+        return getattr(self, "_contact_name", None)
