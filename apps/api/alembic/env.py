@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config, pool
-
 from alembic import context
 from app.core.config import settings
 from app.db.base import Base
+from app.db.session import make_engine
 
 config = context.config
 
@@ -30,11 +29,9 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    # Use the app's shared engine builder so migrations get the same passwordless
+    # (Entra/managed-identity) connection path as the API, with token injection.
+    connectable = make_engine()
 
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

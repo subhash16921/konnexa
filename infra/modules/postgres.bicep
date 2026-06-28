@@ -10,6 +10,12 @@ param adminLogin string
 @description('PostgreSQL administrator password')
 param adminPassword string
 
+@description('Object (principal) id of the app managed identity — added as an Entra admin for passwordless auth')
+param appIdentityPrincipalId string
+
+@description('Name of the app managed identity — the Entra login/username the app connects with')
+param appIdentityName string
+
 @description('Compute tier: Burstable, GeneralPurpose, or MemoryOptimized')
 param tier string = 'Burstable'
 
@@ -28,9 +34,24 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' =
     backup: { backupRetentionDays: 7, geoRedundantBackup: 'Disabled' }
     highAvailability: { mode: 'Disabled' }
     authConfig: {
-      activeDirectoryAuth: 'Disabled'
+      // Passwordless: enable Microsoft Entra auth. Password auth stays enabled as
+      // a transition fallback (the database-url secret still works).
+      activeDirectoryAuth: 'Enabled'
       passwordAuth: 'Enabled'
+      tenantId: tenant().tenantId
     }
+  }
+}
+
+// Add the app managed identity as an Entra administrator so it can authenticate
+// with a token instead of a password. The resource name is the principal's object id.
+resource aadAdmin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2023-12-01-preview' = {
+  parent: server
+  name: appIdentityPrincipalId
+  properties: {
+    principalType: 'ServicePrincipal'
+    principalName: appIdentityName
+    tenantId: tenant().tenantId
   }
 }
 

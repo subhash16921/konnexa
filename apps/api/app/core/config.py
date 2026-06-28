@@ -16,6 +16,13 @@ class Settings(BaseSettings):
     api_cors_origins: str = Field(default="http://localhost:3000")
 
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/konnexa"
+    # Passwordless Postgres (Azure Flexible Server + Entra). When azure_postgres_host
+    # is set, the engine authenticates with a managed-identity token instead of
+    # database_url (the password URL is kept as a transition fallback).
+    azure_postgres_host: str | None = None
+    azure_postgres_user: str | None = None  # the managed identity name = Entra login
+    azure_postgres_db: str = "konnexa"
+    azure_postgres_port: int = 5432
     redis_url: str = "redis://localhost:6379/0"
     # Passwordless Redis (Azure Managed Redis + Entra). When azure_redis_host is set,
     # the client authenticates with a managed-identity token instead of redis_url.
