@@ -253,6 +253,20 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
             // This env var covers SSR/middleware paths and documents the intended API URL.
             { name: 'NEXT_PUBLIC_API_URL', value: 'https://${apiApp.properties.configuration.ingress.fqdn}' }
           ]
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: { path: '/api/health', port: 3000 }
+              initialDelaySeconds: 15
+              periodSeconds: 30
+            }
+            {
+              type: 'Readiness'
+              httpGet: { path: '/api/health', port: 3000 }
+              initialDelaySeconds: 10
+              periodSeconds: 10
+            }
+          ]
         }
       ]
       scale: {

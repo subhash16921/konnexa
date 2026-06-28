@@ -1,6 +1,7 @@
 param location string
 param serverName string
 param keyVaultName string
+param logAnalyticsWorkspaceId string
 param databaseName string = 'konnexa'
 
 @description('PostgreSQL administrator login name')
@@ -24,7 +25,7 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' =
     administratorLogin: adminLogin
     administratorLoginPassword: adminPassword
     version: '16'
-    storage: { storageSizeGB: 32 }
+    storage: { storageSizeGB: 32, autoGrow: 'Enabled' }
     backup: { backupRetentionDays: 7, geoRedundantBackup: 'Disabled' }
     highAvailability: { mode: 'Disabled' }
     authConfig: {
@@ -89,6 +90,21 @@ resource dbUrlSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   name: 'database-url'
   properties: {
     value: 'postgresql+psycopg://${adminLogin}:${adminPassword}@${server.properties.fullyQualifiedDomainName}:5432/${databaseName}'
+  }
+}
+
+resource pgDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  scope: server
+  name: 'pg-diagnostics'
+  properties: {
+    workspaceId: logAnalyticsWorkspaceId
+    logs: [
+      { category: 'PostgreSQLLogs', enabled: true, retentionPolicy: { enabled: false, days: 0 } }
+      { category: 'PostgreSQLFlexSessions', enabled: true, retentionPolicy: { enabled: false, days: 0 } }
+    ]
+    metrics: [
+      { category: 'AllMetrics', enabled: true, retentionPolicy: { enabled: false, days: 0 } }
+    ]
   }
 }
 

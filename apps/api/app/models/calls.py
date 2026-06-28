@@ -12,7 +12,10 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "calls"
-    __table_args__ = (Index("ix_calls_contact_started", "contact_id", "started_at"),)
+    __table_args__ = (
+        Index("ix_calls_contact_started", "contact_id", "started_at"),
+        Index("ix_calls_org_started", "organization_id", "started_at"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
