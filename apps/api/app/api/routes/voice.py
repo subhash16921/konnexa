@@ -43,6 +43,7 @@ def _call_event(call: Call) -> dict:
         "ended_at": call.ended_at.isoformat() if call.ended_at else None,
         "twilio_call_sid": call.twilio_call_sid,
         "disposition": call.disposition,
+        "notes": (call.payload or {}).get("acw_notes"),
     }
 
 
