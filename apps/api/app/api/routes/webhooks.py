@@ -677,6 +677,18 @@ async def receive_webhook(provider: str, request: Request) -> WebhookAccepted:
             raw_payload=payload,
         )
         db.add(event)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Duplicate delivery (same provider + provider_event_id) — idempotent:
+            # return the id of the already-stored event instead of failing.
+            db.rollback()
+            existing = db.scalars(
+                select(WebhookEvent).where(
+                    WebhookEvent.provider == provider,
+                    WebhookEvent.provider_event_id == provider_event_id,
+                )
+            ).first()
+            return WebhookAccepted(id=str(existing.id))
         db.refresh(event)
         return WebhookAccepted(id=str(event.id))
