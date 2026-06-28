@@ -32,7 +32,9 @@ def make_engine() -> Engine:
             database=settings.azure_postgres_db,
             query={"sslmode": "require"},
         )
-        engine = create_engine(url, pool_pre_ping=True)
+        # Recycle connections periodically so reconnects re-run the token event
+        # (fresh Entra token) and no connection lives indefinitely on one login.
+        engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800)
         credential = DefaultAzureCredential()
 
         @event.listens_for(engine, "do_connect")
