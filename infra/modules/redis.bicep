@@ -1,6 +1,7 @@
 param location string
 param cacheName string
 param keyVaultName string
+param appIdentityPrincipalId string
 
 @description('Azure Managed Redis SKU. Balanced_B0 is the smallest/cheapest entry tier.')
 param skuName string = 'Balanced_B0'
@@ -27,6 +28,20 @@ resource redisDb 'Microsoft.Cache/redisEnterprise/databases@2024-09-01-preview' 
   }
 }
 
+// Passwordless: grant the app identity data access via Microsoft Entra (the
+// built-in 'default' access policy = full data access). The access key URL is
+// kept in Key Vault as a transition fallback.
+resource redisAccessPolicy 'Microsoft.Cache/redisEnterprise/databases/accessPolicyAssignments@2024-09-01-preview' = {
+  parent: redisDb
+  name: 'midefault'
+  properties: {
+    accessPolicyName: 'default'
+    user: {
+      objectId: appIdentityPrincipalId
+    }
+  }
+}
+
 resource kv 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
   name: keyVaultName
 }
@@ -41,4 +56,5 @@ resource redisUrlSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
 }
 
 output hostName string = redis.properties.hostName
+output port int = redisDb.properties.port
 output redisUrlSecretName string = redisUrlSecret.name

@@ -29,6 +29,9 @@ param keyVaultUri string
 // Secret names stored in Key Vault (just the name portion, not the full URI)
 param dbUrlSecretName string
 param redisUrlSecretName string
+param redisHost string
+param redisPort int
+param redisObjectId string
 param sbConnectionStringSecretName string
 param sbNamespaceFqdn string
 param workflowQueueName string
@@ -145,6 +148,11 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'REDIS_URL', secretRef: 'redis-url' }
+            // Passwordless Redis (Entra/MI): host + object id of the user-assigned
+            // identity (used as the Entra username). App prefers this over REDIS_URL.
+            { name: 'AZURE_REDIS_HOST', value: redisHost }
+            { name: 'AZURE_REDIS_PORT', value: string(redisPort) }
+            { name: 'AZURE_REDIS_OBJECT_ID', value: redisObjectId }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'servicebus-connection-string' }
             { name: 'AZURE_SERVICE_BUS_NAMESPACE', value: sbNamespaceFqdn }
             { name: 'AZURE_SERVICE_BUS_WORKFLOW_QUEUE', value: workflowQueueName }

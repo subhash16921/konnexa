@@ -17,6 +17,11 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/konnexa"
     redis_url: str = "redis://localhost:6379/0"
+    # Passwordless Redis (Azure Managed Redis + Entra). When azure_redis_host is set,
+    # the client authenticates with a managed-identity token instead of redis_url.
+    azure_redis_host: str | None = None
+    azure_redis_port: int = 10000
+    azure_redis_object_id: str | None = None  # MI object id — used as the Entra username
 
     jwt_secret_key: str = Field(default=_DEFAULT_JWT_SECRET)
     jwt_algorithm: str = "HS256"
