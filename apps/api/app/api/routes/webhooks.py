@@ -13,7 +13,7 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.core.config import settings
 from app.core.redis import get_redis
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, set_org_context, system_db_session
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.dialler import CampaignCall, CampaignSession
@@ -186,12 +186,16 @@ async def twilio_messaging(request: Request) -> Response:
     to_number = raw_to.replace("whatsapp:", "")
 
     with SessionLocal() as db:
+        # channel_accounts SELECT is unrestricted (migration 202606290003) so this
+        # lookup works without org context — it resolves which org owns the number.
         account = _lookup_channel_account(db, to_number)
         if not account:
             log.warning("No channel account for number %s — webhook ignored", to_number)
             return Response(status_code=204)
 
         org_id = account.organization_id
+        # Set RLS context before any write to tenant-scoped tables.
+        set_org_context(db, org_id)
 
         event = _store_webhook(
             db,
@@ -270,6 +274,7 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
     call_status: str = form.get("CallStatus", "ringing")
 
     with SessionLocal() as db:
+        # channel_accounts SELECT is unrestricted (migration 202606290003).
         account = _lookup_channel_account(db, to_number)
         org_id = account.organization_id if account else None
 
@@ -284,6 +289,8 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
             return PlainTextResponse(_INBOUND_CALL_TWIML, media_type="text/xml")
 
         if org_id:
+            # Set RLS context before writing to tenant-scoped tables.
+            set_org_context(db, org_id)
             contact = _find_or_create_contact(
                 db, organization_id=org_id, channel_type="voice", channel_value=from_number
             )
@@ -324,8 +331,29 @@ async def twilio_status_callback(request: Request) -> Response:
     message_sid: str | None = form.get("MessageSid")
     message_status: str | None = form.get("MessageStatus")
 
+    def _resolve_org(db, to_num: str, from_num: str) -> None:
+        """Set RLS context by looking up the org from either the To or From number.
+        channel_accounts SELECT is unrestricted (migration 202606290003)."""
+        acct = (
+            db.scalars(
+                select(ChannelAccount).where(
+                    ChannelAccount.provider_account_id == to_num,
+                    ChannelAccount.status == "active",
+                )
+            ).first()
+            or db.scalars(
+                select(ChannelAccount).where(
+                    ChannelAccount.provider_account_id == from_num,
+                    ChannelAccount.status == "active",
+                )
+            ).first()
+        )
+        if acct:
+            set_org_context(db, acct.organization_id)
+
     with SessionLocal() as db:
         if call_sid and call_status:
+            _resolve_org(db, form.get("To", ""), form.get("From", ""))
             call = db.scalars(select(Call).where(Call.twilio_call_sid == call_sid)).first()
             if call:
                 call.status = call_status
@@ -337,6 +365,7 @@ async def twilio_status_callback(request: Request) -> Response:
                 db.commit()
 
         elif message_sid and message_status:
+            _resolve_org(db, form.get("To", ""), form.get("From", ""))
             msg = db.scalars(
                 select(Message).where(Message.provider_message_id == message_sid)
             ).first()
@@ -433,6 +462,9 @@ async def dialler_status_callback(request: Request) -> Response:
         session_id = uuid.UUID(meta["session_id"])
         org_id = uuid.UUID(meta["org_id"])
         recipient_id = uuid.UUID(meta["recipient_id"])
+
+        # Set RLS context — org_id is known from the dialler Redis metadata.
+        set_org_context(db, org_id)
 
         campaign_call = db.get(CampaignCall, campaign_call_id)
         session = db.get(CampaignSession, session_id)
@@ -569,7 +601,7 @@ async def dialler_amd_callback(request: Request) -> Response:
     session_id = uuid.UUID(meta["session_id"])
     org_id = uuid.UUID(meta["org_id"])
 
-    with SessionLocal() as db:
+    with system_db_session(org_id) as db:
         campaign_call = db.get(CampaignCall, campaign_call_id)
         session = db.get(CampaignSession, session_id)
 
@@ -647,7 +679,13 @@ async def dialler_conference_status(request: Request) -> Response:
 
     # On conference-start or first participant join, store the ConferenceSid on the Call record
     if event in ("conference-start", "participant-join"):
-        with SessionLocal() as db:
+        # Resolve org_id from the participant CallSid via the dialler Redis metadata.
+        participant_call_sid = form.get("CallSid", "")
+        r = get_redis()
+        meta = r.hgetall(f"dialler:twilio:{participant_call_sid}") if participant_call_sid else {}
+        org_id = uuid.UUID(meta["org_id"]) if meta.get("org_id") else None
+
+        with system_db_session(org_id) as db:
             campaign_call = db.get(CampaignCall, campaign_call_id)
             if campaign_call and campaign_call.call_id:
                 call = db.get(Call, campaign_call.call_id)

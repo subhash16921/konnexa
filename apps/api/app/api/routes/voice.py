@@ -18,7 +18,7 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 from app.api.deps import get_current_user, get_organization_id
 from app.core.config import settings
 from app.core.redis import get_async_redis, get_redis
-from app.db.session import SessionLocal, get_db
+from app.db.session import SessionLocal, get_db, set_org_context
 from app.models.calls import Call
 from app.models.identity import Membership, User
 
@@ -64,6 +64,7 @@ VALID_AVAILABILITY = {"available", "busy", "break", "offline"}
 def get_voice_token(
     current_user: tuple[User, Membership] = Depends(get_current_user),
     organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
 ) -> dict:
     """Return a short-lived Twilio Access Token for the browser Voice SDK."""
     missing = [
@@ -96,7 +97,7 @@ def get_voice_token(
         VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=True)
     )
 
-    return {"token": token.to_jwt(), "identity": identity}
+    return {"token": token.to_jwt(), "identity": identity, "organization_id": str(organization_id)}
 
 
 # ── Availability ──────────────────────────────────────────────────────────────
@@ -158,6 +159,8 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
     form = dict(await request.form())
     to_number: str = form.get("To", "")
     campaign_call_id: str = form.get("campaign_call_id", "")
+    # org_id passed by the browser SDK so the action callback can set RLS context
+    org_id_param: str = form.get("OrgId", "")
 
     response = VoiceResponse()
 
@@ -175,12 +178,16 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
         response.append(dial)
     elif to_number:
         caller_id: str = settings.twilio_from_number or ""
-        # action fires when the dialed leg ends, carrying DialCallStatus +
-        # DialCallDuration so we can complete the Call record in history.
+        # Embed org_id in the action URL so outbound_call_status can set RLS context.
+        action_url = (
+            f"/v1/voice/calls/status?org_id={org_id_param}"
+            if org_id_param
+            else "/v1/voice/calls/status"
+        )
         dial = Dial(
             caller_id=caller_id,
             answer_on_bridge=True,
-            action="/v1/voice/calls/status",
+            action=action_url,
             method="POST",
         )
         dial.number(to_number)
@@ -199,8 +206,11 @@ async def outbound_call_status(request: Request) -> PlainTextResponse:
     call_sid = form.get("CallSid", "")
     dial_status = form.get("DialCallStatus")  # completed|busy|no-answer|failed|canceled
     dial_duration = form.get("DialCallDuration")
-    if call_sid:
+    # org_id is embedded in the action URL by voice_twiml so we can set RLS context
+    org_id_param = request.query_params.get("org_id", "")
+    if call_sid and org_id_param:
         with SessionLocal() as db:
+            set_org_context(db, org_id_param)
             call = db.scalar(select(Call).where(Call.twilio_call_sid == call_sid))
             if call:
                 if dial_status:
@@ -290,6 +300,7 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
 
         agent_identity: str | None = None
         membership = None
+        routed_org_id: uuid.UUID | None = None
 
         if account:
             membership = db.scalars(
@@ -301,6 +312,7 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             ).first()
             if membership:
                 agent_identity = str(membership.user_id)
+                routed_org_id = account.organization_id
         else:
             membership = db.scalars(
                 select(Membership).where(
@@ -310,12 +322,15 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             ).first()
             if membership:
                 agent_identity = str(membership.user_id)
+                routed_org_id = membership.organization_id
 
         # Create a Call record so the agent can submit ACW disposition after the call.
-        if agent_identity and membership and call_sid:
-            org_id = account.organization_id if account else membership.organization_id
+        # set_org_context must be called before any write — channel_accounts SELECT is
+        # unrestricted (migration 202606290003) but calls INSERT requires tenant context.
+        if agent_identity and routed_org_id and call_sid:
+            set_org_context(db, routed_org_id)
             call = Call(
-                organization_id=org_id,
+                organization_id=routed_org_id,
                 direction="inbound",
                 call_type="pstn",
                 status="ringing",
@@ -327,11 +342,14 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             db.add(call)
             db.commit()
             db.refresh(call)
-            _publish_call(get_redis(), org_id, call)
+            _publish_call(get_redis(), routed_org_id, call)
 
     response = VoiceResponse()
-    if agent_identity:
-        dial = Dial(answer_on_bridge=True, action="/v1/voice/twiml/inbound/complete")
+    if agent_identity and routed_org_id:
+        # Embed org_id in the action URL so inbound_complete can set RLS context
+        # without a cross-org lookup.
+        action_url = f"/v1/voice/twiml/inbound/complete?org_id={routed_org_id}"
+        dial = Dial(answer_on_bridge=True, action=action_url)
         dial.client(agent_identity)
         response.append(dial)
     else:
@@ -349,14 +367,18 @@ async def voice_twiml_inbound_complete(request: Request) -> PlainTextResponse:
     """
     Called by Twilio when the inbound <Dial> leg ends.
     Updates the Call record so the SSE stream signals the agent to enter ACW.
+    org_id is carried in the query string (embedded by voice_twiml_inbound) so we
+    can set RLS context without a cross-tenant lookup.
     """
     form = dict(await request.form())
     call_sid: str = form.get("CallSid", "")
     dial_status: str = form.get("DialCallStatus", "completed")
     dial_duration: str = form.get("DialCallDuration", "")
+    org_id_param: str = request.query_params.get("org_id", "")
 
-    if call_sid:
+    if call_sid and org_id_param:
         with SessionLocal() as db:
+            set_org_context(db, org_id_param)
             call = db.scalars(select(Call).where(Call.twilio_call_sid == call_sid)).first()
             if call:
                 call.status = dial_status

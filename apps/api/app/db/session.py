@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from uuid import UUID
 
 from sqlalchemy import URL, create_engine, event, text
 from sqlalchemy.engine import Engine
@@ -86,3 +88,35 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+@contextmanager
+def system_db_session(org_id: UUID | str | None = None) -> Iterator[Session]:
+    """Open a DB session with an explicit org RLS context.
+
+    For use in background workers, Twilio webhooks, and other system-level code
+    that has no request user. Sets the ContextVar before the session opens so the
+    after_begin event picks up the correct org_id when the first transaction starts.
+
+    org_id=None means no tenant context — all RLS-protected rows are hidden, which
+    is the safe default for operations before the org is resolved.
+    """
+    token = set_rls_org_id(str(org_id) if org_id else None)
+    try:
+        with SessionLocal() as db:
+            yield db
+    finally:
+        reset_rls_org_id(token)
+
+
+def set_org_context(db: Session, org_id: UUID | str) -> None:
+    """Set the RLS org context mid-transaction.
+
+    Use when a single session first resolves the org (via an unrestricted lookup)
+    and then needs to write to RLS-protected tables. Executes set_config within
+    the current transaction — scoped by TRUE (LOCAL equivalent).
+    """
+    db.execute(
+        text("SELECT set_config('app.organization_id', :oid, TRUE)"),
+        {"oid": str(org_id)},
+    )
