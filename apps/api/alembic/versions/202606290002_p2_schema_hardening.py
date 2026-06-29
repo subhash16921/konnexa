@@ -24,9 +24,7 @@ depends_on = None
 
 def upgrade() -> None:
     # ── Break FK cycle: drop calls.campaign_call_id ───────────────────────────
-    op.drop_constraint(
-        "fk_calls_campaign_call_id_campaign_calls", "calls", type_="foreignkey"
-    )
+    op.drop_constraint("fk_calls_campaign_call_id_campaign_calls", "calls", type_="foreignkey")
     op.drop_column("calls", "campaign_call_id")
 
     # ── CHECK constraints — contacts ──────────────────────────────────────────
