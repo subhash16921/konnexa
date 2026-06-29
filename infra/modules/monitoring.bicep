@@ -34,7 +34,7 @@ output appInsightsInstrumentationKey string = appInsights.properties.Instrumenta
 output appInsightsId string = appInsights.id
 output appInsightsName string = appInsights.name
 
-// ── SLO Workbook ──────────────────────────────────────────────────────────────
+// ── SLO Workbook ─────────────────────────────────────────────────────────────
 
 var workbookTemplate = loadTextContent('../workbooks/slo.json')
 
