@@ -84,11 +84,56 @@ jobs:
             *) echo "::error::Migration job failed (status: $FINAL_STATUS)"; exit 1 ;;
           esac
 
-      - name: Deploy API to Container Apps
+      - name: Deploy API to Container Apps (blue/green)
         run: |
           IMAGE=$(jq -r '.image' api-manifest.json)
-          az containerapp update \
-            --name konnexa-api \
-            --resource-group ${{ inputs.resource-group }} \
-            --image "$IMAGE" \
-            --revision-suffix "d$(date -u +%Y%m%d-%H%M%S)"
+          APP=konnexa-api
+          RG=${{ inputs.resource-group }}
+          SUFFIX="d$(date -u +%Y%m%d-%H%M%S)"
+
+          # Create new revision — in Multiple mode traffic stays on old revision
+          az containerapp update --name "$APP" -g "$RG" \
+            --image "$IMAGE" --revision-suffix "$SUFFIX" -o none
+          NEW_REV="${APP}--${SUFFIX}"
+          echo "New revision: $NEW_REV (old revision still serving 100% traffic)"
+
+          # Wait for new revision to reach Running state
+          for i in $(seq 1 20); do
+            STATE=$(az containerapp revision show --name "$APP" -g "$RG" \
+              --revision "$NEW_REV" --query "properties.runningState" -o tsv 2>/dev/null)
+            echo "  [$i] $NEW_REV: ${STATE:-Provisioning}"
+            case "$STATE" in
+              Running) echo "✅ New revision is running"; break ;;
+              Failed)  echo "::error::New revision failed to start"; exit 1 ;;
+            esac
+            [ "$i" -eq 20 ] && { echo "::error::Timed out waiting for new revision"; exit 1; }
+            sleep 10
+          done
+
+          # Health-check the new revision at its per-revision URL before shifting traffic
+          REV_FQDN=$(az containerapp revision show --name "$APP" -g "$RG" \
+            --revision "$NEW_REV" --query "properties.fqdn" -o tsv 2>/dev/null)
+          echo "Health-checking https://${REV_FQDN}/healthz"
+          for i in $(seq 1 5); do
+            if curl -sf --max-time 10 "https://${REV_FQDN}/healthz" > /dev/null; then
+              echo "✅ Health check passed"; break
+            fi
+            [ "$i" -eq 5 ] && { echo "::error::Health check failed — aborting traffic shift"; exit 1; }
+            echo "  attempt $i failed, retrying in 10s..."
+            sleep 10
+          done
+
+          # Shift 100% traffic to the new (green) revision
+          az containerapp ingress traffic set \
+            --name "$APP" -g "$RG" \
+            --revision-weight "${NEW_REV}=100" -o none
+          echo "✅ Traffic shifted to $NEW_REV"
+
+          # Deactivate all old revisions
+          OLD_REVS=$(az containerapp revision list --name "$APP" -g "$RG" \
+            --query "[?name!='${NEW_REV}' && properties.active].name" -o tsv 2>/dev/null)
+          for rev in $OLD_REVS; do
+            echo "Deactivating old revision: $rev"
+            az containerapp revision deactivate --name "$APP" -g "$RG" --revision "$rev" -o none
+          done
+          echo "✅ Blue/green deploy complete"

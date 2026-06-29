@@ -69,7 +69,9 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   properties: {
     managedEnvironmentId: cae.id
     configuration: {
-      activeRevisionsMode: 'Single'
+      // Multiple mode: new revisions get 0% traffic until CD explicitly shifts it.
+      // This enables blue/green: deploy → health-check → shift → deactivate old.
+      activeRevisionsMode: 'Multiple'
       ingress: {
         external: true
         targetPort: 8000
