@@ -47,7 +47,8 @@ const AVAILABILITY_DOT: Record<AvailabilityStatus, string> = {
 const NOT_READY_REASONS = ["Lunch", "Meeting", "Training", "Personal", "Short break"] as const;
 
 export function Softphone() {
-  const { collapsed, setCollapsed, pendingDial, clearPendingDial, notifyCallEnded } =
+  const { collapsed, setCollapsed, pendingDial, clearPendingDial, notifyCallEnded,
+    inboundCallId, clearInboundCallId } =
     useSoftphone();
 
   const deviceRef = useRef<Device | null>(null);
@@ -185,16 +186,24 @@ export function Softphone() {
       setStatus("incoming");
 
       call.on("disconnect", () => {
-        setStatus("idle");
         stopTimer();
         callRef.current = null;
-        setActiveContact(undefined);
         notifyCallEnded();
+        // Enter ACW if we have a call record ID (same pattern as outbound).
+        if (callIdRef.current) {
+          setStatus("wrap-up");
+        } else {
+          setStatus("idle");
+          setActiveContact(undefined);
+        }
+        setIncomingFrom(null);
       });
       call.on("cancel", () => {
         setStatus("idle");
         callRef.current = null;
         setIncomingFrom(null);
+        callIdRef.current = null;
+        clearInboundCallId();
       });
     });
 
@@ -298,6 +307,11 @@ export function Softphone() {
 
   const handleAccept = () => {
     callRef.current?.accept();
+    // Pin the inbound call record ID for ACW disposition after hang-up.
+    if (inboundCallId) {
+      callIdRef.current = inboundCallId;
+      clearInboundCallId();
+    }
     setStatus("in-call");
     startTimer();
   };

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
 
+import { Analytics } from "@/components/analytics";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,11 +10,13 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const aiConnectionString = process.env.APPINSIGHTS_CONNECTION_STRING ?? "";
   return (
     <html lang="en">
       <body>
         {children}
         <Toaster richColors position="bottom-right" />
+        {aiConnectionString && <Analytics connectionString={aiConnectionString} />}
       </body>
     </html>
   );
