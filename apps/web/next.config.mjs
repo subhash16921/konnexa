@@ -8,7 +8,7 @@ const securityHeaders = [
   // Limit referrer to origin only on cross-origin requests
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   // Disable browser features the app never uses
-  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' },
   // Enforce HTTPS for 1 year (only meaningful once served over TLS — Container Apps ingress)
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
   {
