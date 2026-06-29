@@ -83,7 +83,7 @@ def _schedule_provisioning(background_tasks: BackgroundTasks, org: Organization)
     if not twilio_provisioning.is_configured():
         log.info("Twilio not configured — skipping provisioning for org %s", org.id)
         return
-    org.twilio_status = "pending"
+    org.twilio_status = "provisioning"
     background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
 
 
@@ -152,10 +152,10 @@ def retry_provision_twilio(
             detail="Twilio is not configured",
         )
 
-    org.twilio_status = "pending"
+    org.twilio_status = "provisioning"
     db.commit()
     background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
-    return {"twilio_status": "pending", "detail": "Provisioning started"}
+    return {"twilio_status": "provisioning", "detail": "Provisioning started"}
 
 
 @router.get("/invite", response_model=InviteDetails)
