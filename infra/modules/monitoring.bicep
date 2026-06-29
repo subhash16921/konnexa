@@ -33,3 +33,20 @@ output appInsightsConnectionString string = appInsights.properties.ConnectionStr
 output appInsightsInstrumentationKey string = appInsights.properties.InstrumentationKey
 output appInsightsId string = appInsights.id
 output appInsightsName string = appInsights.name
+
+// ── SLO Workbook ──────────────────────────────────────────────────────────────
+
+var workbookTemplate = loadTextContent('../workbooks/slo.json')
+
+resource sloWorkbook 'Microsoft.Insights/workbooks@2022-04-01' = {
+  name: guid(appInsightsName, 'slo-workbook')
+  location: location
+  kind: 'shared'
+  properties: {
+    category: 'workbook'
+    displayName: 'Konnexa API — SLO Dashboard'
+    serializedData: workbookTemplate
+    sourceId: appInsights.id
+    version: '1.0'
+  }
+}

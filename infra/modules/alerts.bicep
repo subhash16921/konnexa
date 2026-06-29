@@ -227,4 +227,68 @@ resource healthAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   }
 }
 
+// ── SLO: p99 latency > 2 s ───────────────────────────────────────────────────
+// Fires when any 15-min evaluation window has a p99 response time above the target.
+resource latencyP99Alert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
+  name: 'konnexa-api-latency-p99-${env}'
+  location: location
+  properties: {
+    description: 'API p99 response time > 2 000 ms over a 15-min window — latency SLO breach'
+    severity: 2
+    enabled: true
+    evaluationFrequency: 'PT15M'
+    windowSize: 'PT15M'
+    scopes: [appInsightsId]
+    criteria: {
+      allOf: [
+        {
+          query: 'requests\n| where timestamp > ago(15m)\n| summarize p99 = percentile(duration, 99)\n| where p99 > 2000'
+          timeAggregation: 'Count'
+          threshold: 0
+          operator: 'GreaterThan'
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+    actions: {
+      actionGroups: [actionGroup.id]
+    }
+  }
+}
+
+// ── SLO: error rate > 2% ─────────────────────────────────────────────────────
+// Fires when 5xx/failed rate exceeds 2% over a 15-min window (min 10 requests).
+resource errorRateAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
+  name: 'konnexa-api-error-rate-${env}'
+  location: location
+  properties: {
+    description: 'API error rate > 2% over a 15-min window — error-rate SLO breach'
+    severity: 1
+    enabled: true
+    evaluationFrequency: 'PT15M'
+    windowSize: 'PT15M'
+    scopes: [appInsightsId]
+    criteria: {
+      allOf: [
+        {
+          query: 'let total = toscalar(requests | where timestamp > ago(15m) | count);\nrequests\n| where timestamp > ago(15m) and success == false\n| summarize failedCount = count()\n| where total >= 10 and todouble(failedCount) / todouble(total) * 100.0 > 2.0'
+          timeAggregation: 'Count'
+          threshold: 0
+          operator: 'GreaterThan'
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+    actions: {
+      actionGroups: [actionGroup.id]
+    }
+  }
+}
+
 output actionGroupId string = actionGroup.id
