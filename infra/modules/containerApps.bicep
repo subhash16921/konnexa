@@ -40,6 +40,11 @@ param sbConnectionStringSecretName string
 param sbNamespaceFqdn string
 param workflowQueueName string
 
+@description('Environment suffix (dev|svt|prd). Used for per-env scaling policy: PRD runs min 2 replicas for HA.')
+param environmentSuffix string = 'dev'
+
+var minReplicas = environmentSuffix == 'prd' ? 2 : 1
+
 // ── Managed Environment ──────────────────────────────────────────────────────
 
 resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
@@ -206,7 +211,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         }
       ]
       scale: {
-        minReplicas: 1
+        minReplicas: minReplicas
         maxReplicas: 3
         rules: [
           {
@@ -282,7 +287,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
         }
       ]
       scale: {
-        minReplicas: 1
+        minReplicas: minReplicas
         maxReplicas: 3
         rules: [
           {
