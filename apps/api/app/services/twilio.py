@@ -287,11 +287,29 @@ def validate_webhook_signature(
     url: str,
     post_params: dict[str, str],
     signature: str,
+    account_sid: str | None = None,
 ) -> bool:
-    """Validate that an incoming webhook request genuinely came from Twilio."""
+    """Validate that an incoming webhook request genuinely came from Twilio.
+
+    Twilio signs requests with the auth token of the account that owns the
+    phone number. For subaccount numbers, that is the subaccount's own token
+    (not the master token). Pass account_sid from the webhook payload's
+    AccountSid field so the correct token is fetched from Key Vault.
+    """
     from twilio.request_validator import RequestValidator
 
-    if not settings.twilio_auth_token:
-        raise RuntimeError("Twilio auth token is not configured.")
-    validator = RequestValidator(settings.twilio_auth_token)
+    if account_sid and account_sid != settings.twilio_account_sid:
+        # Subaccount webhook — fetch the subaccount's auth token from Key Vault.
+        from app.core import keyvault
+        from app.services.twilio_provisioning import subaccount_secret_name
+
+        auth_token = keyvault.get_secret(subaccount_secret_name(account_sid))
+        if not auth_token:
+            raise RuntimeError(f"No auth token in Key Vault for Twilio subaccount {account_sid}.")
+    else:
+        if not settings.twilio_auth_token:
+            raise RuntimeError("Twilio auth token is not configured.")
+        auth_token = settings.twilio_auth_token
+
+    validator = RequestValidator(auth_token)
     return validator.validate(url, post_params, signature)
