@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, Copy, Save, Trash2, UserPlus, Webhook } from "lucide-react";
+import { Bell, Copy, Phone, Save, Trash2, UserPlus, Webhook } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +25,17 @@ interface StaffMember {
   role: string;
 }
 
+interface DispositionCode {
+  id: string;
+  code: string;
+  label: string;
+  triggers_dnc: boolean;
+  is_default: boolean;
+  sort_order: number;
+}
+
 export default function SettingsPage() {
+  const [orgId, setOrgId] = useState<string | null>(null);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -34,6 +44,20 @@ export default function SettingsPage() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const [codes, setCodes] = useState<DispositionCode[]>([]);
+  const [newCode, setNewCode] = useState("");
+  const [newLabel, setNewLabel] = useState("");
+  const [newTriggersDnc, setNewTriggersDnc] = useState(false);
+  const [addingCode, setAddingCode] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.org_id) setOrgId(d.org_id); })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -50,6 +74,48 @@ export default function SettingsPage() {
     } catch {
       // silently fail — empty state shown
     }
+  }
+
+  async function loadCodes(id: string) {
+    const res = await fetch(`/api/organizations/${id}/disposition-codes`).catch(() => null);
+    if (res?.ok) setCodes(await res.json());
+  }
+
+  useEffect(() => {
+    if (orgId) loadCodes(orgId);
+  }, [orgId]);
+
+  async function handleAddCode(e: React.FormEvent) {
+    e.preventDefault();
+    if (!orgId || !newCode.trim() || !newLabel.trim()) return;
+    setCodeError(null);
+    setAddingCode(true);
+    try {
+      const res = await fetch(`/api/organizations/${orgId}/disposition-codes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: newCode.trim(), label: newLabel.trim(), triggers_dnc: newTriggersDnc }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        setCodeError(d.detail ?? "Failed to add disposition code");
+        return;
+      }
+      setNewCode("");
+      setNewLabel("");
+      setNewTriggersDnc(false);
+      await loadCodes(orgId);
+    } catch {
+      setCodeError("Could not connect to server");
+    } finally {
+      setAddingCode(false);
+    }
+  }
+
+  async function handleDeleteCode(codeId: string) {
+    if (!orgId) return;
+    await fetch(`/api/organizations/${orgId}/disposition-codes/${codeId}`, { method: "DELETE" });
+    setCodes((prev) => prev.filter((c) => c.id !== codeId));
   }
 
   async function handleInvite(e: React.FormEvent) {
@@ -219,6 +285,83 @@ export default function SettingsPage() {
                 <Button type="submit" size="sm" disabled={inviting}>
                   <UserPlus className="h-4 w-4" />
                   {inviting ? "Creating…" : "Create invite link"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+          {/* Disposition codes */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Phone className="h-4 w-4 text-primary" />
+                <CardTitle>Disposition codes</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {codes.length > 0 ? (
+                <div className="divide-y rounded-lg border">
+                  {codes.map((c) => (
+                    <div key={c.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{c.label}</p>
+                        <p className="font-mono text-xs text-muted-foreground">{c.code}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {c.triggers_dnc && (
+                          <Badge tone="rose">DNC</Badge>
+                        )}
+                        {c.is_default && (
+                          <Badge tone="slate">default</Badge>
+                        )}
+                        <button
+                          onClick={() => void handleDeleteCode(c.id)}
+                          className="text-muted-foreground hover:text-rose-600"
+                          aria-label={`Delete disposition code ${c.code}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No disposition codes yet. Add one below.
+                </p>
+              )}
+
+              <form onSubmit={(e) => void handleAddCode(e)} className="space-y-3 rounded-lg border bg-muted/30 p-4">
+                <p className="text-sm font-medium">Add disposition code</p>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Code (e.g. no_answer)"
+                    value={newCode}
+                    onChange={(e) => setNewCode(e.target.value)}
+                    required
+                    className="w-36 font-mono text-sm"
+                  />
+                  <Input
+                    placeholder="Label (e.g. No Answer)"
+                    value={newLabel}
+                    onChange={(e) => setNewLabel(e.target.value)}
+                    required
+                    className="flex-1"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={newTriggersDnc}
+                    onChange={(e) => setNewTriggersDnc(e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300"
+                  />
+                  Automatically add to DNC list when applied
+                </label>
+                {codeError && (
+                  <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{codeError}</p>
+                )}
+                <Button type="submit" size="sm" disabled={addingCode}>
+                  {addingCode ? "Adding…" : "Add code"}
                 </Button>
               </form>
             </CardContent>
