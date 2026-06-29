@@ -33,12 +33,14 @@ jobs:
           name: api-manifest
 
       - name: Run database migrations (Container Apps Job)
-        env:
-          LOG_WORKSPACE: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
         run: |
           IMAGE=$(jq -r '.image' api-manifest.json)
           JOB=konnexa-migrate
           RG=${{ inputs.resource-group }}
+
+          # Resolve Log Analytics workspace from the resource group (no secret needed)
+          LOG_WORKSPACE=$(az monitor log-analytics workspace list \
+            -g "$RG" --query '[0].customerId' -o tsv 2>/dev/null)
 
           # Point the job at the freshly built image, then run alembic upgrade head
           az containerapp job update --name "$JOB" -g "$RG" --image "$IMAGE" -o none
