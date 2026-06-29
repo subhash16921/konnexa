@@ -1,5 +1,5 @@
 /** @type {import('next').NextConfig} */
-
+// P2: web telemetry + disposition UI + inbound ACW
 const securityHeaders = [
   // Prevent MIME-type sniffing
   { key: 'X-Content-Type-Options', value: 'nosniff' },
