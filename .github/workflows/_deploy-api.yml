@@ -33,6 +33,8 @@ jobs:
           name: api-manifest
 
       - name: Run database migrations (Container Apps Job)
+        env:
+          LOG_WORKSPACE: ${{ secrets.LOG_ANALYTICS_WORKSPACE_ID }}
         run: |
           IMAGE=$(jq -r '.image' api-manifest.json)
           JOB=konnexa-migrate
@@ -47,18 +49,38 @@ jobs:
           # NOTE: use `execution list` filtered by name — `execution show` returns
           # an empty status field for in-flight/just-finished executions, which
           # makes the poll hang until timeout even after a successful run.
+          FINAL_STATUS=""
           for i in $(seq 1 40); do
             STATUS=$(az containerapp job execution list \
               --name "$JOB" -g "$RG" \
               --query "[?name=='$EXEC'].properties.status | [0]" -o tsv 2>/dev/null)
             echo "  [$i] ${STATUS:-Pending}"
             case "$STATUS" in
-              Succeeded) echo "✅ Migrations applied"; break ;;
-              Failed|Degraded) echo "::error::Migration job failed"; exit 1 ;;
+              Succeeded|Failed|Degraded) FINAL_STATUS="$STATUS"; break ;;
               *) sleep 15 ;;
             esac
             if [ "$i" -eq 40 ]; then echo "::error::Migration timed out"; exit 1; fi
           done
+
+          # Fetch migration logs from Log Analytics (30-second ingestion delay)
+          echo "--- Migration container logs ---"
+          sleep 30
+          if [ -n "$LOG_WORKSPACE" ]; then
+            az monitor log-analytics query \
+              --workspace "$LOG_WORKSPACE" \
+              --analytics-query "ContainerAppConsoleLogs_CL
+                | where TimeGenerated > ago(15m)
+                | where ContainerGroupName_s startswith '${EXEC}'
+                | order by TimeGenerated asc
+                | project TimeGenerated, Log_s" \
+              --query "[].Log_s" -o tsv 2>/dev/null || echo "(logs not yet available in Log Analytics)"
+          fi
+          echo "--- End migration logs ---"
+
+          case "$FINAL_STATUS" in
+            Succeeded) echo "✅ Migrations applied" ;;
+            *) echo "::error::Migration job failed (status: $FINAL_STATUS)"; exit 1 ;;
+          esac
 
       - name: Deploy API to Container Apps
         run: |
