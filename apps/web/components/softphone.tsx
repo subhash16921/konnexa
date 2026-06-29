@@ -55,6 +55,9 @@ export function Softphone() {
   const callRef = useRef<Call | null>(null);
   // Id of the Call record for the active/just-ended call (for ACW disposition).
   const callIdRef = useRef<string | null>(null);
+  // Organization id from the voice token — passed to Twilio as a custom param so the
+  // TwiML action URL carries RLS context for the outbound call status callback.
+  const orgIdRef = useRef<string | null>(null);
 
   const [status, setStatus] = useState<PhoneStatus>("idle");
   const [dialNumber, setDialNumber] = useState("");
@@ -168,7 +171,11 @@ export function Softphone() {
       setStatus("error");
       return null;
     }
-    const { token } = await res.json();
+    const tokenData = await res.json();
+    const { token } = tokenData;
+    // Store org_id so it can be passed as a custom param to Twilio on each call,
+    // allowing the TwiML action URL to carry RLS context for the status callback.
+    orgIdRef.current = tokenData.organization_id ?? null;
 
     const device = new TwilioDevice(token, { logLevel: "warn" });
 
@@ -243,7 +250,9 @@ export function Softphone() {
       if (!device) return;
 
       try {
-        const call = await device.connect({ params: { To: to } });
+        const params: Record<string, string> = { To: to };
+        if (orgIdRef.current) params.OrgId = orgIdRef.current;
+        const call = await device.connect({ params });
         callRef.current = call;
 
         call.on("ringing", () => setStatus("ringing"));
