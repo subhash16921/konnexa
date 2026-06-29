@@ -21,6 +21,7 @@ param logAnalyticsCustomerId string
 param logAnalyticsSharedKey string
 
 // App Insights
+@secure()
 param appInsightsConnectionString string
 
 // Key Vault — used to resolve secret refs at runtime
@@ -243,6 +244,12 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
           identity: identityId
         }
       ]
+      secrets: [
+        {
+          name: 'appinsights-connection-string'
+          value: appInsightsConnectionString
+        }
+      ]
     }
     template: {
       containers: [
@@ -254,6 +261,9 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
             // NEXT_PUBLIC_* vars must also be baked in at image build time.
             // This env var covers SSR/middleware paths and documents the intended API URL.
             { name: 'NEXT_PUBLIC_API_URL', value: 'https://${apiApp.properties.configuration.ingress.fqdn}' }
+            // App Insights — read at runtime by the server layout component and injected
+            // into the client Analytics component (not NEXT_PUBLIC_ so it stays server-side).
+            { name: 'APPINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
           ]
           probes: [
             {
