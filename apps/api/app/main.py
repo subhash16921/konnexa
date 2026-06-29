@@ -132,6 +132,8 @@ async def security_headers_middleware(request: Request, call_next) -> Response:
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Content-Security-Policy"] = "default-src 'none'"
+    # Prevent browsers and proxies from caching API responses that may contain tenant data.
+    response.headers["Cache-Control"] = "no-store"
     if settings.environment not in {"local", "test"}:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response

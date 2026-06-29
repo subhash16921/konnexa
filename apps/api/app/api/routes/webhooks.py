@@ -154,7 +154,10 @@ def _validate_signature(request: Request, form: dict) -> bool:
     base = settings.api_base_url.rstrip("/")
     path = str(request.url.path)
     url = base + path + (f"?{request.url.query}" if request.url.query else "")
-    return twilio_svc.validate_webhook_signature(url, form, signature)
+    # AccountSid in the payload tells us whether this is a subaccount webhook;
+    # pass it so validation uses the correct per-subaccount auth token from Key Vault.
+    account_sid = form.get("AccountSid") or None
+    return twilio_svc.validate_webhook_signature(url, form, signature, account_sid=account_sid)
 
 
 # ---------------------------------------------------------------------------
