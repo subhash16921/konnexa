@@ -84,7 +84,8 @@ class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="channel_type",
         ),
         CheckConstraint(
-            "status IN ('queued', 'sent', 'delivered', 'read', 'failed', 'received', 'undelivered')",
+            "status IN ('queued', 'sent', 'delivered', 'read', 'failed', 'received',"
+            " 'undelivered')",
             name="status",
         ),
     )

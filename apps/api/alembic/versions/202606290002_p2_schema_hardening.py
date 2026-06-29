@@ -12,8 +12,9 @@ Revises: 202606290001
 """
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = "202606290002"
 down_revision: str | None = "202606290001"
