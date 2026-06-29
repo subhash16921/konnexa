@@ -4,6 +4,8 @@ import { Toaster } from "sonner";
 import { Analytics } from "@/components/analytics";
 import "./globals.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Konnexa",
   description: "CPaaS — Voice, SMS, and WhatsApp on one platform",
