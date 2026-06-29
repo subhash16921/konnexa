@@ -270,9 +270,12 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
     TwiML endpoint for inbound PSTN calls. Finds the first available agent
     in the org and routes the call to their browser client via <Dial><Client>.
     Falls back to a hold message if no agent is available.
+    Creates a Call record so the agent can enter ACW after the call ends.
     """
     form = dict(await request.form())
     to_number: str = form.get("To", "")
+    from_number: str = form.get("From", "")
+    call_sid: str = form.get("CallSid", "")
 
     with SessionLocal() as db:
         from app.models.messaging import ChannelAccount
@@ -286,9 +289,9 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
         ).first()
 
         agent_identity: str | None = None
+        membership = None
 
         if account:
-            # Route within the matched org
             membership = db.scalars(
                 select(Membership).where(
                     Membership.organization_id == account.organization_id,
@@ -299,7 +302,6 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             if membership:
                 agent_identity = str(membership.user_id)
         else:
-            # No channel account matched — fall back to any available agent across all orgs
             membership = db.scalars(
                 select(Membership).where(
                     Membership.status == "active",
@@ -308,6 +310,24 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             ).first()
             if membership:
                 agent_identity = str(membership.user_id)
+
+        # Create a Call record so the agent can submit ACW disposition after the call.
+        if agent_identity and membership and call_sid:
+            org_id = account.organization_id if account else membership.organization_id
+            call = Call(
+                organization_id=org_id,
+                direction="inbound",
+                call_type="pstn",
+                status="ringing",
+                from_number=from_number or None,
+                to_number=to_number or None,
+                twilio_call_sid=call_sid,
+                started_at=datetime.now(UTC),
+            )
+            db.add(call)
+            db.commit()
+            db.refresh(call)
+            _publish_call(get_redis(), org_id, call)
 
     response = VoiceResponse()
     if agent_identity:
@@ -326,7 +346,26 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
 
 @router.post("/twiml/inbound/complete", response_class=PlainTextResponse)
 async def voice_twiml_inbound_complete(request: Request) -> PlainTextResponse:
-    """Called by Twilio when an inbound call ends (action URL from the Dial verb)."""
+    """
+    Called by Twilio when the inbound <Dial> leg ends.
+    Updates the Call record so the SSE stream signals the agent to enter ACW.
+    """
+    form = dict(await request.form())
+    call_sid: str = form.get("CallSid", "")
+    dial_status: str = form.get("DialCallStatus", "completed")
+    dial_duration: str = form.get("DialCallDuration", "")
+
+    if call_sid:
+        with SessionLocal() as db:
+            call = db.scalars(select(Call).where(Call.twilio_call_sid == call_sid)).first()
+            if call:
+                call.status = dial_status
+                if dial_duration and dial_duration.isdigit():
+                    call.duration_seconds = int(dial_duration)
+                call.ended_at = datetime.now(UTC)
+                db.commit()
+                _publish_call(get_redis(), call.organization_id, call)
+
     return PlainTextResponse(str(VoiceResponse()), media_type="text/xml")
 
 
