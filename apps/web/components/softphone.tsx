@@ -185,6 +185,16 @@ export function Softphone() {
       stopTimer();
     });
 
+    // Proactively refresh the token before it expires (fires 3 min before TTL).
+    device.on("tokenWillExpire", async () => {
+      const res = await fetch("/api/voice/token");
+      if (res.ok) {
+        const data = await res.json();
+        device.updateToken(data.token);
+        if (data.organization_id) orgIdRef.current = data.organization_id;
+      }
+    });
+
     // Handle incoming calls
     device.on("incoming", (call: Call) => {
       callRef.current = call;
