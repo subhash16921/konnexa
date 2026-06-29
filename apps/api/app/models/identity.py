@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,6 +12,12 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "organizations"
+    __table_args__ = (
+        CheckConstraint(
+            "twilio_status IN ('unprovisioned', 'provisioning', 'active', 'failed')",
+            name="twilio_status",
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     slug: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
@@ -45,6 +51,12 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "memberships"
     __table_args__ = (
         UniqueConstraint("organization_id", "user_id", name="uq_membership_org_user"),
+        CheckConstraint("role IN ('owner', 'admin', 'staff')", name="role"),
+        CheckConstraint("status IN ('active', 'inactive')", name="status"),
+        CheckConstraint(
+            "availability_status IN ('online', 'offline', 'break')",
+            name="availability_status",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -66,6 +78,9 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "invites"
+    __table_args__ = (
+        CheckConstraint("role IN ('owner', 'admin', 'staff')", name="role"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False

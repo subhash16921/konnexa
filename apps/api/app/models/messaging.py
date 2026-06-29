@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,7 +12,17 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class ChannelAccount(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "channel_accounts"
-    __table_args__ = (Index("ix_channel_accounts_org_channel", "organization_id", "channel_type"),)
+    __table_args__ = (
+        Index("ix_channel_accounts_org_channel", "organization_id", "channel_type"),
+        CheckConstraint(
+            "channel_type IN ('voice', 'sms', 'whatsapp')",
+            name="channel_type",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'inactive')",
+            name="status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -31,6 +41,18 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_conversations_contact_status", "contact_id", "status"),
         Index("ix_conversations_org_last_msg", "organization_id", "last_message_at"),
+        CheckConstraint(
+            "channel_type IN ('voice', 'sms', 'whatsapp')",
+            name="channel_type",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'pending', 'resolved', 'archived')",
+            name="status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'normal', 'high', 'urgent')",
+            name="priority",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -56,6 +78,15 @@ class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_messages_conversation_sent", "conversation_id", "sent_at"),
         Index("ix_messages_provider_message_id", "provider_message_id"),
+        CheckConstraint("direction IN ('inbound', 'outbound')", name="direction"),
+        CheckConstraint(
+            "channel_type IN ('voice', 'sms', 'whatsapp')",
+            name="channel_type",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'sent', 'delivered', 'read', 'failed', 'received', 'undelivered')",
+            name="status",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(

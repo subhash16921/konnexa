@@ -5,6 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -44,6 +45,10 @@ class DNCEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "phone", name="uq_dnc_entries_org_phone"),
         Index("ix_dnc_entries_org_phone", "organization_id", "phone"),
+        CheckConstraint(
+            "source IN ('manual', 'csv_upload', 'agent_flag')",
+            name="source",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -68,6 +73,10 @@ class CampaignSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "agent_user_id",
             unique=True,
             postgresql_where=text("status IN ('active', 'paused')"),
+        ),
+        CheckConstraint(
+            "status IN ('active', 'paused', 'ended')",
+            name="status",
         ),
     )
 

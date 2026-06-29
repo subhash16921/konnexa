@@ -10,7 +10,7 @@ CONTACT_PAYLOAD = {
     "family_name": "Menon",
     "whatsapp_number": "+919876543210",
     "lifecycle_stage": "lead",
-    "consent_status": "given",
+    "consent_status": "opted_in",
 }
 
 
