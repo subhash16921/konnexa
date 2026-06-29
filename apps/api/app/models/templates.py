@@ -3,7 +3,17 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, time
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Time
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Time,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,7 +22,17 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "templates"
-    __table_args__ = (Index("ix_templates_org_kind", "organization_id", "kind"),)
+    __table_args__ = (
+        Index("ix_templates_org_kind", "organization_id", "kind"),
+        CheckConstraint(
+            "channel_type IN ('voice', 'sms', 'whatsapp')",
+            name="channel_type",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'submitted', 'approved', 'rejected')",
+            name="status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -29,7 +49,18 @@ class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Campaign(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "campaigns"
-    __table_args__ = (Index("ix_campaigns_org_status", "organization_id", "status"),)
+    __table_args__ = (
+        Index("ix_campaigns_org_status", "organization_id", "status"),
+        CheckConstraint(
+            "campaign_type IN ('whatsapp', 'sms', 'voice')",
+            name="campaign_type",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'scheduled', 'active', 'paused', 'completed', 'cancelled',"
+            " 'archived')",
+            name="status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -61,6 +92,10 @@ class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_campaign_recipients_campaign_status", "campaign_id", "status"),
         Index("ix_campaign_recipients_contact_id", "contact_id"),
+        CheckConstraint(
+            "status IN ('pending', 'sent', 'delivered', 'failed', 'dialling', 'exhausted')",
+            name="status",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(

@@ -799,17 +799,18 @@ def submit_disposition(
 # ── Supervisor monitoring — B10 ───────────────────────────────────────────────
 
 
-def _resolve_conference(call: Call, subaccount_sid: str | None) -> str:
+def _resolve_conference(db: Session, call: Call, subaccount_sid: str | None) -> str:
     """Return conference SID, looking it up from Twilio if not yet stored on Call."""
     if call.conference_sid:
         return call.conference_sid
-    # Conference SID not yet written by the status callback — look up by name
-    campaign_call_id = call.campaign_call_id
-    if not campaign_call_id:
+    # Conference SID not yet written by the status callback — look up by name.
+    # campaign_calls.call_id is indexed; this is a single-row lookup.
+    campaign_call = db.scalar(select(CampaignCall).where(CampaignCall.call_id == call.id))
+    if not campaign_call:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Call has no conference_sid yet"
         )
-    name = f"dialler-{campaign_call_id}"
+    name = f"dialler-{campaign_call.id}"
     sid = twilio_svc.get_conference_sid_by_name(name, twilio_subaccount_sid=subaccount_sid)
     if not sid:
         raise HTTPException(
@@ -852,7 +853,7 @@ def start_monitor(
         )
 
     subaccount_sid = _get_subaccount_sid(db, call)
-    conference_sid = _resolve_conference(call, subaccount_sid)
+    conference_sid = _resolve_conference(db, call, subaccount_sid)
 
     # For whisper mode, find the agent's call SID in the conference
     agent_call_sid: str | None = None

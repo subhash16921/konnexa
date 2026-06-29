@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,7 +12,13 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Contact(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "contacts"
-    __table_args__ = (Index("ix_contacts_org_updated", "organization_id", "updated_at"),)
+    __table_args__ = (
+        Index("ix_contacts_org_updated", "organization_id", "updated_at"),
+        CheckConstraint(
+            "consent_status IN ('unknown', 'opted_in', 'opted_out')",
+            name="consent_status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -35,6 +41,10 @@ class ContactChannel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "organization_id", "channel_type", "channel_value", name="uq_contact_channel"
         ),
         Index("ix_contact_channels_contact_id", "contact_id"),
+        CheckConstraint(
+            "channel_type IN ('voice', 'sms', 'whatsapp')",
+            name="channel_type",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -72,6 +82,14 @@ class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_tasks_contact_status_due", "contact_id", "status", "due_at"),
         Index("ix_tasks_org_due", "organization_id", "due_at"),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'completed', 'cancelled')",
+            name="status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'normal', 'high', 'urgent')",
+            name="priority",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -118,7 +136,13 @@ class ContactTag(Base):
 
 class Assignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "assignments"
-    __table_args__ = (Index("ix_assignments_target", "target_type", "target_id"),)
+    __table_args__ = (
+        Index("ix_assignments_target", "target_type", "target_id"),
+        CheckConstraint(
+            "status IN ('active', 'removed')",
+            name="status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False

@@ -466,7 +466,6 @@ async def dialler_status_callback(request: Request) -> Response:
                     to_number=form.get("To"),
                     started_at=datetime.now(UTC),
                     agent_user_id=session.agent_user_id,
-                    campaign_call_id=campaign_call_id,
                     conference_sid=form.get("ConferenceSid"),
                     payload=form,
                 )

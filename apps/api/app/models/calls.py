@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,6 +15,13 @@ class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_calls_contact_started", "contact_id", "started_at"),
         Index("ix_calls_org_started", "organization_id", "started_at"),
+        CheckConstraint("direction IN ('inbound', 'outbound')", name="direction"),
+        CheckConstraint("call_type IN ('pstn', 'webrtc')", name="call_type"),
+        CheckConstraint(
+            "status IN ('queued', 'initiated', 'ringing', 'in-progress', 'completed',"
+            " 'busy', 'no-answer', 'failed', 'canceled')",
+            name="status",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -45,9 +52,6 @@ class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Power dialler fields
     agent_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
-    )
-    campaign_call_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("campaign_calls.id", ondelete="SET NULL"), nullable=True
     )
     conference_sid: Mapped[str | None] = mapped_column(String(80), nullable=True)
     disposition: Mapped[str | None] = mapped_column(String(40), nullable=True)
