@@ -341,6 +341,8 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             )
             db.add(call)
             db.commit()
+            # set_config(..., TRUE) is transaction-local — re-establish after commit
+            set_org_context(db, routed_org_id)
             db.refresh(call)
             _publish_call(get_redis(), routed_org_id, call)
 
