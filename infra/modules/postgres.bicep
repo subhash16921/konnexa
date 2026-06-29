@@ -17,6 +17,12 @@ param tier string = 'Burstable'
 @description('Compute SKU — B1ms is the smallest burstable option')
 param skuName string = 'Standard_B1ms'
 
+@description('Environment suffix (dev|svt|prd). PRD gets geo-redundant backups + 30d retention.')
+param environmentSuffix string = 'dev'
+
+var backupRetentionDays = environmentSuffix == 'prd' ? 30 : (environmentSuffix == 'svt' ? 14 : 7)
+var geoRedundantBackup = environmentSuffix == 'prd' ? 'Enabled' : 'Disabled'
+
 resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' = {
   name: serverName
   location: location
@@ -26,7 +32,7 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' =
     administratorLoginPassword: adminPassword
     version: '16'
     storage: { storageSizeGB: 32, autoGrow: 'Enabled' }
-    backup: { backupRetentionDays: 7, geoRedundantBackup: 'Disabled' }
+    backup: { backupRetentionDays: backupRetentionDays, geoRedundantBackup: geoRedundantBackup }
     highAvailability: { mode: 'Disabled' }
     authConfig: {
       // Passwordless: enable Microsoft Entra auth. Password auth stays enabled as
@@ -89,7 +95,7 @@ resource dbUrlSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   parent: kv
   name: 'database-url'
   properties: {
-    value: 'postgresql+psycopg://${adminLogin}:${adminPassword}@${server.properties.fullyQualifiedDomainName}:5432/${databaseName}'
+    value: 'postgresql+psycopg://${adminLogin}:${adminPassword}@${server.properties.fullyQualifiedDomainName}:5432/${databaseName}?sslmode=require'
   }
 }
 

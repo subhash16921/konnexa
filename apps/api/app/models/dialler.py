@@ -65,6 +65,7 @@ class DNCEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class CampaignSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "campaign_sessions"
     __table_args__ = (
+        Index("ix_campaign_sessions_organization_id", "organization_id"),
         Index("ix_campaign_sessions_campaign_status", "campaign_id", "status"),
         Index("ix_campaign_sessions_agent_status", "agent_user_id", "status"),
         # One active/paused dialler session per agent at a time (partial unique).
@@ -98,6 +99,7 @@ class CampaignSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class CampaignCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "campaign_calls"
     __table_args__ = (
+        Index("ix_campaign_calls_organization_id", "organization_id"),
         Index("ix_campaign_calls_campaign_created", "campaign_id", "created_at"),
         Index("ix_campaign_calls_session_id", "session_id"),
         Index("ix_campaign_calls_call_id", "call_id"),

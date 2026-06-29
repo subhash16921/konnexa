@@ -127,6 +127,7 @@ module postgres 'modules/postgres.bicep' = {
     logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     adminLogin: pgAdminLogin
     adminPassword: pgAdminPassword
+    environmentSuffix: environmentSuffix
   }
 }
 
@@ -181,6 +182,7 @@ module containerApps 'modules/containerApps.bicep' = {
     sbConnectionStringSecretName: serviceBus.outputs.sbConnectionStringSecretName
     sbNamespaceFqdn: serviceBus.outputs.namespaceFqdn
     workflowQueueName: serviceBus.outputs.workflowQueueName
+    environmentSuffix: environmentSuffix
   }
 }
 

@@ -63,7 +63,10 @@ class ContactChannel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Note(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "notes"
-    __table_args__ = (Index("ix_notes_contact_id", "contact_id"),)
+    __table_args__ = (
+        Index("ix_notes_contact_id", "contact_id"),
+        Index("ix_notes_organization_id", "organization_id"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -138,6 +141,7 @@ class Assignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "assignments"
     __table_args__ = (
         Index("ix_assignments_target", "target_type", "target_id"),
+        Index("ix_assignments_organization_id", "organization_id"),
         CheckConstraint(
             "status IN ('active', 'removed')",
             name="status",
