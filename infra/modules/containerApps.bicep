@@ -12,6 +12,12 @@ param webImage string
 
 param identityId string
 param identityClientId string
+
+@description('Identity used only by the migration job — registered as the Postgres Entra Admin so it can run DDL. Kept separate from the app runtime identity (least-privilege).')
+param pgAdminIdentityId string
+param pgAdminIdentityClientId string
+param pgAdminName string
+
 param acrLoginServer string
 
 // Log Analytics — required by the managed environment
@@ -310,7 +316,9 @@ resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
   location: location
   identity: {
     type: 'UserAssigned'
-    userAssignedIdentities: { '${identityId}': {} }
+    // identityId: ACR pull + Key Vault secret access. pgAdminIdentityId: Postgres
+    // Entra Admin, the only identity allowed to run DDL (alembic upgrade).
+    userAssignedIdentities: { '${identityId}': {}, '${pgAdminIdentityId}': {} }
   }
   properties: {
     environmentId: cae.id
@@ -347,11 +355,13 @@ resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             // Same passwordless Postgres path as the API (alembic builds the engine
-            // via the shared make_engine helper). AZURE_CLIENT_ID selects the UAMI.
+            // via the shared make_engine helper). AZURE_CLIENT_ID selects the UAMI —
+            // the migrate job authenticates as the Postgres Entra Admin (DDL rights),
+            // not the least-privilege app identity the API/web containers use.
             { name: 'AZURE_POSTGRES_HOST', value: pgHost }
-            { name: 'AZURE_POSTGRES_USER', value: pgUser }
+            { name: 'AZURE_POSTGRES_USER', value: pgAdminName }
             { name: 'AZURE_POSTGRES_DB', value: pgDatabase }
-            { name: 'AZURE_CLIENT_ID', value: identityClientId }
+            { name: 'AZURE_CLIENT_ID', value: pgAdminIdentityClientId }
           ]
         }
       ]
