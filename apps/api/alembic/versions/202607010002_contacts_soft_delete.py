@@ -22,9 +22,7 @@ def upgrade() -> None:
         "contacts",
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
     )
-    op.create_index("ix_contacts_deleted_at", "contacts", ["deleted_at"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_contacts_deleted_at", table_name="contacts")
     op.drop_column("contacts", "deleted_at")
