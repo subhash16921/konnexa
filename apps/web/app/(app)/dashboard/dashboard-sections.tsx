@@ -16,6 +16,13 @@ export async function DashboardSections() {
   ]);
 
   const openConversations = conversations.filter((c) => c.status === "open").length;
+  const slaBreachMs = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const slaBreached = conversations.filter(
+    (c) =>
+      c.status === "open" &&
+      now - new Date(c.last_message_at ?? c.created_at).getTime() > slaBreachMs,
+  ).length;
   const tasksDueToday = tasks.filter(
     (t) => t.status !== "completed" && t.due_at !== null && isToday(t.due_at!)
   ).length;
@@ -71,24 +78,28 @@ export async function DashboardSections() {
       count: conversations.filter((c) => c.status === "open").length,
       items: statusGroups.open,
       href: "/inbox?status=open",
+      breached: slaBreached,
     },
     {
       title: "Pending",
       count: conversations.filter((c) => c.status === "pending").length,
       items: statusGroups.pending,
       href: "/inbox?status=pending",
+      breached: 0,
     },
     {
       title: "Resolved",
       count: conversations.filter((c) => c.status === "resolved").length,
       items: statusGroups.resolved,
       href: "/inbox?status=resolved",
+      breached: 0,
     },
     {
       title: "All tasks",
       count: tasks.length,
       items: tasks.slice(0, LANE_LIMIT).map((t) => t.title),
       href: "/tasks",
+      breached: 0,
     },
   ];
 
@@ -128,7 +139,14 @@ export async function DashboardSections() {
                     <Link href={lane.href} className="truncate text-sm font-semibold hover:underline">
                       {lane.title}
                     </Link>
-                    <Badge tone="slate">{lane.count}</Badge>
+                    <div className="flex items-center gap-1">
+                      {lane.breached > 0 && (
+                        <Badge tone="orange" title={`${lane.breached} open >24h`}>
+                          ⚠ {lane.breached}
+                        </Badge>
+                      )}
+                      <Badge tone="slate">{lane.count}</Badge>
+                    </div>
                   </div>
                   <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
                     {lane.items.length === 0 ? (
