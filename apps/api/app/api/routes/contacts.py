@@ -117,6 +117,34 @@ def create_contact(
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Contact:
+    # Reject if any channel value already exists for this org
+    channel_checks: list[tuple[str, str]] = []
+    if payload.whatsapp_number:
+        channel_checks.append(("whatsapp", payload.whatsapp_number))
+    if payload.phone_number:
+        channel_checks.append(("voice", payload.phone_number))
+
+    if channel_checks:
+        existing = db.scalar(
+            select(ContactChannel).where(
+                ContactChannel.organization_id == organization_id,
+                or_(
+                    *(
+                        and_(
+                            ContactChannel.channel_type == ct,
+                            ContactChannel.channel_value == cv,
+                        )
+                        for ct, cv in channel_checks
+                    )
+                ),
+            )
+        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A contact with this phone number already exists in your organisation.",
+            )
+
     contact = Contact(
         organization_id=organization_id,
         display_name=payload.display_name,

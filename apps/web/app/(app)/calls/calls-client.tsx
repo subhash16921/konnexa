@@ -28,12 +28,18 @@ const STATUS_TONE: Record<string, "emerald" | "rose" | "orange" | "slate" | "cya
   completed: "emerald",
   failed: "rose",
   "no-answer": "rose",
+  missed: "rose",
   busy: "orange",
   initiated: "cyan",
-  ringing: "cyan",
+  ringing: "rose",
   "in-progress": "cyan",
   canceled: "slate",
 };
+
+// Ringing in history = call ended without being answered = missed
+function displayStatus(status: string): string {
+  return status === "ringing" ? "missed" : status;
+}
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -653,7 +659,7 @@ export function CallsClient({
                         </td>
                         <td className="px-4 py-3">{formatDuration(call.duration_seconds)}</td>
                         <td className="px-4 py-3">
-                          <Badge tone={STATUS_TONE[call.status] ?? "slate"}>{call.status}</Badge>
+                          <Badge tone={STATUS_TONE[call.status] ?? "slate"}>{displayStatus(call.status)}</Badge>
                         </td>
                         <td className="px-4 py-3">
                           <NotesCell call={call} onSaved={handleNotesSaved} />
