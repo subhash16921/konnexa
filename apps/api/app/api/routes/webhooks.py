@@ -267,6 +267,7 @@ def _publish_call_update(org_id, call: Call) -> None:
             "notes": None,
         }
         import json as _json
+
         get_redis().publish(CALLS_CH.format(org_id), _json.dumps(payload))
     except Exception:  # noqa: BLE001
         pass
