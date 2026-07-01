@@ -10,44 +10,69 @@ async function StatsBar({ campaignId }: { campaignId: string }) {
   const stats = await getCampaignStats(campaignId).catch(() => null);
   if (!stats || stats.total === 0) return null;
 
-  const pct = (n: number, t: number) => (t > 0 ? Math.round((n / t) * 100) : 0);
+  const pct = (n: number) => (stats.total > 0 ? Math.round((n / stats.total) * 100) : 0);
+  const connected = stats.connected;
+  const deliveryRate =
+    stats.dialled > 0 ? Math.round((connected / stats.dialled) * 100) : null;
+  const dialledOnly = Math.max(0, stats.dialled - connected);
+
+  const segments = [
+    { pct: pct(connected), cls: "bg-emerald-500", label: "Connected", value: connected },
+    { pct: pct(dialledOnly > 0 ? dialledOnly : 0), cls: "bg-cyan-400", label: "No answer", value: dialledOnly > 0 ? dialledOnly : 0 },
+    { pct: pct(stats.exhausted), cls: "bg-rose-400", label: "Exhausted", value: stats.exhausted },
+    { pct: pct(stats.dnc_skipped), cls: "bg-slate-300", label: "DNC", value: stats.dnc_skipped },
+    { pct: pct(stats.pending), cls: "bg-muted", label: "Pending", value: stats.pending },
+  ];
 
   return (
     <Card>
       <CardContent className="p-4">
-        <div className="mb-3 grid grid-cols-2 gap-4 sm:grid-cols-5 text-center text-sm">
+        <div className="mb-4 grid grid-cols-3 gap-3 sm:grid-cols-6 text-center text-sm">
           {[
-            { label: "Total", value: stats.total },
-            { label: "Dialled", value: stats.dialled },
-            { label: "Connected", value: stats.connected },
-            { label: "Pending", value: stats.pending },
-            { label: "DNC skipped", value: stats.dnc_skipped },
-          ].map(({ label, value }) => (
-            <div key={label}>
-              <p className="text-xl font-bold">{value}</p>
+            { label: "Total", value: stats.total, cls: "text-foreground" },
+            { label: "Connected", value: connected, cls: "text-emerald-600 font-semibold" },
+            { label: "Dialled", value: stats.dialled, cls: "text-cyan-600" },
+            { label: "Pending", value: stats.pending, cls: "text-muted-foreground" },
+            { label: "Exhausted", value: stats.exhausted, cls: "text-rose-600" },
+            { label: "DNC skipped", value: stats.dnc_skipped, cls: "text-slate-500" },
+          ].map(({ label, value, cls }) => (
+            <div key={label} className="rounded-lg border bg-background p-2">
+              <p className={`text-xl font-bold ${cls}`}>{value}</p>
               <p className="text-xs text-muted-foreground">{label}</p>
             </div>
           ))}
         </div>
-        <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="bg-emerald-500 transition-all"
-            style={{ width: `${pct(stats.connected, stats.total)}%` }}
-          />
-          <div
-            className="bg-cyan-500 transition-all"
-            style={{ width: `${pct(stats.dialled - stats.connected, stats.total)}%` }}
-          />
+
+        {deliveryRate !== null && (
+          <p className="mb-2 text-xs text-muted-foreground">
+            Delivery rate:{" "}
+            <span className="font-semibold text-emerald-600">{deliveryRate}%</span>
+            {" "}({connected} connected of {stats.dialled} dialled)
+          </p>
+        )}
+
+        <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+          {segments.map((s) =>
+            s.pct > 0 ? (
+              <div
+                key={s.label}
+                title={`${s.label}: ${s.value} (${s.pct}%)`}
+                className={`${s.cls} transition-all`}
+                style={{ width: `${s.pct}%` }}
+              />
+            ) : null,
+          )}
         </div>
-        <div className="mt-1 flex gap-4 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
-            Connected {pct(stats.connected, stats.total)}%
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="inline-block h-2 w-2 rounded-full bg-cyan-500" />
-            Dialled {pct(stats.dialled, stats.total)}%
-          </span>
+
+        <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
+          {segments
+            .filter((s) => s.value > 0)
+            .map((s) => (
+              <span key={s.label} className="flex items-center gap-1">
+                <span className={`inline-block h-2 w-2 rounded-full ${s.cls}`} />
+                {s.label} {pct(s.value)}%
+              </span>
+            ))}
         </div>
       </CardContent>
     </Card>
