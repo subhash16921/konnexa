@@ -1,23 +1,24 @@
-import { Bell, CalendarDays, ClipboardList, MessageSquareText, Send } from "lucide-react";
+import Link from "next/link";
+import { Bell, ClipboardList, MessageSquareText, PhoneCall, Send } from "lucide-react";
 
 import { MetricCard } from "@/components/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDue, getAppointments, getConversations, getTasks, isToday } from "@/lib/api";
+import { formatDue, getConversations, getTasks, isToday } from "@/lib/api";
+
+const LANE_LIMIT = 10;
 
 export async function DashboardSections() {
-  const [conversations, tasks, appointments] = await Promise.all([
+  const [conversations, tasks] = await Promise.all([
     getConversations().catch(() => []),
     getTasks().catch(() => []),
-    getAppointments().catch(() => []),
   ]);
 
   const openConversations = conversations.filter((c) => c.status === "open").length;
   const tasksDueToday = tasks.filter(
     (t) => t.status !== "completed" && t.due_at !== null && isToday(t.due_at!)
   ).length;
-  const appointmentsToday = appointments.filter((a) => isToday(a.starts_at)).length;
   const highPriorityTasks = tasks.filter(
     (t) => t.priority === "high" && t.status !== "completed"
   ).length;
@@ -26,9 +27,10 @@ export async function DashboardSections() {
     {
       label: "Open conversations",
       value: String(openConversations),
-      change: openConversations === 0 ? "None open" : `${openConversations} active`,
+      change: openConversations === 0 ? "None open" : `${openConversations} active threads`,
       tone: "text-primary",
       icon: MessageSquareText,
+      href: "/inbox?status=open",
     },
     {
       label: "Tasks due today",
@@ -36,35 +38,58 @@ export async function DashboardSections() {
       change: highPriorityTasks > 0 ? `${highPriorityTasks} high priority` : "None high priority",
       tone: "text-orange-500",
       icon: ClipboardList,
+      href: "/tasks?status=open",
     },
     {
-      label: "Appointments today",
-      value: String(appointmentsToday),
-      change: appointmentsToday === 0 ? "None scheduled" : "Scheduled",
-      tone: "text-accent",
-      icon: CalendarDays,
-    },
-    {
-      label: "Recalls pending",
-      value: "—",
-      change: "Recall module coming soon",
-      tone: "text-rose-500",
+      label: "Open tasks",
+      value: String(tasks.filter((t) => t.status !== "completed").length),
+      change: highPriorityTasks > 0 ? `${highPriorityTasks} urgent` : "All on track",
+      tone: "text-amber-500",
       icon: Bell,
+      href: "/tasks",
+    },
+    {
+      label: "Calls",
+      value: "—",
+      change: "Go to call log",
+      tone: "text-accent",
+      icon: PhoneCall,
+      href: "/calls",
     },
   ];
 
   const statusGroups: Record<string, string[]> = { open: [], pending: [], resolved: [] };
   for (const conv of conversations) {
     const key = conv.status in statusGroups ? conv.status : "open";
-    if (statusGroups[key].length < 3) {
+    if (statusGroups[key].length < LANE_LIMIT) {
       statusGroups[key].push(conv.subject ?? conv.id.slice(0, 8));
     }
   }
   const workflowLanes = [
-    { title: "Open", count: conversations.filter((c) => c.status === "open").length, items: statusGroups.open },
-    { title: "Pending", count: conversations.filter((c) => c.status === "pending").length, items: statusGroups.pending },
-    { title: "Resolved", count: conversations.filter((c) => c.status === "resolved").length, items: statusGroups.resolved },
-    { title: "All tasks", count: tasks.length, items: tasks.slice(0, 3).map((t) => t.title) },
+    {
+      title: "Open",
+      count: conversations.filter((c) => c.status === "open").length,
+      items: statusGroups.open,
+      href: "/inbox?status=open",
+    },
+    {
+      title: "Pending",
+      count: conversations.filter((c) => c.status === "pending").length,
+      items: statusGroups.pending,
+      href: "/inbox?status=pending",
+    },
+    {
+      title: "Resolved",
+      count: conversations.filter((c) => c.status === "resolved").length,
+      items: statusGroups.resolved,
+      href: "/inbox?status=resolved",
+    },
+    {
+      title: "All tasks",
+      count: tasks.length,
+      items: tasks.slice(0, LANE_LIMIT).map((t) => t.title),
+      href: "/tasks",
+    },
   ];
 
   const upcomingTasks = tasks
@@ -74,7 +99,7 @@ export async function DashboardSections() {
       if (!b.due_at) return -1;
       return new Date(a.due_at).getTime() - new Date(b.due_at).getTime();
     })
-    .slice(0, 6);
+    .slice(0, 8);
 
   return (
     <>
@@ -88,9 +113,11 @@ export async function DashboardSections() {
         <Card>
           <CardHeader>
             <CardTitle>Workflow board</CardTitle>
-            <Button variant="outline" size="sm">
-              <Send className="h-4 w-4" />
-              Run campaign
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/campaigns">
+                <Send className="h-4 w-4" />
+                Campaigns
+              </Link>
             </Button>
           </CardHeader>
           <CardContent>
@@ -98,18 +125,31 @@ export async function DashboardSections() {
               {workflowLanes.map((lane) => (
                 <section key={lane.title} className="rounded-lg border bg-background p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="truncate text-sm font-semibold">{lane.title}</h2>
+                    <Link href={lane.href} className="truncate text-sm font-semibold hover:underline">
+                      {lane.title}
+                    </Link>
                     <Badge tone="slate">{lane.count}</Badge>
                   </div>
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
                     {lane.items.length === 0 ? (
                       <p className="text-xs text-muted-foreground">Empty</p>
                     ) : (
-                      lane.items.map((item) => (
-                        <div key={item} className="rounded-md border bg-card px-3 py-2 text-sm">
+                      lane.items.map((item, idx) => (
+                        <div
+                          key={`${item}-${idx}`}
+                          className="rounded-md border bg-card px-3 py-2 text-xs leading-tight"
+                        >
                           {item}
                         </div>
                       ))
+                    )}
+                    {lane.count > LANE_LIMIT && (
+                      <Link
+                        href={lane.href}
+                        className="block pt-1 text-center text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        +{lane.count - LANE_LIMIT} more
+                      </Link>
                     )}
                   </div>
                 </section>
@@ -148,6 +188,14 @@ export async function DashboardSections() {
                   </div>
                 </div>
               ))
+            )}
+            {tasks.filter((t) => t.status !== "completed").length > 8 && (
+              <Link
+                href="/tasks"
+                className="block pt-1 text-center text-xs text-muted-foreground hover:text-foreground"
+              >
+                View all tasks →
+              </Link>
             )}
           </CardContent>
         </Card>
