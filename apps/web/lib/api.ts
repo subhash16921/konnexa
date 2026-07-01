@@ -32,12 +32,30 @@ export interface Conversation {
   id: string;
   organization_id: string;
   contact_id: string;
+  contact_display_name: string | null;
   subject: string | null;
   status: string;
   priority: string;
   last_message_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface Call {
+  id: string;
+  organization_id: string;
+  direction: string;
+  call_type: string;
+  status: string;
+  from_number: string | null;
+  to_number: string | null;
+  duration_seconds: number | null;
+  started_at: string | null;
+  ended_at: string | null;
+  twilio_call_sid: string | null;
+  disposition: string | null;
+  notes: string | null;
+  contact_name: string | null;
 }
 
 export interface Message {
@@ -233,6 +251,10 @@ export function getContact(id: string) {
 
 export function getConversations() {
   return apiFetch<Conversation[]>("/conversations");
+}
+
+export function getCalls(limit = 50) {
+  return apiFetch<Call[]>(`/calls?limit=${limit}`, false);
 }
 
 export function getConversation(id: string) {
