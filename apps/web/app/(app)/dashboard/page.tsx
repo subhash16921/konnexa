@@ -1,17 +1,22 @@
 import { Suspense } from "react";
-import { Plus } from "lucide-react";
 
-import { PageHeader } from "@/components/page-header";
+import { RefreshButton } from "@/app/(app)/campaigns/[id]/refresh-button";
 import { DashboardSections, DashboardSectionsSkeleton } from "./dashboard-sections";
 
 export default function DashboardPage() {
   return (
     <>
-      <PageHeader
-        title="Dashboard"
-        description="Clinic communication, task load, appointment movement, and recall pressure across the active organization."
-        action={{ label: "New task", icon: Plus }}
-      />
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-normal">Dashboard</h1>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+            Live view of open conversations, task load, calls, and messages across your organisation.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <RefreshButton />
+        </div>
+      </div>
       <Suspense fallback={<DashboardSectionsSkeleton />}>
         <DashboardSections />
       </Suspense>

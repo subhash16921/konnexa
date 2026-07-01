@@ -1,13 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Bell, Copy, Phone, Save, Trash2, UserPlus, Webhook } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Bell,
+  Copy,
+  Loader2,
+  Phone,
+  Save,
+  Trash2,
+  UserMinus,
+  UserPlus,
+  Webhook,
+} from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+
+interface OrgData {
+  id: string;
+  name: string;
+  timezone: string;
+}
 
 interface Invite {
   id: string;
@@ -23,6 +39,7 @@ interface StaffMember {
   email: string;
   full_name: string;
   role: string;
+  status?: string;
 }
 
 interface DispositionCode {
@@ -34,16 +51,36 @@ interface DispositionCode {
   sort_order: number;
 }
 
+function Toast({ msg, ok }: { msg: string; ok: boolean }) {
+  return (
+    <div
+      className={`fixed bottom-4 right-4 z-50 rounded-md border px-4 py-2.5 text-sm shadow-md ${
+        ok
+          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+          : "border-rose-200 bg-rose-50 text-rose-800"
+      }`}
+    >
+      {msg}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
-  const [orgId, setOrgId] = useState<string | null>(null);
+  const [org, setOrg] = useState<OrgData | null>(null);
+  const [orgName, setOrgName] = useState("");
+  const [orgTimezone, setOrgTimezone] = useState("");
+  const [orgEditing, setOrgEditing] = useState(false);
+  const [orgSaving, setOrgSaving] = useState(false);
+
   const [invites, setInvites] = useState<Invite[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"staff" | "admin">("staff");
   const [inviting, setInviting] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [deactivating, setDeactivating] = useState<string | null>(null);
 
   const [codes, setCodes] = useState<DispositionCode[]>([]);
   const [newCode, setNewCode] = useState("");
@@ -52,10 +89,25 @@ export default function SettingsPage() {
   const [addingCode, setAddingCode] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
 
+  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function showToast(msg: string, ok: boolean) {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ msg, ok });
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
+  }
+
   useEffect(() => {
-    fetch("/api/auth/me")
+    fetch("/api/organizations/me")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d?.org_id) setOrgId(d.org_id); })
+      .then((d: OrgData | null) => {
+        if (d) {
+          setOrg(d);
+          setOrgName(d.name ?? "");
+          setOrgTimezone(d.timezone ?? "");
+        }
+      })
       .catch(() => {});
   }, []);
 
@@ -76,25 +128,83 @@ export default function SettingsPage() {
     }
   }
 
-  async function loadCodes(id: string) {
-    const res = await fetch(`/api/organizations/${id}/disposition-codes`).catch(() => null);
+  async function loadCodes() {
+    const res = await fetch("/api/organizations/me/disposition-codes").catch(() => null);
     if (res?.ok) setCodes(await res.json());
   }
 
   useEffect(() => {
-    if (orgId) loadCodes(orgId);
-  }, [orgId]);
+    loadCodes();
+  }, []);
+
+  async function handleSaveOrg(e: React.FormEvent) {
+    e.preventDefault();
+    setOrgSaving(true);
+    try {
+      const res = await fetch("/api/organizations/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: orgName, timezone: orgTimezone }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        showToast(d.detail ?? "Failed to save organisation", false);
+        return;
+      }
+      const updated: OrgData = await res.json();
+      setOrg(updated);
+      setOrgEditing(false);
+      showToast("Organisation saved", true);
+    } catch {
+      showToast("Could not connect to server", false);
+    } finally {
+      setOrgSaving(false);
+    }
+  }
+
+  function cancelOrgEdit() {
+    setOrgName(org?.name ?? "");
+    setOrgTimezone(org?.timezone ?? "");
+    setOrgEditing(false);
+  }
+
+  async function handleDeactivate(memberId: string) {
+    setDeactivating(memberId);
+    try {
+      const res = await fetch(`/api/members/${memberId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "inactive" }),
+      });
+      if (!res.ok) {
+        showToast("Failed to deactivate member", false);
+        return;
+      }
+      setStaff((prev) =>
+        prev.map((m) => (m.id === memberId ? { ...m, status: "inactive" } : m))
+      );
+      showToast("Member deactivated", true);
+    } catch {
+      showToast("Could not connect to server", false);
+    } finally {
+      setDeactivating(null);
+    }
+  }
 
   async function handleAddCode(e: React.FormEvent) {
     e.preventDefault();
-    if (!orgId || !newCode.trim() || !newLabel.trim()) return;
+    if (!newCode.trim() || !newLabel.trim()) return;
     setCodeError(null);
     setAddingCode(true);
     try {
-      const res = await fetch(`/api/organizations/${orgId}/disposition-codes`, {
+      const res = await fetch("/api/organizations/me/disposition-codes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: newCode.trim(), label: newLabel.trim(), triggers_dnc: newTriggersDnc }),
+        body: JSON.stringify({
+          code: newCode.trim(),
+          label: newLabel.trim(),
+          triggers_dnc: newTriggersDnc,
+        }),
       });
       if (!res.ok) {
         const d = await res.json();
@@ -104,7 +214,7 @@ export default function SettingsPage() {
       setNewCode("");
       setNewLabel("");
       setNewTriggersDnc(false);
-      await loadCodes(orgId);
+      await loadCodes();
     } catch {
       setCodeError("Could not connect to server");
     } finally {
@@ -113,14 +223,13 @@ export default function SettingsPage() {
   }
 
   async function handleDeleteCode(codeId: string) {
-    if (!orgId) return;
-    await fetch(`/api/organizations/${orgId}/disposition-codes/${codeId}`, { method: "DELETE" });
+    await fetch(`/api/organizations/me/disposition-codes/${codeId}`, { method: "DELETE" });
     setCodes((prev) => prev.filter((c) => c.id !== codeId));
   }
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    setInviteError(null);
     setInviteLink(null);
     setInviting(true);
     try {
@@ -131,7 +240,7 @@ export default function SettingsPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed to create invite");
+        setInviteError(data.error ?? "Failed to create invite");
         return;
       }
       const base = window.location.origin;
@@ -139,7 +248,7 @@ export default function SettingsPage() {
       setInviteEmail("");
       loadData();
     } catch {
-      setError("Could not connect to server");
+      setInviteError("Could not connect to server");
     } finally {
       setInviting(false);
     }
@@ -163,44 +272,88 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        description="Tenant, staff, WhatsApp channel, webhook, template sync, and dental workflow configuration."
-        action={{ label: "Save", icon: Save }}
+        description="Organisation details, staff management, webhooks, and call configuration."
       />
+
+      {toast && <Toast msg={toast.msg} ok={toast.ok} />}
 
       <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
         <div className="space-y-5">
           {/* Organization */}
           <Card>
             <CardHeader>
-              <CardTitle>Organization</CardTitle>
+              <CardTitle>Organisation</CardTitle>
+              {!orgEditing && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setOrgEditing(true)}
+                  disabled={!org}
+                >
+                  Edit
+                </Button>
+              )}
             </CardHeader>
-            <CardContent className="grid gap-4 md:grid-cols-2">
-              <label className="space-y-2 text-sm font-medium text-muted-foreground">
-                Clinic name
-                <Input defaultValue="Konnexa Dental Clinic" disabled className="bg-muted cursor-not-allowed" />
-              </label>
-              <label className="space-y-2 text-sm font-medium text-muted-foreground">
-                Timezone
-                <Input defaultValue="Asia/Kolkata" disabled className="bg-muted cursor-not-allowed" />
-              </label>
-              <label className="space-y-2 text-sm font-medium text-muted-foreground">
-                WhatsApp provider
-                <Input defaultValue="Meta Cloud API" disabled className="bg-muted cursor-not-allowed" />
-              </label>
-              <label className="space-y-2 text-sm font-medium text-muted-foreground">
-                Reminder window
-                <Input defaultValue="24 hours before appointment" disabled className="bg-muted cursor-not-allowed" />
-              </label>
+            <CardContent>
+              {orgEditing ? (
+                <form onSubmit={(e) => void handleSaveOrg(e)} className="grid gap-4 md:grid-cols-2">
+                  <label className="space-y-2 text-sm font-medium text-muted-foreground">
+                    Organisation name
+                    <Input
+                      value={orgName}
+                      onChange={(e) => setOrgName(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="space-y-2 text-sm font-medium text-muted-foreground">
+                    Timezone
+                    <Input
+                      value={orgTimezone}
+                      onChange={(e) => setOrgTimezone(e.target.value)}
+                      placeholder="Asia/Kolkata"
+                    />
+                  </label>
+                  <div className="flex gap-2 md:col-span-2">
+                    <Button type="submit" size="sm" disabled={orgSaving}>
+                      {orgSaving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Save className="h-4 w-4" />
+                      )}
+                      {orgSaving ? "Saving…" : "Save"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={cancelOrgEdit}
+                      disabled={orgSaving}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">Organisation name</p>
+                    <p className="text-sm">{org?.name ?? "—"}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">Timezone</p>
+                    <p className="text-sm">{org?.timezone ?? "—"}</p>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
           {/* Staff & roles */}
           <Card>
             <CardHeader>
-              <CardTitle>Staff & roles</CardTitle>
+              <CardTitle>Staff &amp; roles</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* Current members */}
               {staff.length > 0 && (
                 <div className="divide-y rounded-lg border">
                   {staff.map((member) => (
@@ -209,19 +362,44 @@ export default function SettingsPage() {
                         <p className="truncate text-sm font-medium">{member.full_name}</p>
                         <p className="truncate text-xs text-muted-foreground">{member.email}</p>
                       </div>
-                      <Badge tone={member.role === "admin" ? "cyan" : "slate"}>{member.role}</Badge>
+                      <div className="flex items-center gap-2">
+                        <Badge tone={member.role === "admin" ? "cyan" : "slate"}>
+                          {member.role}
+                        </Badge>
+                        {member.status === "inactive" ? (
+                          <Badge tone="slate">inactive</Badge>
+                        ) : (
+                          <button
+                            onClick={() => void handleDeactivate(member.id)}
+                            disabled={deactivating === member.id}
+                            className="text-muted-foreground hover:text-rose-600 disabled:opacity-50"
+                            aria-label={`Deactivate ${member.full_name}`}
+                            title="Deactivate member"
+                          >
+                            {deactivating === member.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <UserMinus className="h-4 w-4" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
 
-              {/* Pending invites */}
               {pendingInvites.length > 0 && (
                 <div>
-                  <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Pending invites</p>
+                  <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">
+                    Pending invites
+                  </p>
                   <div className="divide-y rounded-lg border">
                     {pendingInvites.map((invite) => (
-                      <div key={invite.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <div
+                        key={invite.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2"
+                      >
                         <div className="min-w-0">
                           <p className="truncate text-sm">{invite.email}</p>
                           <p className="text-xs text-muted-foreground">
@@ -231,7 +409,7 @@ export default function SettingsPage() {
                         <div className="flex items-center gap-2">
                           <Badge tone="orange">{invite.role}</Badge>
                           <button
-                            onClick={() => handleRevoke(invite.id)}
+                            onClick={() => void handleRevoke(invite.id)}
                             className="text-muted-foreground hover:text-rose-600"
                             aria-label="Revoke invite"
                           >
@@ -244,13 +422,12 @@ export default function SettingsPage() {
                 </div>
               )}
 
-              {/* Invite form */}
-              <form onSubmit={handleInvite} className="space-y-3 rounded-lg border bg-muted/30 p-4">
+              <form onSubmit={(e) => void handleInvite(e)} className="space-y-3 rounded-lg border bg-muted/30 p-4">
                 <p className="text-sm font-medium">Invite a staff member</p>
                 <div className="flex gap-2">
                   <Input
                     type="email"
-                    placeholder="staff@clinic.com"
+                    placeholder="staff@example.com"
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
                     required
@@ -265,8 +442,10 @@ export default function SettingsPage() {
                     <option value="admin">Admin</option>
                   </select>
                 </div>
-                {error && (
-                  <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
+                {inviteError && (
+                  <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                    {inviteError}
+                  </p>
                 )}
                 {inviteLink && (
                   <div className="rounded-md border bg-background p-3">
@@ -289,6 +468,7 @@ export default function SettingsPage() {
               </form>
             </CardContent>
           </Card>
+
           {/* Disposition codes */}
           <Card>
             <CardHeader>
@@ -307,12 +487,8 @@ export default function SettingsPage() {
                         <p className="font-mono text-xs text-muted-foreground">{c.code}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        {c.triggers_dnc && (
-                          <Badge tone="rose">DNC</Badge>
-                        )}
-                        {c.is_default && (
-                          <Badge tone="slate">default</Badge>
-                        )}
+                        {c.triggers_dnc && <Badge tone="rose">DNC</Badge>}
+                        {c.is_default && <Badge tone="slate">default</Badge>}
                         <button
                           onClick={() => void handleDeleteCode(c.id)}
                           className="text-muted-foreground hover:text-rose-600"
@@ -325,12 +501,13 @@ export default function SettingsPage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  No disposition codes yet. Add one below.
-                </p>
+                <p className="text-sm text-muted-foreground">No disposition codes yet.</p>
               )}
 
-              <form onSubmit={(e) => void handleAddCode(e)} className="space-y-3 rounded-lg border bg-muted/30 p-4">
+              <form
+                onSubmit={(e) => void handleAddCode(e)}
+                className="space-y-3 rounded-lg border bg-muted/30 p-4"
+              >
                 <p className="text-sm font-medium">Add disposition code</p>
                 <div className="flex gap-2">
                   <Input
@@ -358,7 +535,9 @@ export default function SettingsPage() {
                   Automatically add to DNC list when applied
                 </label>
                 {codeError && (
-                  <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{codeError}</p>
+                  <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                    {codeError}
+                  </p>
                 )}
                 <Button type="submit" size="sm" disabled={addingCode}>
                   {addingCode ? "Adding…" : "Add code"}
@@ -378,11 +557,13 @@ export default function SettingsPage() {
               </div>
             </CardHeader>
             <CardContent className="space-y-2">
-              {["WhatsApp — Meta Cloud API", "Appointment sync — PMS", "View event log"].map((row) => (
-                <Button key={row} variant="outline" className="w-full justify-start">
-                  {row}
-                </Button>
-              ))}
+              {["WhatsApp — Meta Cloud API", "Appointment sync — PMS", "View event log"].map(
+                (row) => (
+                  <Button key={row} variant="outline" className="w-full justify-start">
+                    {row}
+                  </Button>
+                )
+              )}
             </CardContent>
           </Card>
 
