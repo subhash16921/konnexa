@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
 import { RefreshButton } from "@/app/(app)/campaigns/[id]/refresh-button";
+import { AutoRefresh } from "./auto-refresh";
 import { DashboardSections, DashboardSectionsSkeleton } from "./dashboard-sections";
 
 export default function DashboardPage() {
@@ -17,6 +18,7 @@ export default function DashboardPage() {
           <RefreshButton />
         </div>
       </div>
+      <AutoRefresh />
       <Suspense fallback={<DashboardSectionsSkeleton />}>
         <DashboardSections />
       </Suspense>

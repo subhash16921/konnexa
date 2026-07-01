@@ -17,6 +17,12 @@ import type { Template } from "@/lib/api";
 const LANGUAGES = ["en", "hi", "es", "fr", "pt", "ar", "id", "ms"];
 const KINDS = ["whatsapp", "sms"];
 
+function approvalTone(status: string): "emerald" | "rose" | "orange" {
+  if (status === "approved") return "emerald";
+  if (status === "rejected") return "rose";
+  return "orange";
+}
+
 function parseVariables(raw: string): Record<string, unknown> | null {
   if (!raw.trim()) return {};
   try {
@@ -201,7 +207,7 @@ function PreviewModal({ template, onClose }: { template: Template; onClose: () =
         <div className="flex gap-2 flex-wrap mb-4">
           <Badge tone="slate">{template.kind}</Badge>
           <Badge tone="slate">{template.language}</Badge>
-          <Badge tone={template.status === "approved" ? "emerald" : "orange"}>{template.status}</Badge>
+          <Badge tone={approvalTone(template.status)}>{template.status}</Badge>
         </div>
         <div className="rounded-lg border bg-muted/30 p-4">
           <p className="whitespace-pre-wrap text-sm leading-6">

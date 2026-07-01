@@ -596,7 +596,11 @@ export function TasksClient({
                     <tr
                       key={task.id}
                       className={`cursor-pointer transition-colors hover:bg-muted/40 ${
-                        selected.has(task.id) ? "bg-blue-50 dark:bg-blue-950/20" : ""
+                        selected.has(task.id)
+                          ? "bg-blue-50 dark:bg-blue-950/20"
+                          : overdue
+                            ? "bg-red-50 dark:bg-red-950/10"
+                            : ""
                       }`}
                       onClick={() => setEditTask(task)}
                     >
