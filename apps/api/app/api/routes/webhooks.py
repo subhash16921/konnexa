@@ -17,6 +17,7 @@ from app.db.session import SessionLocal, set_org_context, system_db_session
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.dialler import CampaignCall, CampaignSession
+from app.models.identity import Membership
 from app.models.messaging import ChannelAccount, Conversation, Message
 from app.models.ops import WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient
@@ -245,18 +246,30 @@ async def twilio_messaging(request: Request) -> Response:
 # Twilio — inbound voice call
 # ---------------------------------------------------------------------------
 
-_INBOUND_CALL_TWIML = """\
-<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Say voice="Polly.Joanna">
-    Thank you for calling. Please hold while we connect you to an agent.
-  </Say>
-  <Pause length="30"/>
-  <Say voice="Polly.Joanna">
-    We were unable to connect your call. Please try again later. Goodbye.
-  </Say>
-  <Hangup/>
-</Response>"""
+CALLS_CH = "org:{}:calls"
+
+
+def _publish_call_update(org_id, call: Call) -> None:
+    """Push a call update to the org's Redis pub/sub channel. Best-effort."""
+    try:
+        payload = {
+            "id": str(call.id),
+            "direction": call.direction,
+            "call_type": call.call_type,
+            "status": call.status,
+            "from_number": call.from_number,
+            "to_number": call.to_number,
+            "duration_seconds": call.duration_seconds,
+            "started_at": call.started_at.isoformat() if call.started_at else None,
+            "ended_at": call.ended_at.isoformat() if call.ended_at else None,
+            "twilio_call_sid": call.twilio_call_sid,
+            "disposition": call.disposition,
+            "notes": None,
+        }
+        import json as _json
+        get_redis().publish(CALLS_CH.format(org_id), _json.dumps(payload))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @router.post("/twilio/voice", response_class=PlainTextResponse)
@@ -297,23 +310,49 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
             contact = _find_or_create_contact(
                 db, organization_id=org_id, channel_type="voice", channel_value=from_number
             )
-            db.add(
-                Call(
-                    organization_id=org_id,
-                    contact_id=contact.id,
-                    channel_account_id=account.id if account else None,
-                    direction="inbound",
-                    call_type="pstn",
-                    status=call_status,
-                    from_number=from_number,
-                    to_number=to_number,
-                    twilio_call_sid=call_sid,
-                    started_at=datetime.now(UTC),
-                )
+            call = Call(
+                organization_id=org_id,
+                contact_id=contact.id,
+                channel_account_id=account.id if account else None,
+                direction="inbound",
+                call_type="pstn",
+                status="ringing",
+                from_number=from_number,
+                to_number=to_number,
+                twilio_call_sid=call_sid,
+                started_at=datetime.now(UTC),
             )
+            db.add(call)
             db.commit()
+            set_org_context(db, org_id)
+            db.refresh(call)
+            _publish_call_update(org_id, call)
 
-    return PlainTextResponse(_INBOUND_CALL_TWIML, media_type="text/xml")
+            # Find an available agent to route to
+            membership = db.scalars(
+                select(Membership).where(
+                    Membership.organization_id == org_id,
+                    Membership.status == "active",
+                    Membership.availability_status == "available",
+                )
+            ).first()
+
+            response = VoiceResponse()
+            if membership:
+                action_url = f"/v1/voice/twiml/inbound/complete?org_id={org_id}"
+                dial = Dial(answer_on_bridge=True, action=action_url, method="POST")
+                dial.client(str(membership.user_id))
+                response.append(dial)
+            else:
+                response.say("All agents are currently unavailable. Please try again later.")
+                response.hangup()
+            return PlainTextResponse(str(response), media_type="text/xml")
+
+    # No matching channel account — reject gracefully
+    response = VoiceResponse()
+    response.say("This number is not in service.")
+    response.hangup()
+    return PlainTextResponse(str(response), media_type="text/xml")
 
 
 # ---------------------------------------------------------------------------
