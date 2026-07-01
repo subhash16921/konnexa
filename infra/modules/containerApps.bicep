@@ -10,8 +10,13 @@ param apiImage string
 @description('Full image reference, e.g. kxacr123.azurecr.io/konnexa-web:latest')
 param webImage string
 
+@description('API runtime identity — used by the API container app and migrate job for ACR pull and KV secrets.')
 param identityId string
 param identityClientId string
+
+@description('Web runtime identity — used only by the web container app for ACR pull. Web has no KV access (no secrets at runtime).')
+param webIdentityId string
+param webIdentityClientId string
 
 @description('Identity used only by the migration job — registered as the Postgres Entra Admin so it can run DDL. Kept separate from the app runtime identity (least-privilege).')
 param pgAdminIdentityId string
@@ -238,7 +243,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   location: location
   identity: {
     type: 'UserAssigned'
-    userAssignedIdentities: { '${identityId}': {} }
+    userAssignedIdentities: { '${webIdentityId}': {} }
   }
   properties: {
     managedEnvironmentId: cae.id
@@ -253,7 +258,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: acrLoginServer
-          identity: identityId
+          identity: webIdentityId
         }
       ]
       secrets: [
@@ -276,6 +281,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
             // App Insights — read at runtime by the server layout component and injected
             // into the client Analytics component (not NEXT_PUBLIC_ so it stays server-side).
             { name: 'APPINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
+            { name: 'AZURE_CLIENT_ID', value: webIdentityClientId }
           ]
           probes: [
             {
