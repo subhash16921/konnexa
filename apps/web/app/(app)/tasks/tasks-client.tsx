@@ -418,7 +418,7 @@ function ConfirmDeleteModal({
       <div className="w-full max-w-sm rounded-xl border bg-background p-6 shadow-xl">
         <h2 className="mb-2 text-base font-semibold">Delete task?</h2>
         <p className="mb-6 text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">"{title}"</span> will be permanently
+          <span className="font-medium text-foreground">&quot;{title}&quot;</span> will be permanently
           deleted.
         </p>
         <div className="flex justify-end gap-2">
