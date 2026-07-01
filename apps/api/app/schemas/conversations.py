@@ -15,6 +15,12 @@ class ConversationCreate(BaseModel):
     priority: str = "normal"
 
 
+class ConversationUpdate(BaseModel):
+    status: str | None = None
+    priority: str | None = None
+    subject: str | None = Field(default=None, max_length=180)
+
+
 class ConversationRead(Timestamped):
     organization_id: uuid.UUID
     contact_id: uuid.UUID

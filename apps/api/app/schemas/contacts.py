@@ -25,6 +25,15 @@ class ContactCreate(BaseModel):
     whatsapp_number: str | None = Field(default=None, max_length=40)
 
 
+class ContactUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=180)
+    given_name: str | None = Field(default=None, max_length=100)
+    family_name: str | None = Field(default=None, max_length=100)
+    lifecycle_stage: str | None = None
+    source: str | None = Field(default=None, max_length=80)
+    consent_status: str | None = None
+
+
 class ContactRead(Timestamped):
     organization_id: uuid.UUID
     display_name: str

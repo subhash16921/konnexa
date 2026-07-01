@@ -71,3 +71,26 @@ class MemberRead(BaseModel):
     full_name: str
     role: str
     status: str
+
+
+class MemberUpdate(BaseModel):
+    role: str | None = Field(default=None, pattern=r"^(admin|staff)$")
+    status: str | None = Field(default=None, pattern=r"^(active|inactive)$")
+
+
+class OrgRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    timezone: str
+    seat_limit: int
+    is_active: bool
+    twilio_status: str
+
+    model_config = {"from_attributes": True}
+
+
+class OrgUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    timezone: str | None = Field(default=None, max_length=80)
+    seat_limit: int | None = Field(default=None, ge=1, le=500)

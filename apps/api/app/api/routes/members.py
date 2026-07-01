@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.identity import Membership, User
-from app.schemas.auth import MemberRead
+from app.schemas.auth import MemberRead, MemberUpdate
 
 router = APIRouter(prefix="/members", tags=["members"])
 
@@ -35,3 +37,57 @@ def list_members(
         )
         for m, u in rows
     ]
+
+
+@router.patch("/{member_id}", response_model=MemberRead)
+def update_member(
+    member_id: uuid.UUID,
+    payload: MemberUpdate,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MemberRead:
+    _, caller = current
+    if caller.role not in ("owner", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only owners and admins can update members",
+        )
+
+    target = db.scalar(
+        select(Membership).where(
+            Membership.id == member_id,
+            Membership.organization_id == caller.organization_id,
+        )
+    )
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
+
+    # Prevent demoting the only owner
+    if payload.role and payload.role != "owner" and target.role == "owner":
+        owner_count = db.scalar(
+            select(Membership).where(
+                Membership.organization_id == caller.organization_id,
+                Membership.role == "owner",
+                Membership.status == "active",
+            )
+        )
+        if owner_count and owner_count.id == target.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot change role of the only owner",
+            )
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(target, field, value)
+    db.commit()
+    db.refresh(target)
+
+    user = db.get(User, target.user_id)
+    return MemberRead(
+        id=str(target.id),
+        user_id=str(target.user_id),
+        email=user.email if user else "",
+        full_name=user.full_name if user else "",
+        role=target.role,
+        status=target.status,
+    )

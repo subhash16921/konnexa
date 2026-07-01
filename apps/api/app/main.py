@@ -21,11 +21,13 @@ from app.api.routes import (
     campaigns,
     contacts,
     conversations,
+    dashboard,
     dialler,
     health,
     invites,
     members,
     numbers,
+    organizations,
     tasks,
     templates,
     voice,
@@ -162,3 +164,5 @@ app.include_router(dialler.router, prefix="/v1")
 app.include_router(calls.router, prefix="/v1")
 app.include_router(voice.router, prefix="/v1")
 app.include_router(webhooks.router, prefix="/v1")
+app.include_router(organizations.router, prefix="/v1")
+app.include_router(dashboard.router, prefix="/v1")

@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -13,14 +13,25 @@ from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.templates import Template
 from app.schemas.common import decode_cursor
-from app.schemas.templates import TemplateCreate, TemplateRead
+from app.schemas.templates import TemplateCreate, TemplateRead, TemplateUpdate
 
 router = APIRouter(prefix="/templates", tags=["templates"])
 
 _CACHE_KEY = "cache:templates:{}"
 
-
 _DEFAULT_LIMIT = 50
+
+
+@router.get("/{template_id}", response_model=TemplateRead)
+def get_template(
+    template_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> Template:
+    template = db.get(Template, template_id)
+    if not template or template.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
+    return template
 
 
 @router.get("", response_model=list[TemplateRead])
@@ -85,3 +96,37 @@ def create_template(
     db.refresh(template)
     cache_bust(r, _CACHE_KEY.format(organization_id))
     return template
+
+
+@router.patch("/{template_id}", response_model=TemplateRead)
+def update_template(
+    template_id: uuid.UUID,
+    payload: TemplateUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> Template:
+    template = db.get(Template, template_id)
+    if not template or template.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(template, field, value)
+    db.commit()
+    db.refresh(template)
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return template
+
+
+@router.delete("/{template_id}", status_code=204)
+def delete_template(
+    template_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    template = db.get(Template, template_id)
+    if not template or template.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
+    db.delete(template)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))

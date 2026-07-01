@@ -14,7 +14,7 @@ from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.crm import Task
 from app.schemas.common import decode_cursor
-from app.schemas.tasks import TaskCreate, TaskRead, TaskStatusUpdate
+from app.schemas.tasks import TaskCreate, TaskRead, TaskStatusUpdate, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -38,13 +38,17 @@ _DEFAULT_LIMIT = 50
 
 @router.get("", response_model=list[TaskRead])
 def list_tasks(
+    task_status: str | None = Query(default=None, alias="status"),
+    priority: str | None = Query(default=None),
+    assigned_to: uuid.UUID | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    use_cache = after is None and limit == _DEFAULT_LIMIT
+    has_filters = any([task_status, priority, assigned_to])
+    use_cache = not has_filters and after is None and limit == _DEFAULT_LIMIT
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
@@ -56,6 +60,12 @@ def list_tasks(
         .order_by(Task.due_at.asc().nullslast(), Task.created_at.desc(), Task.id.desc())
         .limit(limit)
     )
+    if task_status:
+        stmt = stmt.where(Task.status == task_status)
+    if priority:
+        stmt = stmt.where(Task.priority == priority)
+    if assigned_to:
+        stmt = stmt.where(Task.assigned_to_user_id == assigned_to)
 
     if after:
         try:
@@ -63,7 +73,6 @@ def list_tasks(
             cursor_ca = datetime.fromisoformat(ca_val).replace(tzinfo=UTC)
             cursor_id = uuid.UUID(id_val)
             if du_val is None:
-                # cursor is in the NULLS LAST section (no due_at)
                 stmt = stmt.where(
                     and_(
                         Task.due_at.is_(None),
@@ -115,6 +124,25 @@ def create_task(
     return task
 
 
+@router.patch("/{task_id}", response_model=TaskRead)
+def update_task(
+    task_id: uuid.UUID,
+    payload: TaskUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> Task:
+    task = db.get(Task, task_id)
+    if not task or task.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(task, field, value)
+    db.commit()
+    db.refresh(task)
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return task
+
+
 @router.patch("/{task_id}/status", response_model=TaskRead)
 def update_task_status(
     task_id: uuid.UUID,
@@ -132,3 +160,18 @@ def update_task_status(
     db.refresh(task)
     cache_bust(r, _CACHE_KEY.format(organization_id))
     return task
+
+
+@router.delete("/{task_id}", status_code=204)
+def delete_task(
+    task_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    task = db.get(Task, task_id)
+    if not task or task.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    db.delete(task)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))

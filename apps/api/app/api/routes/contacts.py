@@ -12,9 +12,14 @@ from app.api.deps import get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
-from app.models.crm import Contact, ContactChannel
+from app.models.calls import Call
+from app.models.crm import Contact, ContactChannel, Task
+from app.models.messaging import Conversation
+from app.schemas.calls import CallRead
 from app.schemas.common import decode_cursor
-from app.schemas.contacts import ContactCreate, ContactRead
+from app.schemas.contacts import ContactCreate, ContactRead, ContactUpdate
+from app.schemas.conversations import ConversationRead
+from app.schemas.tasks import TaskRead
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
 
@@ -29,7 +34,11 @@ def get_contact(
 ) -> Contact:
     contact = db.scalar(
         select(Contact)
-        .where(Contact.id == contact_id, Contact.organization_id == organization_id)
+        .where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
         .options(selectinload(Contact.channels))
     )
     if not contact:
@@ -43,13 +52,17 @@ _DEFAULT_LIMIT = 50
 @router.get("", response_model=list[ContactRead])
 def list_contacts(
     q: str | None = Query(default=None),
+    lifecycle_stage: str | None = Query(default=None),
+    consent_status: str | None = Query(default=None),
+    source: str | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    use_cache = not q and after is None and limit == _DEFAULT_LIMIT
+    has_filters = any([q, lifecycle_stage, consent_status, source])
+    use_cache = not has_filters and after is None and limit == _DEFAULT_LIMIT
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
@@ -57,13 +70,19 @@ def list_contacts(
 
     stmt = (
         select(Contact)
-        .where(Contact.organization_id == organization_id)
+        .where(Contact.organization_id == organization_id, Contact.deleted_at.is_(None))
         .options(selectinload(Contact.channels))
         .order_by(Contact.updated_at.desc(), Contact.id.desc())
         .limit(limit)
     )
     if q:
         stmt = stmt.where(Contact.display_name.ilike(f"%{q}%"))
+    if lifecycle_stage:
+        stmt = stmt.where(Contact.lifecycle_stage == lifecycle_stage)
+    if consent_status:
+        stmt = stmt.where(Contact.consent_status == consent_status)
+    if source:
+        stmt = stmt.where(Contact.source == source)
 
     if after:
         try:
@@ -136,3 +155,141 @@ def create_contact(
     db.refresh(contact)
     cache_bust(r, _CACHE_KEY.format(organization_id))
     return contact
+
+
+@router.patch("/{contact_id}", response_model=ContactRead)
+def update_contact(
+    contact_id: uuid.UUID,
+    payload: ContactUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> Contact:
+    contact = db.scalar(
+        select(Contact)
+        .where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
+        .options(selectinload(Contact.channels))
+    )
+    if not contact:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(contact, field, value)
+    db.commit()
+    db.refresh(contact)
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return contact
+
+
+@router.delete("/{contact_id}", status_code=204)
+def delete_contact(
+    contact_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    contact = db.scalar(
+        select(Contact).where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
+    )
+    if not contact:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+    contact.deleted_at = datetime.now(UTC)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+
+
+# ── Contact sub-resources ──────────────────────────────────────────────────────
+
+
+@router.get("/{contact_id}/calls", response_model=list[CallRead])
+def list_contact_calls(
+    contact_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Call]:
+    _assert_contact(contact_id, organization_id, db)
+    calls = list(
+        db.scalars(
+            select(Call)
+            .where(Call.organization_id == organization_id, Call.contact_id == contact_id)
+            .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
+            .limit(limit)
+        )
+    )
+    # Resolve contact name (same batch pattern as calls route)
+    numbers = {(c.from_number if c.direction == "inbound" else c.to_number) for c in calls}
+    numbers.discard(None)
+    name_map: dict[str, str] = {}
+    if numbers:
+        rows = db.execute(
+            select(ContactChannel.channel_value, Contact.display_name)
+            .join(Contact, Contact.id == ContactChannel.contact_id)
+            .where(
+                ContactChannel.organization_id == organization_id,
+                ContactChannel.channel_value.in_(numbers),
+            )
+        ).all()
+        name_map = {cv: dn for cv, dn in rows}
+    for c in calls:
+        party = c.from_number if c.direction == "inbound" else c.to_number
+        c._contact_name = name_map.get(party)
+    return calls
+
+
+@router.get("/{contact_id}/tasks", response_model=list[TaskRead])
+def list_contact_tasks(
+    contact_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Task]:
+    _assert_contact(contact_id, organization_id, db)
+    return list(
+        db.scalars(
+            select(Task)
+            .where(Task.organization_id == organization_id, Task.contact_id == contact_id)
+            .order_by(Task.due_at.asc().nullslast(), Task.created_at.desc())
+            .limit(limit)
+        )
+    )
+
+
+@router.get("/{contact_id}/conversations", response_model=list[ConversationRead])
+def list_contact_conversations(
+    contact_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Conversation]:
+    _assert_contact(contact_id, organization_id, db)
+    return list(
+        db.scalars(
+            select(Conversation)
+            .where(
+                Conversation.organization_id == organization_id,
+                Conversation.contact_id == contact_id,
+            )
+            .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
+            .limit(limit)
+        )
+    )
+
+
+def _assert_contact(contact_id: uuid.UUID, organization_id: uuid.UUID, db: Session) -> None:
+    exists = db.scalar(
+        select(Contact.id).where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
+    )
+    if not exists:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")

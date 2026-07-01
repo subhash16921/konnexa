@@ -19,6 +19,7 @@ from app.schemas.common import decode_cursor
 from app.schemas.conversations import (
     ConversationCreate,
     ConversationRead,
+    ConversationUpdate,
     MessageCreate,
     MessageRead,
 )
@@ -115,15 +116,43 @@ def list_messages(
 _CONV_DEFAULT_LIMIT = 50
 
 
+@router.patch("/{conversation_id}", response_model=ConversationRead)
+def update_conversation(
+    conversation_id: uuid.UUID,
+    payload: ConversationUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> Conversation:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(conversation, field, value)
+    db.commit()
+    db.refresh(conversation)
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return conversation
+
+
 @router.get("", response_model=list[ConversationRead])
 def list_conversations(
+    conv_status: str | None = Query(default=None, alias="status"),
+    channel_type: str | None = Query(default=None),
+    priority: str | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_CONV_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    use_cache = after is None and limit == _CONV_DEFAULT_LIMIT
+    has_filters = any([conv_status, channel_type, priority])
+    use_cache = not has_filters and after is None and limit == _CONV_DEFAULT_LIMIT
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
@@ -136,6 +165,12 @@ def list_conversations(
         .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
         .limit(limit)
     )
+    if conv_status:
+        stmt = stmt.where(Conversation.status == conv_status)
+    if channel_type:
+        stmt = stmt.where(Conversation.channel_type == channel_type)
+    if priority:
+        stmt = stmt.where(Conversation.priority == priority)
 
     if after:
         try:

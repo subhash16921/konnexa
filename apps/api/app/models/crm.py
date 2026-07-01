@@ -30,6 +30,7 @@ class Contact(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     source: Mapped[str | None] = mapped_column(String(80))
     consent_status: Mapped[str] = mapped_column(String(40), nullable=False, default="unknown")
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     channels: Mapped[list[ContactChannel]] = relationship(back_populates="contact")
 
