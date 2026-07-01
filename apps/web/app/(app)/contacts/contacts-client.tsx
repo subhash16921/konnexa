@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  ClipboardList,
   FilePlus2,
   Filter,
   MessageSquareText,
@@ -388,148 +389,134 @@ function EditContactModal({
   );
 }
 
-// ── History tabs ──────────────────────────────────────────────────────────────
+// ── Activity timeline ─────────────────────────────────────────────────────────
 
-type HistoryTab = "calls" | "tasks" | "conversations";
+type TimelineEvent =
+  | { kind: "call"; data: Call; ts: string }
+  | { kind: "task"; data: Task; ts: string }
+  | { kind: "conversation"; data: Conversation; ts: string };
+
+function TimelineIcon({ kind }: { kind: TimelineEvent["kind"] }) {
+  if (kind === "call")
+    return (
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950">
+        <Phone className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+      </div>
+    );
+  if (kind === "task")
+    return (
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-950">
+        <ClipboardList className="h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
+      </div>
+    );
+  return (
+    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950">
+      <MessageSquareText className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+    </div>
+  );
+}
 
 function HistoryPanel({ contactId }: { contactId: string }) {
-  const [tab, setTab] = useState<HistoryTab>("calls");
-  const [calls, setCalls] = useState<Call[] | null>(null);
-  const [tasks, setTasks] = useState<Task[] | null>(null);
-  const [convos, setConvos] = useState<Conversation[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [events, setEvents] = useState<TimelineEvent[] | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    setEvents(null);
+    setLoading(true);
     let cancelled = false;
-    async function load() {
-      setLoading(true);
-      try {
-        if (tab === "calls" && calls === null) {
-          const res = await fetch(`/api/contacts/${contactId}/calls`);
-          if (!cancelled && res.ok) setCalls(await res.json());
-        } else if (tab === "tasks" && tasks === null) {
-          const res = await fetch(`/api/contacts/${contactId}/tasks`);
-          if (!cancelled && res.ok) setTasks(await res.json());
-        } else if (tab === "conversations" && convos === null) {
-          const res = await fetch(`/api/contacts/${contactId}/conversations`);
-          if (!cancelled && res.ok) setConvos(await res.json());
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    load();
+
+    Promise.all([
+      fetch(`/api/contacts/${contactId}/calls`).then((r) => r.ok ? r.json() : []),
+      fetch(`/api/contacts/${contactId}/tasks`).then((r) => r.ok ? r.json() : []),
+      fetch(`/api/contacts/${contactId}/conversations`).then((r) => r.ok ? r.json() : []),
+    ])
+      .then(([calls, tasks, convos]: [Call[], Task[], Conversation[]]) => {
+        if (cancelled) return;
+        const items: TimelineEvent[] = [
+          ...calls.map((c) => ({ kind: "call" as const, data: c, ts: c.started_at ?? c.ended_at ?? "" })),
+          ...tasks.map((t) => ({ kind: "task" as const, data: t, ts: t.due_at ?? t.created_at })),
+          ...convos.map((c) => ({
+            kind: "conversation" as const,
+            data: c,
+            ts: c.last_message_at ?? c.created_at,
+          })),
+        ];
+        items.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
+        setEvents(items);
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+
     return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, contactId]);
-
-  // Reset when contact changes
-  useEffect(() => {
-    setCalls(null);
-    setTasks(null);
-    setConvos(null);
-    setTab("calls");
   }, [contactId]);
-
-  const tabs: { key: HistoryTab; label: string }[] = [
-    { key: "calls", label: "Calls" },
-    { key: "tasks", label: "Tasks" },
-    { key: "conversations", label: "Conversations" },
-  ];
 
   return (
     <Card>
-      <CardHeader className="pb-0">
-        <div className="flex gap-1 border-b -mx-6 px-6" role="tablist">
-          {tabs.map(({ key, label: lbl }) => (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={cn(
-                "pb-3 px-1 text-sm font-medium border-b-2 transition-colors",
-                tab === key
-                  ? "border-primary text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
+      <CardHeader>
+        <CardTitle className="text-sm">Activity timeline</CardTitle>
       </CardHeader>
-      <CardContent className="pt-4">
-        {loading && (
-          <div className="space-y-2">
-            {[...Array(3)].map((_, i) => (
-              <div key={i} className="h-10 animate-pulse rounded-md bg-muted" />
+      <CardContent>
+        {loading ? (
+          <div className="space-y-3">
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="flex gap-3">
+                <div className="h-7 w-7 animate-pulse rounded-full bg-muted" />
+                <div className="flex-1 space-y-1.5 pt-1">
+                  <div className="h-3.5 w-32 animate-pulse rounded bg-muted" />
+                  <div className="h-3 w-20 animate-pulse rounded bg-muted" />
+                </div>
+              </div>
             ))}
           </div>
-        )}
+        ) : !events || events.length === 0 ? (
+          <p className="py-4 text-center text-sm text-muted-foreground">No activity yet</p>
+        ) : (
+          <div className="relative space-y-4">
+            {/* Vertical line */}
+            <div className="absolute left-3.5 top-0 h-full w-px bg-border" aria-hidden="true" />
+            {events.map((event, idx) => {
+              const dateStr = new Date(event.ts).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              });
 
-        {!loading && tab === "calls" && (
-          calls === null || calls.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">No calls yet</p>
-          ) : (
-            <div className="divide-y">
-              {calls.map((c) => (
-                <div key={c.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <div className="flex items-center gap-2">
-                    <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="capitalize">{c.direction}</span>
-                    <span className="text-muted-foreground">·</span>
-                    <span className={cn("capitalize", c.status === "completed" ? "text-emerald-600" : "text-muted-foreground")}>{c.status}</span>
-                  </div>
-                  <div className="text-right text-xs text-muted-foreground">
-                    {c.started_at ? new Date(c.started_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}
-                    {c.duration_seconds != null && (
-                      <span className="ml-1">· {Math.floor(c.duration_seconds / 60)}m {c.duration_seconds % 60}s</span>
-                    )}
+              let title = "";
+              let subtitle = "";
+
+              if (event.kind === "call") {
+                const c = event.data;
+                const statusLabel = c.status === "ringing" ? "missed" : c.status;
+                title = `${c.direction === "inbound" ? "Inbound" : "Outbound"} call · ${statusLabel}`;
+                subtitle = c.duration_seconds != null
+                  ? `${Math.floor(c.duration_seconds / 60)}m ${c.duration_seconds % 60}s`
+                  : "";
+              } else if (event.kind === "task") {
+                const t = event.data;
+                title = t.title;
+                subtitle = `${t.status} · ${t.priority} priority`;
+              } else {
+                const c = event.data;
+                title = c.subject ?? `${c.channel_type} conversation`;
+                subtitle = c.status;
+              }
+
+              return (
+                <div key={`${event.kind}-${event.data.id}-${idx}`} className="relative flex gap-3 pl-1">
+                  <TimelineIcon kind={event.kind} />
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <p className="truncate text-sm font-medium">{title}</p>
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                      {subtitle && <span>{subtitle}</span>}
+                      {subtitle && <span>·</span>}
+                      <span>{dateStr}</span>
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
-          )
-        )}
-
-        {!loading && tab === "tasks" && (
-          tasks === null || tasks.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">No tasks assigned</p>
-          ) : (
-            <div className="divide-y">
-              {tasks.map((t) => (
-                <div key={t.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", t.status === "completed" ? "bg-emerald-500" : t.priority === "high" || t.priority === "urgent" ? "bg-rose-500" : "bg-amber-400")} />
-                    <span className={cn("truncate", t.status === "completed" && "line-through text-muted-foreground")}>{t.title}</span>
-                  </div>
-                  <span className="shrink-0 text-xs text-muted-foreground">{formatDue(t.due_at)}</span>
-                </div>
-              ))}
-            </div>
-          )
-        )}
-
-        {!loading && tab === "conversations" && (
-          convos === null || convos.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">No conversations yet</p>
-          ) : (
-            <div className="divide-y">
-              {convos.map((c) => (
-                <div key={c.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <MessageSquareText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{c.subject ?? c.channel_type}</span>
-                    <span className={cn("shrink-0 text-xs capitalize", c.status === "open" ? "text-emerald-600" : "text-muted-foreground")}>{c.status}</span>
-                  </div>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {c.last_message_at ? new Date(c.last_message_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )
+              );
+            })}
+          </div>
         )}
       </CardContent>
     </Card>

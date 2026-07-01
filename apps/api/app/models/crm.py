@@ -67,6 +67,7 @@ class Note(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_notes_contact_id", "contact_id"),
         Index("ix_notes_organization_id", "organization_id"),
+        Index("ix_notes_conversation_id", "conversation_id"),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -74,6 +75,9 @@ class Note(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     contact_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
     )
     author_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id")

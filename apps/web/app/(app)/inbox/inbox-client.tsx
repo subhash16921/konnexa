@@ -5,19 +5,35 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  ClipboardList,
   Clock3,
+  ExternalLink,
+  Lock,
   MessageSquarePlus,
   Send,
   X,
 } from "lucide-react";
 
-import type { Contact, Conversation, Message } from "@/lib/api";
+import type { Contact, Conversation, Message, Task } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+
+// ── types ──────────────────────────────────────────────────────────────────
+
+type Note = {
+  id: string;
+  body: string;
+  created_at: string;
+  author_user_id?: string | null;
+};
+
+type ThreadItem =
+  | { kind: "message"; data: Message; ts: string }
+  | { kind: "note"; data: Note; ts: string };
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -48,6 +64,30 @@ function formatDate(iso: string) {
   return isToday
     ? formatTime(iso)
     : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function formatDueShort(iso: string | null): string {
+  if (!iso) return "No due date";
+  const d = new Date(iso);
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrowStart = new Date(todayStart.getTime() + 86_400_000);
+  if (d < now) return "Overdue";
+  if (d < tomorrowStart) return "Due today";
+  if (d < new Date(tomorrowStart.getTime() + 86_400_000)) return "Due tomorrow";
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function mergeThread(messages: Message[], notes: Note[]): ThreadItem[] {
+  const items: ThreadItem[] = [
+    ...messages.map((m) => ({
+      kind: "message" as const,
+      data: m,
+      ts: m.sent_at ?? m.created_at,
+    })),
+    ...notes.map((n) => ({ kind: "note" as const, data: n, ts: n.created_at })),
+  ];
+  return items.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
 }
 
 // ── message status icon ────────────────────────────────────────────────────
@@ -281,6 +321,109 @@ function NewConversationModal({
   );
 }
 
+// ── contact sidebar ────────────────────────────────────────────────────────
+
+function ContactSidebar({ contact }: { contact: Contact }) {
+  const [tasks, setTasks] = useState<Task[]>([]);
+
+  useEffect(() => {
+    fetch(`/api/contacts/${contact.id}/tasks`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data: Task[]) => setTasks(data.filter((t) => t.status !== "completed")))
+      .catch(() => {});
+  }, [contact.id]);
+
+  return (
+    <div className="space-y-3 p-4">
+      {/* Identity */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{contact.display_name}</p>
+          <p className="text-sm capitalize text-muted-foreground">{contact.lifecycle_stage}</p>
+        </div>
+        <a
+          href={`/contacts`}
+          aria-label="Open contact record"
+          className="shrink-0 text-muted-foreground hover:text-foreground"
+        >
+          <ExternalLink className="h-4 w-4" />
+        </a>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        <Badge tone={contact.lifecycle_stage === "lead" ? "cyan" : "emerald"}>
+          {contact.lifecycle_stage}
+        </Badge>
+        <Badge tone="slate">Consent: {contact.consent_status.replace("_", " ")}</Badge>
+        {contact.source && <Badge tone="slate">{contact.source}</Badge>}
+      </div>
+
+      {/* Channels */}
+      {contact.channels.length > 0 && (
+        <div className="rounded-lg border bg-muted/30 p-3">
+          <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Channel</p>
+          <div className="space-y-1">
+            {contact.channels.map((ch) => (
+              <div key={ch.id} className="flex items-center gap-2 text-sm">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                <span className="truncate text-xs">
+                  {ch.channel_type} · {ch.channel_value}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Open tasks */}
+      <div className="rounded-lg border bg-muted/30 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-xs font-medium uppercase text-muted-foreground">Open tasks</p>
+          {tasks.length > 0 && (
+            <Badge tone={tasks.some((t) => t.priority === "high") ? "rose" : "orange"}>
+              {tasks.length}
+            </Badge>
+          )}
+        </div>
+        {tasks.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No open tasks</p>
+        ) : (
+          <div className="space-y-2">
+            {tasks.slice(0, 3).map((t) => (
+              <div key={t.id} className="flex items-start gap-2">
+                <ClipboardList className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium">{t.title}</p>
+                  <p
+                    className={cn(
+                      "text-[11px]",
+                      t.due_at && new Date(t.due_at) < new Date()
+                        ? "text-rose-600"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {formatDueShort(t.due_at)}
+                  </p>
+                </div>
+                {t.priority === "high" && (
+                  <Badge tone="rose" className="ml-auto shrink-0 text-[10px]">
+                    high
+                  </Badge>
+                )}
+              </div>
+            ))}
+            {tasks.length > 3 && (
+              <a href="/tasks" className="block text-[11px] text-muted-foreground hover:text-foreground">
+                +{tasks.length - 3} more →
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── main client ────────────────────────────────────────────────────────────
 
 export function InboxClient({
@@ -297,7 +440,9 @@ export function InboxClient({
     initialConversations[0]?.id ?? null,
   );
   const [messages, setMessages] = useState<Message[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
   const [draft, setDraft] = useState("");
+  const [composeMode, setComposeMode] = useState<"reply" | "note">("reply");
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [sending, setSending] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -306,7 +451,6 @@ export function InboxClient({
   const filtersRef = useRef(filters);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Keep filtersRef in sync without making fetchConversations depend on filters state
   useEffect(() => {
     filtersRef.current = filters;
   }, [filters]);
@@ -325,13 +469,11 @@ export function InboxClient({
     }
   }, []);
 
-  // Debounced fetch on filter change
   useEffect(() => {
     const t = setTimeout(() => fetchConversations(true), 300);
     return () => clearTimeout(t);
   }, [filters, fetchConversations]);
 
-  // 30s background poll
   useEffect(() => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(() => fetchConversations(false), 30_000);
@@ -340,27 +482,35 @@ export function InboxClient({
     };
   }, [fetchConversations]);
 
-  // Load messages when conversation selected
+  // Load messages + notes when conversation selected
   useEffect(() => {
     if (!selectedId) return;
     setLoadingMsgs(true);
-    fetch(`/api/conversations/${selectedId}/messages`)
-      .then((r) => r.json())
-      .then((data) => setMessages(data))
+    setMessages([]);
+    setNotes([]);
+    Promise.all([
+      fetch(`/api/conversations/${selectedId}/messages`).then((r) => r.ok ? r.json() : []),
+      fetch(`/api/conversations/${selectedId}/notes`).then((r) => r.ok ? r.json() : []),
+    ])
+      .then(([msgs, nts]) => {
+        setMessages(msgs);
+        setNotes(nts);
+      })
       .finally(() => setLoadingMsgs(false));
   }, [selectedId]);
 
-  // Auto-scroll to bottom on new messages
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, notes]);
 
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
   const activeContact = selected
     ? initialContacts.find((c) => c.id === selected.contact_id) ?? null
     : null;
 
-  async function sendMessage() {
+  const threadItems = mergeThread(messages, notes);
+
+  async function sendReply() {
     if (!draft.trim() || !selectedId || sending) return;
     setSending(true);
     const body = draft.trim();
@@ -372,16 +522,42 @@ export function InboxClient({
         body: JSON.stringify({ conversation_id: selectedId, body, direction: "outbound" }),
       });
       if (res.ok) {
-        const msg = await res.json();
+        const msg: Message = await res.json();
         setMessages((prev) => [...prev, msg]);
         setConversations((prev) =>
-          prev.map((c) =>
-            c.id === selectedId ? { ...c, last_message_at: msg.created_at } : c,
-          ),
+          prev.map((c) => (c.id === selectedId ? { ...c, last_message_at: msg.created_at } : c)),
         );
       }
     } finally {
       setSending(false);
+    }
+  }
+
+  async function sendNote() {
+    if (!draft.trim() || !selectedId || sending) return;
+    setSending(true);
+    const body = draft.trim();
+    setDraft("");
+    try {
+      const res = await fetch(`/api/conversations/${selectedId}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body }),
+      });
+      if (res.ok) {
+        const note: Note = await res.json();
+        setNotes((prev) => [...prev, note]);
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleSend() {
+    if (composeMode === "note") {
+      void sendNote();
+    } else {
+      void sendReply();
     }
   }
 
@@ -404,114 +580,85 @@ export function InboxClient({
     }
   }
 
-  function handleCreated(conv: Conversation) {
-    setConversations((prev) => [conv, ...prev]);
-    setSelectedId(conv.id);
-    setMessages([]);
-    setShowModal(false);
-  }
-
-  const listLabel =
-    filters.status === "open"
-      ? "Open"
-      : filters.status === "resolved"
-        ? "Resolved"
-        : "All";
-
   return (
     <>
-      {showModal && (
-        <NewConversationModal
-          contacts={initialContacts}
-          onClose={() => setShowModal(false)}
-          onCreated={handleCreated}
-        />
-      )}
-
-      <div className="mb-5 flex items-center justify-between gap-3">
+      <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-normal">Inbox</h1>
-        <Button onClick={() => setShowModal(true)}>
+        <Button size="sm" onClick={() => setShowModal(true)}>
           <MessageSquarePlus className="h-4 w-4" />
           New conversation
         </Button>
       </div>
 
-      <div className="grid min-h-[calc(100vh-9rem)] gap-4 xl:grid-cols-[300px_1fr_280px]">
+      {showModal && (
+        <NewConversationModal
+          contacts={initialContacts}
+          onClose={() => setShowModal(false)}
+          onCreated={(conv) => {
+            setConversations((prev) => [conv, ...prev]);
+            setSelectedId(conv.id);
+            setShowModal(false);
+          }}
+        />
+      )}
+
+      <div className="grid h-[calc(100vh-9rem)] gap-4 xl:grid-cols-[280px_1fr_260px]">
         {/* Left: conversation list */}
-        <Card className="overflow-hidden">
-          <FilterBar filters={filters} onChange={(p) => setFilters((prev) => ({ ...prev, ...p }))} />
-
-          <div className="border-b px-4 py-2.5">
-            <h2 className="text-xs font-semibold uppercase text-muted-foreground">
-              {listLabel}
-              {!loadingConvs && conversations.length > 0 && (
-                <span className="ml-1">({conversations.length})</span>
-              )}
-            </h2>
-          </div>
-
-          {loadingConvs ? (
-            <ConvSkeleton />
-          ) : conversations.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-              <p className="text-sm text-muted-foreground">No conversations</p>
-              {(filters.status || filters.channel_type) && (
-                <button
-                  onClick={() => setFilters({ status: "", channel_type: "" })}
-                  className="text-xs text-primary hover:underline"
-                >
-                  Clear filters
-                </button>
-              )}
-            </div>
-          ) : (
-            <div role="list" className="divide-y overflow-y-auto">
-              {conversations.map((conv) => {
-                const name = conv.contact_display_name ?? conv.subject ?? "Unknown";
-                return (
-                  <button
-                    key={conv.id}
-                    aria-pressed={selectedId === conv.id}
-                    aria-label={name}
-                    onClick={() => setSelectedId(conv.id)}
-                    className={cn(
-                      "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted",
-                      selectedId === conv.id && "bg-muted",
-                    )}
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
-                    >
-                      {initials(name)}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="truncate text-sm font-semibold">{name}</p>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">
-                          {conv.last_message_at ? formatDate(conv.last_message_at) : "—"}
-                        </span>
-                      </div>
-                      {conv.subject && (
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {conv.subject}
-                        </p>
+        <Card className="flex flex-col overflow-hidden">
+          <FilterBar filters={filters} onChange={(f) => setFilters((prev) => ({ ...prev, ...f }))} />
+          <div className="flex-1 overflow-y-auto">
+            {loadingConvs ? (
+              <ConvSkeleton />
+            ) : conversations.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                No conversations match these filters.
+              </p>
+            ) : (
+              <div className="divide-y">
+                {conversations.map((conv) => {
+                  const name = conv.contact_display_name ?? conv.subject ?? "Unknown";
+                  const ini = initials(name);
+                  const isSelected = conv.id === selectedId;
+                  return (
+                    <button
+                      key={conv.id}
+                      onClick={() => setSelectedId(conv.id)}
+                      aria-pressed={isSelected}
+                      aria-label={name}
+                      className={cn(
+                        "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60",
+                        isSelected && "bg-muted",
                       )}
-                      <div className="mt-1.5 flex gap-1.5">
-                        <Badge tone={conv.status === "open" ? "cyan" : "slate"}>
-                          {conv.status}
-                        </Badge>
-                        <Badge tone="slate">{conv.channel_type}</Badge>
-                        {conv.priority !== "normal" && (
-                          <Badge tone="orange">{conv.priority}</Badge>
-                        )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+                      >
+                        {ini}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-1">
+                          <span className="truncate text-sm font-medium">{name}</span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                            {conv.last_message_at ? formatDate(conv.last_message_at) : ""}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex gap-1.5">
+                          <Badge tone={conv.status === "open" ? "cyan" : "slate"}>
+                            {conv.status}
+                          </Badge>
+                          <Badge tone="slate">{conv.channel_type}</Badge>
+                          {conv.priority !== "normal" && (
+                            <Badge tone="orange">{conv.priority}</Badge>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </Card>
 
         {/* Middle: message thread */}
@@ -537,15 +684,12 @@ export function InboxClient({
                 disabled={togglingStatus}
                 className="shrink-0"
               >
-                {togglingStatus
-                  ? "…"
-                  : selected.status === "open"
-                    ? "Resolve"
-                    : "Reopen"}
+                {togglingStatus ? "…" : selected.status === "open" ? "Resolve" : "Reopen"}
               </Button>
             )}
           </div>
 
+          {/* Thread */}
           <div className="flex-1 space-y-3 overflow-y-auto bg-muted/10 p-4">
             {!selected ? (
               <p className="text-center text-sm text-muted-foreground">
@@ -554,86 +698,166 @@ export function InboxClient({
             ) : loadingMsgs ? (
               <div className="space-y-3">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className={cn("flex", i % 2 === 0 ? "justify-end" : "justify-start")}
-                  >
+                  <div key={i} className={cn("flex", i % 2 === 0 ? "justify-end" : "justify-start")}>
                     <div className="h-10 w-48 animate-pulse rounded-2xl bg-muted" />
                   </div>
                 ))}
               </div>
-            ) : messages.length === 0 ? (
+            ) : threadItems.length === 0 ? (
               <p className="text-center text-sm text-muted-foreground">
                 No messages yet — send the first one.
               </p>
             ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={cn(
-                    "flex",
-                    msg.direction === "outbound" ? "justify-end" : "justify-start",
-                  )}
-                >
+              threadItems.map((item) => {
+                if (item.kind === "note") {
+                  return (
+                    <div key={item.data.id} className="flex justify-center">
+                      <div className="w-full max-w-[90%] rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-800 dark:bg-amber-950/40">
+                        <div className="mb-1.5 flex items-center gap-1.5">
+                          <Lock className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                            Internal note
+                          </span>
+                        </div>
+                        <p className="text-sm leading-relaxed text-foreground">{item.data.body}</p>
+                        <p className="mt-1 text-right text-[11px] text-amber-600/70">
+                          {formatTime(item.data.created_at)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const msg = item.data;
+                return (
                   <div
+                    key={msg.id}
                     className={cn(
-                      "max-w-[72%] rounded-2xl px-4 py-2 text-sm",
-                      msg.direction === "outbound"
-                        ? "rounded-br-sm bg-primary text-primary-foreground"
-                        : "rounded-bl-sm border bg-background",
+                      "flex",
+                      msg.direction === "outbound" ? "justify-end" : "justify-start",
                     )}
                   >
-                    <p className="leading-relaxed">{msg.body}</p>
                     <div
                       className={cn(
-                        "mt-1 flex items-center justify-end gap-1 text-[11px]",
+                        "max-w-[72%] rounded-2xl px-4 py-2 text-sm",
                         msg.direction === "outbound"
-                          ? "text-primary-foreground/70"
-                          : "text-muted-foreground",
+                          ? "rounded-br-sm bg-primary text-primary-foreground"
+                          : "rounded-bl-sm border bg-background",
                       )}
                     >
-                      <span>
-                        {msg.sent_at ? formatTime(msg.sent_at) : formatTime(msg.created_at)}
-                      </span>
-                      {msg.direction === "outbound" && <MsgStatusIcon status={msg.status} />}
+                      <p className="leading-relaxed">{msg.body}</p>
+                      <div
+                        className={cn(
+                          "mt-1 flex items-center justify-end gap-1 text-[11px]",
+                          msg.direction === "outbound"
+                            ? "text-primary-foreground/70"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        <span>
+                          {msg.sent_at ? formatTime(msg.sent_at) : formatTime(msg.created_at)}
+                        </span>
+                        {msg.direction === "outbound" && <MsgStatusIcon status={msg.status} />}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
             <div ref={bottomRef} />
           </div>
 
-          <div className="border-t bg-background p-3">
-            <Textarea
-              placeholder={selected ? "Type a message…" : "Select a conversation first"}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              disabled={!selected}
-              aria-label="Message body"
-              className="resize-none"
-              rows={2}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  sendMessage();
-                }
-              }}
-            />
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-                24h service window
-              </div>
-              <Button
-                size="sm"
-                onClick={sendMessage}
-                disabled={!draft.trim() || !selected || sending}
-                aria-label="Send message"
+          {/* Compose */}
+          <div className="border-t bg-background">
+            {/* Reply / Note toggle */}
+            <div className="flex border-b">
+              <button
+                onClick={() => setComposeMode("reply")}
+                className={cn(
+                  "flex-1 py-2 text-xs font-medium transition-colors",
+                  composeMode === "reply"
+                    ? "border-b-2 border-primary text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
               >
-                <Send className="h-4 w-4" />
-                {sending ? "Sending…" : "Send"}
-              </Button>
+                Reply
+              </button>
+              <button
+                onClick={() => setComposeMode("note")}
+                className={cn(
+                  "flex-1 py-2 text-xs font-medium transition-colors",
+                  composeMode === "note"
+                    ? "border-b-2 border-amber-500 text-amber-600"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Lock className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                Internal note
+              </button>
+            </div>
+
+            <div className="p-3">
+              <Textarea
+                placeholder={
+                  !selected
+                    ? "Select a conversation first"
+                    : composeMode === "note"
+                      ? "Add an internal note — only visible to your team…"
+                      : "Type a message…"
+                }
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                disabled={!selected}
+                aria-label={composeMode === "note" ? "Internal note body" : "Message body"}
+                className={cn(
+                  "resize-none",
+                  composeMode === "note" &&
+                    "border-amber-200 bg-amber-50/50 focus-visible:ring-amber-400 dark:border-amber-800 dark:bg-amber-950/20",
+                )}
+                rows={2}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+              />
+              <div className="mt-2 flex items-center justify-between gap-2">
+                {composeMode === "reply" ? (
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    24h service window
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 text-xs text-amber-600">
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    Not sent to customer
+                  </div>
+                )}
+                <Button
+                  size="sm"
+                  onClick={handleSend}
+                  disabled={!draft.trim() || !selected || sending}
+                  aria-label={composeMode === "note" ? "Save internal note" : "Send message"}
+                  className={
+                    composeMode === "note"
+                      ? "bg-amber-500 hover:bg-amber-600 text-white"
+                      : undefined
+                  }
+                >
+                  {composeMode === "note" ? (
+                    <>
+                      <Lock className="h-4 w-4" />
+                      {sending ? "Saving…" : "Save note"}
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      {sending ? "Sending…" : "Send"}
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </div>
         </Card>
@@ -641,56 +865,17 @@ export function InboxClient({
         {/* Right: contact context */}
         <Card className="overflow-hidden">
           <div className="border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">Contact context</h2>
+            <h2 className="text-sm font-semibold">Contact</h2>
           </div>
-          {activeContact ? (
-            <div className="space-y-3 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{activeContact.display_name}</p>
-                  <p className="text-sm capitalize text-muted-foreground">
-                    {activeContact.lifecycle_stage}
-                  </p>
-                </div>
-                <Badge tone={activeContact.lifecycle_stage === "lead" ? "cyan" : "emerald"}>
-                  {activeContact.lifecycle_stage}
-                </Badge>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                <Badge tone="slate">
-                  Consent: {activeContact.consent_status.replace("_", " ")}
-                </Badge>
-                {activeContact.source && <Badge tone="slate">{activeContact.source}</Badge>}
-              </div>
-
-              {activeContact.channels.length > 0 && (
-                <div className="rounded-lg border bg-muted/30 p-3">
-                  <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">
-                    Channel
-                  </p>
-                  <div className="flex items-center gap-2 text-sm text-emerald-700">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {activeContact.channels[0].channel_type} ·{" "}
-                      {activeContact.channels[0].channel_value}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="mb-1 text-xs font-medium uppercase text-muted-foreground">
-                  Open tasks
-                </p>
-                <p className="text-sm text-muted-foreground">No open tasks</p>
-              </div>
-            </div>
-          ) : (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              Select a conversation to see contact details.
-            </p>
-          )}
+          <div className="overflow-y-auto">
+            {activeContact ? (
+              <ContactSidebar contact={activeContact} />
+            ) : (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                Select a conversation to see contact details.
+              </p>
+            )}
+          </div>
         </Card>
       </div>
     </>
