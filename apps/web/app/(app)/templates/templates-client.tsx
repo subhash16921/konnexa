@@ -1,0 +1,444 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { CopyPlus, Eye, FileText, Pencil, Trash2, X } from "lucide-react";
+
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { Template } from "@/lib/api";
+
+// ── helpers ────────────────────────────────────────────────────────────────
+
+const LANGUAGES = ["en", "hi", "es", "fr", "pt", "ar", "id", "ms"];
+const KINDS = ["whatsapp", "sms"];
+
+function parseVariables(raw: string): Record<string, unknown> | null {
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+// Highlight {{variable}} patterns in template body
+function renderPreview(body: string): React.ReactNode {
+  const parts = body.split(/({{[^}]+}})/g);
+  return parts.map((part, i) =>
+    /^{{[^}]+}}$/.test(part) ? (
+      <span key={i} className="rounded bg-cyan-100 px-1 font-mono text-xs text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300">
+        {part}
+      </span>
+    ) : (
+      <span key={i}>{part}</span>
+    ),
+  );
+}
+
+// ── toast ──────────────────────────────────────────────────────────────────
+
+type ToastState = { message: string; type: "success" | "error" } | null;
+
+function Toast({
+  message,
+  type,
+  onDone,
+}: {
+  message: string;
+  type: "success" | "error";
+  onDone: () => void;
+}) {
+  const [visible] = useState(true);
+  if (!visible) return null;
+  setTimeout(onDone, 3000);
+  return (
+    <div
+      className={`fixed bottom-6 right-6 z-50 rounded-lg px-4 py-3 text-sm text-white shadow-lg ${
+        type === "error" ? "bg-red-600" : "bg-emerald-600"
+      }`}
+    >
+      {message}
+    </div>
+  );
+}
+
+function useToast() {
+  const [toast, setToast] = useState<ToastState>(null);
+  const show = useCallback((message: string, type: "success" | "error" = "success") => {
+    setToast({ message, type });
+  }, []);
+  const clear = useCallback(() => setToast(null), []);
+  return { toast, show, clear };
+}
+
+// ── template modal (create + edit) ────────────────────────────────────────
+
+function TemplateModal({
+  template,
+  onClose,
+  onSaved,
+  onCreated,
+}: {
+  template?: Template;
+  onClose: () => void;
+  onSaved?: (t: Template) => void;
+  onCreated?: (t: Template) => void;
+}) {
+  const isEdit = !!template;
+  const [name, setName] = useState(template?.name ?? "");
+  const [body, setBody] = useState(template?.body ?? "");
+  const [language, setLanguage] = useState(template?.language ?? "en");
+  const [kind, setKind] = useState(template?.kind ?? "whatsapp");
+  const [providerName, setProviderName] = useState(template?.provider_template_name ?? "");
+  const [variablesRaw, setVariablesRaw] = useState(
+    template?.variables ? JSON.stringify(template.variables, null, 2) : "",
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) { setError("Name is required"); return; }
+    if (!body.trim()) { setError("Body is required"); return; }
+    const variables = parseVariables(variablesRaw);
+    if (variables === null) { setError("Variables must be valid JSON"); return; }
+
+    setSaving(true);
+    setError("");
+    try {
+      const payload: Record<string, unknown> = {
+        name: name.trim(),
+        body: body.trim(),
+        language,
+        kind,
+        provider_template_name: providerName.trim() || null,
+        variables,
+      };
+      const url = isEdit ? `/api/templates/${template!.id}` : "/api/templates";
+      const method = isEdit ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail ?? `Error ${res.status}`);
+      }
+      const saved: Template = await res.json();
+      if (isEdit) onSaved?.(saved);
+      else onCreated?.(saved);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const sel =
+    "w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring";
+  const inp =
+    "w-full rounded-md border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="w-full max-w-lg rounded-xl border bg-background p-6 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-base font-semibold">{isEdit ? "Edit template" : "New template"}</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">Name</label>
+            <input className={inp} value={name} onChange={(e) => setName(e.target.value)} placeholder="Appointment reminder" autoFocus />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">Channel</label>
+              <select className={sel} value={kind} onChange={(e) => setKind(e.target.value)}>
+                {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">Language</label>
+              <select className={sel} value={language} onChange={(e) => setLanguage(e.target.value)}>
+                {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">Body</label>
+            <textarea
+              className={`${inp} resize-none font-mono`}
+              rows={4}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Hi {{name}}, your appointment is on {{date}}."
+            />
+            <p className="mt-1 text-xs text-muted-foreground">Use {"{{variable_name}}"} for placeholders.</p>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">
+              Provider template name <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <input className={inp} value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="appointment_reminder_v2" />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">
+              Variables <span className="font-normal text-muted-foreground">(JSON, optional)</span>
+            </label>
+            <textarea
+              className={`${inp} resize-none font-mono text-xs`}
+              rows={2}
+              value={variablesRaw}
+              onChange={(e) => setVariablesRaw(e.target.value)}
+              placeholder={'{"name": "string", "date": "string"}'}
+            />
+          </div>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving…" : isEdit ? "Save changes" : "Create template"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ── preview modal ──────────────────────────────────────────────────────────
+
+function PreviewModal({ template, onClose }: { template: Template; onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="w-full max-w-md rounded-xl border bg-background p-6 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-base font-semibold">Preview — {template.name}</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex gap-2 flex-wrap mb-4">
+          <Badge tone="slate">{template.kind}</Badge>
+          <Badge tone="slate">{template.language}</Badge>
+          <Badge tone={template.status === "approved" ? "emerald" : "orange"}>{template.status}</Badge>
+        </div>
+        <div className="rounded-lg border bg-muted/30 p-4">
+          <p className="whitespace-pre-wrap text-sm leading-6">
+            {renderPreview(template.body)}
+          </p>
+        </div>
+        {template.provider_template_name && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Provider name: <span className="font-mono">{template.provider_template_name}</span>
+          </p>
+        )}
+        <div className="mt-4 flex justify-end">
+          <Button variant="outline" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── confirm delete ─────────────────────────────────────────────────────────
+
+function ConfirmDeleteModal({
+  name,
+  onCancel,
+  onConfirm,
+  deleting,
+}: {
+  name: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+  deleting: boolean;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-sm rounded-xl border bg-background p-6 shadow-xl">
+        <h2 className="mb-2 text-base font-semibold">Delete template?</h2>
+        <p className="mb-6 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">&quot;{name}&quot;</span> will be permanently deleted.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onCancel} disabled={deleting}>Cancel</Button>
+          <Button variant="destructive" onClick={onConfirm} disabled={deleting}>
+            {deleting ? "Deleting…" : "Delete"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── skeleton card ──────────────────────────────────────────────────────────
+
+function SkeletonCard() {
+  return (
+    <Card>
+      <CardHeader>
+        <div className="h-5 w-40 animate-pulse rounded bg-muted" />
+        <div className="h-5 w-16 animate-pulse rounded-full bg-muted" />
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-2">
+          <div className="h-4 w-full animate-pulse rounded bg-muted" />
+          <div className="h-4 w-4/5 animate-pulse rounded bg-muted" />
+          <div className="h-4 w-3/5 animate-pulse rounded bg-muted" />
+        </div>
+        <div className="mt-4 h-9 w-full animate-pulse rounded-md bg-muted" />
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── main component ─────────────────────────────────────────────────────────
+
+export function TemplatesClient({ initialTemplates }: { initialTemplates: Template[] }) {
+  const [templates, setTemplates] = useState<Template[]>(initialTemplates);
+  const [editTemplate, setEditTemplate] = useState<Template | null>(null);
+  const [previewTemplate, setPreviewTemplate] = useState<Template | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Template | null>(null);
+  const [newTemplateOpen, setNewTemplateOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { toast, show: showToast, clear: clearToast } = useToast();
+
+  function handleSaved(updated: Template) {
+    setTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    showToast("Template saved");
+  }
+
+  function handleCreated(created: Template) {
+    setTemplates((prev) => [created, ...prev]);
+    showToast("Template created");
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/templates/${deleteTarget.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      setTemplates((prev) => prev.filter((t) => t.id !== deleteTarget.id));
+      showToast("Template deleted");
+    } catch {
+      showToast("Delete failed", "error");
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Templates"
+        description="Reusable message content for reminders, follow-ups, recalls, and campaigns."
+        action={{ label: "New template", icon: CopyPlus, onClick: () => setNewTemplateOpen(true) }}
+      />
+
+      {templates.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
+            <FileText className="h-8 w-8 text-muted-foreground/40" />
+            <p className="text-sm text-muted-foreground">No templates yet.</p>
+            <Button size="sm" onClick={() => setNewTemplateOpen(true)}>
+              <CopyPlus className="mr-1 h-4 w-4" /> New template
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-3">
+          {templates.map((template) => (
+            <Card key={template.id} className="flex flex-col">
+              <CardHeader>
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <FileText className="h-4 w-4 shrink-0 text-primary" />
+                    <CardTitle className="truncate">{template.name}</CardTitle>
+                  </div>
+                  <Badge tone={template.status === "approved" ? "emerald" : "orange"}>
+                    {template.status}
+                  </Badge>
+                </div>
+                <div className="flex gap-1.5">
+                  <Badge tone="slate">{template.kind}</Badge>
+                  <Badge tone="slate">{template.language}</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col">
+                <p className="flex-1 text-sm leading-6 text-muted-foreground line-clamp-3">
+                  {template.body}
+                </p>
+                <div className="mt-4 flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => setPreviewTemplate(template)}
+                  >
+                    <Eye className="mr-1 h-3.5 w-3.5" /> Preview
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => setEditTemplate(template)}
+                  >
+                    <Pencil className="mr-1 h-3.5 w-3.5" /> Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeleteTarget(template)}
+                    className="text-muted-foreground hover:text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {(newTemplateOpen || editTemplate) && (
+        <TemplateModal
+          template={editTemplate ?? undefined}
+          onClose={() => { setNewTemplateOpen(false); setEditTemplate(null); }}
+          onSaved={handleSaved}
+          onCreated={handleCreated}
+        />
+      )}
+
+      {previewTemplate && (
+        <PreviewModal template={previewTemplate} onClose={() => setPreviewTemplate(null)} />
+      )}
+
+      {deleteTarget && (
+        <ConfirmDeleteModal
+          name={deleteTarget.name}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={confirmDelete}
+          deleting={deleting}
+        />
+      )}
+
+      {toast && <Toast message={toast.message} type={toast.type} onDone={clearToast} />}
+    </>
+  );
+}
