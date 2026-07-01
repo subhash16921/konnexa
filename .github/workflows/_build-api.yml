@@ -34,6 +34,13 @@ jobs:
           docker build -t ${{ inputs.acr-name }}.azurecr.io/konnexa-api:${{ inputs.build-tag }} apps/api/
           docker push ${{ inputs.acr-name }}.azurecr.io/konnexa-api:${{ inputs.build-tag }}
 
+      - uses: sigstore/cosign-installer@a39c2dc7b40653b5511219e93de1c7d5293aa357 # v3.1.1
+
+      - name: Sign image (keyless OIDC via Sigstore)
+        run: |
+          cosign sign --yes \
+            ${{ inputs.acr-name }}.azurecr.io/konnexa-api:${{ inputs.build-tag }}
+
       - name: Generate manifest
         run: |
           echo '{"image":"${{ inputs.acr-name }}.azurecr.io/konnexa-api:${{ inputs.build-tag }}"}' > api-manifest.json

@@ -8,10 +8,14 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Compile Bicep
-        run: az bicep build --file infra/main.bicep --outfile infra/main.compiled.json
+        run: |
+          az bicep build --file infra/main.bicep --outfile infra/main.compiled.json
+          az bicep build --file infra/customRole.bicep --outfile infra/customRole.compiled.json
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: infra-artifact
-          path: infra/main.compiled.json
+          path: |
+            infra/main.compiled.json
+            infra/customRole.compiled.json
           retention-days: 7

@@ -4,9 +4,14 @@
     {
       "type": 1,
       "content": {
-        "json": "## Konnexa — API SLO Dashboard\n\nKey signals for the selected time range.\n\n**SLO targets**: error rate < 2% · p99 latency < 2 000 ms · availability ≥ 99.5%"
+        "json": "## Konnexa — SLO Dashboard\n\n**SLO targets:** availability ≥ 99.5% · error rate < 2% · p99 latency < 2 000 ms · SB DLQ = 0\n\nAPI signals come from Application Insights. Infrastructure signals (PG / Redis / SB) come from Azure Monitor diagnostics routed to the same Log Analytics workspace."
       },
       "name": "header"
+    },
+    {
+      "type": 1,
+      "content": { "json": "### API Health" },
+      "name": "section-api"
     },
     {
       "type": 3,
@@ -24,25 +29,169 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "requests\n| summarize ErrorRate = 100.0 * countif(success == false) / count() by bin(timestamp, 5m)\n| render timechart with (title='Error rate % — SLO target < 2%')",
+        "query": "requests\n| summarize ErrorRate = round(100.0 * countif(success == false) / count(), 2) by bin(timestamp, 5m)\n| render timechart with (title='Error rate % — SLO target < 2%')",
         "size": 0,
         "queryType": 0,
         "resourceType": "microsoft.insights/components",
         "visualization": "timechart"
       },
+      "customWidth": "50",
       "name": "error-rate"
     },
     {
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "requests\n| summarize P50 = percentile(duration, 50), P95 = percentile(duration, 95), P99 = percentile(duration, 99) by bin(timestamp, 5m)\n| render timechart with (title='Latency ms — SLO target p99 < 2 000 ms')",
+        "query": "availabilityResults\n| summarize Availability = round(100.0 * countif(success == 1) / count(), 2) by bin(timestamp, 5m)\n| render timechart with (title='Availability % — SLO target >= 99.5%')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "availability"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "requests\n| summarize\n    P50 = percentile(duration, 50),\n    P95 = percentile(duration, 95),\n    P99 = percentile(duration, 99)\n    by bin(timestamp, 5m)\n| render timechart with (title='Latency ms — SLO target p99 < 2 000 ms')",
         "size": 0,
         "queryType": 0,
         "resourceType": "microsoft.insights/components",
         "visualization": "timechart"
       },
       "name": "latency"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "exceptions\n| summarize Exceptions = count() by bin(timestamp, 5m), type\n| render timechart with (title='Exceptions by type')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "exceptions"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "requests\n| where success == false\n| summarize Failures = count() by operation_Name\n| top 10 by Failures\n| order by Failures desc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table",
+        "gridSettings": {
+          "labelSettings": [
+            { "columnId": "operation_Name", "label": "Operation" },
+            { "columnId": "Failures", "label": "Failures" }
+          ]
+        }
+      },
+      "customWidth": "50",
+      "name": "top-failures"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Infrastructure\n\n> `AzureMetrics` is populated once Azure Monitor diagnostic settings begin emitting metrics. On a freshly provisioned environment these charts will be empty until the first metric emission interval (typically 1 minute)."
+      },
+      "name": "section-infra"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where ResourceProvider == 'MICROSOFT.DBFORPOSTGRESQL'\n| where MetricName == 'cpu_percent'\n| summarize CPU = avg(Average) by bin(TimeGenerated, 5m)\n| render timechart with (title='PostgreSQL CPU %')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "33",
+      "name": "pg-cpu"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where ResourceProvider == 'MICROSOFT.DBFORPOSTGRESQL'\n| where MetricName == 'active_connections'\n| summarize Connections = avg(Average) by bin(TimeGenerated, 5m)\n| render timechart with (title='PostgreSQL active connections')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "33",
+      "name": "pg-connections"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where ResourceProvider == 'MICROSOFT.DBFORPOSTGRESQL'\n| where MetricName == 'storage_percent'\n| summarize Storage = avg(Average) by bin(TimeGenerated, 5m)\n| render timechart with (title='PostgreSQL storage % — alert at 85%')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "34",
+      "name": "pg-storage"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where ResourceProvider == 'MICROSOFT.CACHE'\n| where MetricName == 'usedmemory_percent'\n| summarize Memory = avg(Average) by bin(TimeGenerated, 5m)\n| render timechart with (title='Redis memory % — evictions begin above 90%')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "redis-memory"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where ResourceProvider == 'MICROSOFT.CACHE'\n| where MetricName == 'evictedkeys'\n| summarize Evictions = sum(Total) by bin(TimeGenerated, 5m)\n| render timechart with (title='Redis evicted keys — non-zero = memory pressure')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "redis-evictions"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where ResourceProvider == 'MICROSOFT.SERVICEBUS'\n| where MetricName == 'ActiveMessages'\n| summarize Active = max(Maximum) by bin(TimeGenerated, 5m)\n| render timechart with (title='Service Bus active messages')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "sb-active"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where ResourceProvider == 'MICROSOFT.SERVICEBUS'\n| where MetricName == 'DeadletteredMessages'\n| summarize DLQ = max(Maximum) by bin(TimeGenerated, 5m)\n| render timechart with (title='Service Bus DLQ depth — SLO = 0')",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "sb-dlq"
     }
   ],
   "fallbackResourceIds": [],

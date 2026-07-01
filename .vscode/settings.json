@@ -36,5 +36,6 @@
         },
         "git stash": true,
         "git pull": true
-    }
+    },
+    "remote.autoForwardPortsFallback": 0
 }
