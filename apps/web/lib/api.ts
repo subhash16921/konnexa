@@ -33,6 +33,7 @@ export interface Conversation {
   organization_id: string;
   contact_id: string;
   contact_display_name: string | null;
+  channel_type: string;
   subject: string | null;
   status: string;
   priority: string;
