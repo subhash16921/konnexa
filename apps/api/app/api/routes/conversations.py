@@ -13,7 +13,7 @@ from app.api.deps import get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
-from app.models.crm import Contact, ContactChannel
+from app.models.crm import Contact, ContactChannel, Note
 from app.models.messaging import ChannelAccount, Conversation, Message
 from app.schemas.common import decode_cursor
 from app.schemas.conversations import (
@@ -23,6 +23,7 @@ from app.schemas.conversations import (
     MessageCreate,
     MessageRead,
 )
+from app.schemas.notes import NoteCreate, NoteRead
 from app.services import twilio as twilio_svc
 
 log = logging.getLogger(__name__)
@@ -271,6 +272,60 @@ def create_message(
     # Bust conversations cache — last_message_at just changed
     cache_bust(r, _CACHE_KEY.format(organization_id))
     return message
+
+
+@router.get("/{conversation_id}/notes", response_model=list[NoteRead])
+def list_conversation_notes(
+    conversation_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Note]:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    notes = list(
+        db.scalars(
+            select(Note)
+            .where(
+                Note.organization_id == organization_id,
+                Note.conversation_id == conversation_id,
+            )
+            .order_by(Note.created_at)
+        )
+    )
+    return notes
+
+
+@router.post("/{conversation_id}/notes", response_model=NoteRead, status_code=201)
+def create_conversation_note(
+    conversation_id: uuid.UUID,
+    payload: NoteCreate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> Note:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    note = Note(
+        organization_id=organization_id,
+        contact_id=conversation.contact_id,
+        conversation_id=conversation_id,
+        body=payload.body,
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return note
 
 
 def _dispatch_outbound(db: Session, message: Message, conversation: Conversation | None) -> None:
