@@ -1,17 +1,19 @@
 // Konnexa Infra Deployer — subscription-scoped custom role definition.
 //
-// Scope: deployed once per subscription (at subscription scope, not resource group scope).
-// Combined with Contributor at resource-group scope, this gives the CI/CD service principal
-// the narrow set of subscription-level operations it needs without Contributor on the whole
-// subscription.
+// DEPLOYMENT: this file is NOT deployed by the regular CI/CD pipeline because
+// subscription-scoped ARM deployments require permissions (Microsoft.Resources/
+// deployments/write at subscription scope) beyond what the RG-scoped Contributor
+// role grants. This is intentional separation-of-duties: role administration is
+// a privileged operation distinct from application deployment.
 //
-// To deploy (bootstrap or update):
+// Deploy manually (once per subscription, as a privileged user / Owner):
 //   az deployment sub create \
 //     --name "konnexa-custom-role-$(date -u +%Y%m%d-%H%M%S)" \
 //     --location centralindia \
 //     --template-file infra/customRole.bicep
 //
-// This file is also compiled and deployed automatically by _build-infra.yml + _deploy-infra.yml.
+// The file is compiled in _build-infra.yml (Bicep syntax validation) but the
+// resulting customRole.compiled.json artifact is only used for manual bootstrap.
 
 targetScope = 'subscription'
 
