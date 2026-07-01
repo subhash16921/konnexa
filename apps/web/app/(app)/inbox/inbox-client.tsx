@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Clock3, MessageSquarePlus, MoreHorizontal, Send, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  Clock3,
+  MessageSquarePlus,
+  Send,
+  X,
+} from "lucide-react";
 
 import type { Contact, Conversation, Message } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ── helpers ────────────────────────────────────────────────────────────────
 
 function initials(name: string) {
   return name
@@ -42,7 +50,93 @@ function formatDate(iso: string) {
     : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
-// ── New Conversation Modal ────────────────────────────────────────────────────
+// ── message status icon ────────────────────────────────────────────────────
+
+function MsgStatusIcon({ status }: { status: string }) {
+  if (status === "queued" || status === "accepted")
+    return <Clock3 className="h-3 w-3 opacity-60" aria-label="Queued" />;
+  if (status === "delivered")
+    return <CheckCheck className="h-3 w-3 opacity-80" aria-label="Delivered" />;
+  if (status === "read")
+    return <CheckCheck className="h-3 w-3 text-blue-300" aria-label="Read" />;
+  if (status === "failed" || status === "undelivered")
+    return <X className="h-3 w-3 text-red-300" aria-label="Failed" />;
+  return <Check className="h-3 w-3 opacity-70" aria-label="Sent" />;
+}
+
+// ── conversation list skeleton ─────────────────────────────────────────────
+
+function ConvSkeleton() {
+  return (
+    <div className="divide-y">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="flex items-start gap-3 px-4 py-3">
+          <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
+          <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+            <div className="flex justify-between gap-2">
+              <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
+              <div className="h-3 w-10 animate-pulse rounded bg-muted" />
+            </div>
+            <div className="h-3 w-16 animate-pulse rounded bg-muted" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── filter bar ─────────────────────────────────────────────────────────────
+
+type Filters = { status: string; channel_type: string };
+
+function FilterBar({
+  filters,
+  onChange,
+}: {
+  filters: Filters;
+  onChange: (f: Partial<Filters>) => void;
+}) {
+  const tabs: { value: string; label: string }[] = [
+    { value: "", label: "All" },
+    { value: "open", label: "Open" },
+    { value: "resolved", label: "Resolved" },
+  ];
+  const sel =
+    "rounded-md border border-input bg-background px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5">
+      <div className="flex overflow-hidden rounded-md border">
+        {tabs.map((tab) => (
+          <button
+            key={tab.value}
+            onClick={() => onChange({ status: tab.value })}
+            className={cn(
+              "px-3 py-1.5 text-xs font-medium transition-colors",
+              filters.status === tab.value
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <select
+        className={sel}
+        value={filters.channel_type}
+        onChange={(e) => onChange({ channel_type: e.target.value })}
+      >
+        <option value="">All channels</option>
+        <option value="whatsapp">WhatsApp</option>
+        <option value="sms">SMS</option>
+        <option value="voice">Voice</option>
+      </select>
+    </div>
+  );
+}
+
+// ── new conversation modal ─────────────────────────────────────────────────
 
 function NewConversationModal({
   contacts,
@@ -60,7 +154,7 @@ function NewConversationModal({
   const [error, setError] = useState<string | null>(null);
 
   const filtered = contacts.filter((c) =>
-    c.display_name.toLowerCase().includes(search.toLowerCase())
+    c.display_name.toLowerCase().includes(search.toLowerCase()),
   );
 
   async function handleSubmit(e: React.FormEvent) {
@@ -187,7 +281,7 @@ function NewConversationModal({
   );
 }
 
-// ── Client shell ──────────────────────────────────────────────────────────────
+// ── main client ────────────────────────────────────────────────────────────
 
 export function InboxClient({
   initialConversations,
@@ -197,17 +291,56 @@ export function InboxClient({
   initialContacts: Contact[];
 }) {
   const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
-  const contacts = initialContacts; // read-only — new contacts added elsewhere
+  const [filters, setFilters] = useState<Filters>({ status: "", channel_type: "" });
+  const [loadingConvs, setLoadingConvs] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(
-    initialConversations[0]?.id ?? null
+    initialConversations[0]?.id ?? null,
   );
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [sending, setSending] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef(filters);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Keep filtersRef in sync without making fetchConversations depend on filters state
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
+
+  const fetchConversations = useCallback(async (showLoader = false) => {
+    const f = filtersRef.current;
+    if (showLoader) setLoadingConvs(true);
+    try {
+      const qs = new URLSearchParams();
+      if (f.status) qs.set("status", f.status);
+      if (f.channel_type) qs.set("channel_type", f.channel_type);
+      const res = await fetch(`/api/conversations?${qs}`);
+      if (res.ok) setConversations(await res.json());
+    } finally {
+      if (showLoader) setLoadingConvs(false);
+    }
+  }, []);
+
+  // Debounced fetch on filter change
+  useEffect(() => {
+    const t = setTimeout(() => fetchConversations(true), 300);
+    return () => clearTimeout(t);
+  }, [filters, fetchConversations]);
+
+  // 30s background poll
+  useEffect(() => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(() => fetchConversations(false), 30_000);
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [fetchConversations]);
+
+  // Load messages when conversation selected
   useEffect(() => {
     if (!selectedId) return;
     setLoadingMsgs(true);
@@ -217,13 +350,14 @@ export function InboxClient({
       .finally(() => setLoadingMsgs(false));
   }, [selectedId]);
 
+  // Auto-scroll to bottom on new messages
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
   const activeContact = selected
-    ? contacts.find((c) => c.id === selected.contact_id) ?? null
+    ? initialContacts.find((c) => c.id === selected.contact_id) ?? null
     : null;
 
   async function sendMessage() {
@@ -242,12 +376,31 @@ export function InboxClient({
         setMessages((prev) => [...prev, msg]);
         setConversations((prev) =>
           prev.map((c) =>
-            c.id === selectedId ? { ...c, last_message_at: msg.created_at } : c
-          )
+            c.id === selectedId ? { ...c, last_message_at: msg.created_at } : c,
+          ),
         );
       }
     } finally {
       setSending(false);
+    }
+  }
+
+  async function toggleStatus() {
+    if (!selected || togglingStatus) return;
+    const nextStatus = selected.status === "open" ? "resolved" : "open";
+    setTogglingStatus(true);
+    try {
+      const res = await fetch(`/api/conversations/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        const updated: Conversation = await res.json();
+        setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      }
+    } finally {
+      setTogglingStatus(false);
     }
   }
 
@@ -258,11 +411,18 @@ export function InboxClient({
     setShowModal(false);
   }
 
+  const listLabel =
+    filters.status === "open"
+      ? "Open"
+      : filters.status === "resolved"
+        ? "Resolved"
+        : "All";
+
   return (
     <>
       {showModal && (
         <NewConversationModal
-          contacts={contacts}
+          contacts={initialContacts}
           onClose={() => setShowModal(false)}
           onCreated={handleCreated}
         />
@@ -279,18 +439,31 @@ export function InboxClient({
       <div className="grid min-h-[calc(100vh-9rem)] gap-4 xl:grid-cols-[300px_1fr_280px]">
         {/* Left: conversation list */}
         <Card className="overflow-hidden">
-          <div className="border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">
-              Open
-              {conversations.length > 0 && (
-                <span className="ml-1 text-muted-foreground">({conversations.length})</span>
+          <FilterBar filters={filters} onChange={(p) => setFilters((prev) => ({ ...prev, ...p }))} />
+
+          <div className="border-b px-4 py-2.5">
+            <h2 className="text-xs font-semibold uppercase text-muted-foreground">
+              {listLabel}
+              {!loadingConvs && conversations.length > 0 && (
+                <span className="ml-1">({conversations.length})</span>
               )}
             </h2>
           </div>
-          {conversations.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              No conversations yet.
-            </p>
+
+          {loadingConvs ? (
+            <ConvSkeleton />
+          ) : conversations.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+              <p className="text-sm text-muted-foreground">No conversations</p>
+              {(filters.status || filters.channel_type) && (
+                <button
+                  onClick={() => setFilters({ status: "", channel_type: "" })}
+                  className="text-xs text-primary hover:underline"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
           ) : (
             <div role="list" className="divide-y overflow-y-auto">
               {conversations.map((conv) => {
@@ -298,13 +471,12 @@ export function InboxClient({
                 return (
                   <button
                     key={conv.id}
-                    role="listitem"
                     aria-pressed={selectedId === conv.id}
                     aria-label={name}
                     onClick={() => setSelectedId(conv.id)}
                     className={cn(
                       "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted",
-                      selectedId === conv.id && "bg-muted"
+                      selectedId === conv.id && "bg-muted",
                     )}
                   >
                     <div
@@ -329,6 +501,7 @@ export function InboxClient({
                         <Badge tone={conv.status === "open" ? "cyan" : "slate"}>
                           {conv.status}
                         </Badge>
+                        <Badge tone="slate">{conv.channel_type}</Badge>
                         {conv.priority !== "normal" && (
                           <Badge tone="orange">{conv.priority}</Badge>
                         )}
@@ -351,14 +524,24 @@ export function InboxClient({
                   : "No conversation selected"}
               </h2>
               {selected && (
-                <p className="truncate text-xs text-muted-foreground">
-                  {selected.status} · {selected.priority} priority
+                <p className="truncate text-xs capitalize text-muted-foreground">
+                  {selected.channel_type} · {selected.priority} priority
                 </p>
               )}
             </div>
             {selected && (
-              <Button variant="ghost" size="icon" aria-label="More options">
-                <MoreHorizontal className="h-4 w-4" />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={toggleStatus}
+                disabled={togglingStatus}
+                className="shrink-0"
+              >
+                {togglingStatus
+                  ? "…"
+                  : selected.status === "open"
+                    ? "Resolve"
+                    : "Reopen"}
               </Button>
             )}
           </div>
@@ -369,7 +552,16 @@ export function InboxClient({
                 Select a conversation to start messaging.
               </p>
             ) : loadingMsgs ? (
-              <p className="text-center text-sm text-muted-foreground">Loading messages…</p>
+              <div className="space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className={cn("flex", i % 2 === 0 ? "justify-end" : "justify-start")}
+                  >
+                    <div className="h-10 w-48 animate-pulse rounded-2xl bg-muted" />
+                  </div>
+                ))}
+              </div>
             ) : messages.length === 0 ? (
               <p className="text-center text-sm text-muted-foreground">
                 No messages yet — send the first one.
@@ -380,7 +572,7 @@ export function InboxClient({
                   key={msg.id}
                   className={cn(
                     "flex",
-                    msg.direction === "outbound" ? "justify-end" : "justify-start"
+                    msg.direction === "outbound" ? "justify-end" : "justify-start",
                   )}
                 >
                   <div
@@ -388,20 +580,23 @@ export function InboxClient({
                       "max-w-[72%] rounded-2xl px-4 py-2 text-sm",
                       msg.direction === "outbound"
                         ? "rounded-br-sm bg-primary text-primary-foreground"
-                        : "rounded-bl-sm border bg-background"
+                        : "rounded-bl-sm border bg-background",
                     )}
                   >
                     <p className="leading-relaxed">{msg.body}</p>
-                    <p
+                    <div
                       className={cn(
-                        "mt-1 text-right text-[11px]",
+                        "mt-1 flex items-center justify-end gap-1 text-[11px]",
                         msg.direction === "outbound"
                           ? "text-primary-foreground/70"
-                          : "text-muted-foreground"
+                          : "text-muted-foreground",
                       )}
                     >
-                      {msg.sent_at ? formatTime(msg.sent_at) : formatTime(msg.created_at)}
-                    </p>
+                      <span>
+                        {msg.sent_at ? formatTime(msg.sent_at) : formatTime(msg.created_at)}
+                      </span>
+                      {msg.direction === "outbound" && <MsgStatusIcon status={msg.status} />}
+                    </div>
                   </div>
                 </div>
               ))
@@ -411,7 +606,7 @@ export function InboxClient({
 
           <div className="border-t bg-background p-3">
             <Textarea
-              placeholder={selected ? "Type a WhatsApp message…" : "Select a conversation first"}
+              placeholder={selected ? "Type a message…" : "Select a conversation first"}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               disabled={!selected}
