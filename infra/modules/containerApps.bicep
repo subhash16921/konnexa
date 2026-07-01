@@ -42,7 +42,6 @@ param redisUrlSecretName string
 param redisHost string
 param redisPort int
 param redisObjectId string
-param sbConnectionStringSecretName string
 param sbNamespaceFqdn string
 param workflowQueueName string
 
@@ -108,11 +107,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           identity: identityId
         }
         {
-          name: 'servicebus-connection-string'
-          keyVaultUrl: '${keyVaultUri}secrets/${sbConnectionStringSecretName}'
-          identity: identityId
-        }
-        {
           // App Insights connection string is not sensitive enough to require Key Vault
           name: 'appinsights-connection-string'
           value: appInsightsConnectionString
@@ -175,7 +169,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_REDIS_HOST', value: redisHost }
             { name: 'AZURE_REDIS_PORT', value: string(redisPort) }
             { name: 'AZURE_REDIS_OBJECT_ID', value: redisObjectId }
-            { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'servicebus-connection-string' }
             { name: 'AZURE_SERVICE_BUS_NAMESPACE', value: sbNamespaceFqdn }
             { name: 'AZURE_SERVICE_BUS_WORKFLOW_QUEUE', value: workflowQueueName }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }

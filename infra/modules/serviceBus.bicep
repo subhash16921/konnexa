@@ -1,6 +1,5 @@
 param location string
 param namespaceName string
-param keyVaultName string
 param appIdentityPrincipalId string
 param logAnalyticsWorkspaceId string
 
@@ -14,7 +13,12 @@ resource sbNamespace 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
   name: namespaceName
   location: location
   sku: { name: 'Standard', tier: 'Standard' }
-  properties: {}
+  properties: {
+    // Passwordless MI auth (Data Sender/Receiver RBAC below) is verified working
+    // in DEV — disable SAS-based auth entirely so the root key can't be used even
+    // if leaked.
+    disableLocalAuth: true
+  }
 }
 
 resource workflowQueue 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = {
@@ -69,25 +73,6 @@ resource sbReceiverRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// Kept as a fallback during the passwordless transition; the app prefers the
-// namespace FQDN + managed identity when configured.
-resource rootKey 'Microsoft.ServiceBus/namespaces/AuthorizationRules@2022-10-01-preview' existing = {
-  parent: sbNamespace
-  name: 'RootManageSharedAccessKey'
-}
-
-resource kv 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
-  name: keyVaultName
-}
-
-resource sbConnectionStringSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
-  parent: kv
-  name: 'servicebus-connection-string'
-  properties: {
-    value: rootKey.listKeys().primaryConnectionString
-  }
-}
-
 resource sbDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
   scope: sbNamespace
   name: 'sb-diagnostics'
@@ -106,4 +91,3 @@ resource sbDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview
 output namespaceName string = sbNamespace.name
 output namespaceFqdn string = '${sbNamespace.name}.servicebus.windows.net'
 output workflowQueueName string = workflowQueue.name
-output sbConnectionStringSecretName string = sbConnectionStringSecret.name
