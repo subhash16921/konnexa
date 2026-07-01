@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { CopyPlus, Eye, FileText, Pencil, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 
+import { ConfirmModal } from "@/components/confirm-modal";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useKeyboard } from "@/hooks/use-keyboard";
 import type { Template } from "@/lib/api";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -35,42 +38,6 @@ function renderPreview(body: string): React.ReactNode {
       <span key={i}>{part}</span>
     ),
   );
-}
-
-// ── toast ──────────────────────────────────────────────────────────────────
-
-type ToastState = { message: string; type: "success" | "error" } | null;
-
-function Toast({
-  message,
-  type,
-  onDone,
-}: {
-  message: string;
-  type: "success" | "error";
-  onDone: () => void;
-}) {
-  const [visible] = useState(true);
-  if (!visible) return null;
-  setTimeout(onDone, 3000);
-  return (
-    <div
-      className={`fixed bottom-6 right-6 z-50 rounded-lg px-4 py-3 text-sm text-white shadow-lg ${
-        type === "error" ? "bg-red-600" : "bg-emerald-600"
-      }`}
-    >
-      {message}
-    </div>
-  );
-}
-
-function useToast() {
-  const [toast, setToast] = useState<ToastState>(null);
-  const show = useCallback((message: string, type: "success" | "error" = "success") => {
-    setToast({ message, type });
-  }, []);
-  const clear = useCallback(() => setToast(null), []);
-  return { toast, show, clear };
 }
 
 // ── template modal (create + edit) ────────────────────────────────────────
@@ -254,37 +221,6 @@ function PreviewModal({ template, onClose }: { template: Template; onClose: () =
   );
 }
 
-// ── confirm delete ─────────────────────────────────────────────────────────
-
-function ConfirmDeleteModal({
-  name,
-  onCancel,
-  onConfirm,
-  deleting,
-}: {
-  name: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  deleting: boolean;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-xl border bg-background p-6 shadow-xl">
-        <h2 className="mb-2 text-base font-semibold">Delete template?</h2>
-        <p className="mb-6 text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">&quot;{name}&quot;</span> will be permanently deleted.
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onCancel} disabled={deleting}>Cancel</Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={deleting}>
-            {deleting ? "Deleting…" : "Delete"}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── skeleton card ──────────────────────────────────────────────────────────
 
 function SkeletonCard() {
@@ -315,16 +251,30 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
   const [deleteTarget, setDeleteTarget] = useState<Template | null>(null);
   const [newTemplateOpen, setNewTemplateOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { toast, show: showToast, clear: clearToast } = useToast();
+  const noModalOpen = !editTemplate && !newTemplateOpen && !deleteTarget && !previewTemplate;
+
+  useKeyboard(
+    {
+      n: () => setNewTemplateOpen(true),
+      N: () => setNewTemplateOpen(true),
+      Escape: () => {
+        setEditTemplate(null);
+        setNewTemplateOpen(false);
+        setDeleteTarget(null);
+        setPreviewTemplate(null);
+      },
+    },
+    noModalOpen,
+  );
 
   function handleSaved(updated: Template) {
     setTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-    showToast("Template saved");
+    toast.success("Template saved");
   }
 
   function handleCreated(created: Template) {
     setTemplates((prev) => [created, ...prev]);
-    showToast("Template created");
+    toast.success("Template created");
   }
 
   async function confirmDelete() {
@@ -334,9 +284,9 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
       const res = await fetch(`/api/templates/${deleteTarget.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
       setTemplates((prev) => prev.filter((t) => t.id !== deleteTarget.id));
-      showToast("Template deleted");
+      toast.success("Template deleted");
     } catch {
-      showToast("Delete failed", "error");
+      toast.error("Delete failed");
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
@@ -429,16 +379,21 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
         <PreviewModal template={previewTemplate} onClose={() => setPreviewTemplate(null)} />
       )}
 
-      {deleteTarget && (
-        <ConfirmDeleteModal
-          name={deleteTarget.name}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={confirmDelete}
-          deleting={deleting}
-        />
-      )}
-
-      {toast && <Toast message={toast.message} type={toast.type} onDone={clearToast} />}
+      <ConfirmModal
+        open={!!deleteTarget}
+        heading="Delete template?"
+        body={
+          deleteTarget ? (
+            <>
+              <span className="font-medium text-foreground">&quot;{deleteTarget.name}&quot;</span> will be
+              permanently deleted.
+            </>
+          ) : null
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+        busy={deleting}
+      />
     </>
   );
 }
