@@ -41,6 +41,7 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_conversations_contact_status", "contact_id", "status"),
         Index("ix_conversations_org_last_msg", "organization_id", "last_message_at"),
+        Index("ix_conversations_assigned_to", "assigned_to_user_id"),
         CheckConstraint(
             "channel_type IN ('voice', 'sms', 'whatsapp')",
             name="channel_type",
@@ -69,6 +70,9 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="open")
     priority: Mapped[str] = mapped_column(String(40), nullable=False, default="normal")
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
     messages: Mapped[list[Message]] = relationship(back_populates="conversation")
 

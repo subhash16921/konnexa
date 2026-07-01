@@ -38,6 +38,7 @@ export interface Conversation {
   status: string;
   priority: string;
   last_message_at: string | null;
+  assigned_to_user_id: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -210,6 +210,7 @@ def list_conversations(
             status=conv.status,
             priority=conv.priority,
             last_message_at=conv.last_message_at,
+            assigned_to_user_id=conv.assigned_to_user_id,
             created_at=conv.created_at,
             updated_at=conv.updated_at,
         )
