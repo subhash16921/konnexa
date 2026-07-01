@@ -69,6 +69,9 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="open")
     priority: Mapped[str] = mapped_column(String(40), nullable=False, default="normal")
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
     messages: Mapped[list[Message]] = relationship(back_populates="conversation")
 

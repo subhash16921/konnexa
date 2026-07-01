@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 
-import type { Contact, Conversation, Message, Task } from "@/lib/api";
+import type { Contact, Conversation, Member, Message, Task } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -429,9 +429,11 @@ function ContactSidebar({ contact }: { contact: Contact }) {
 export function InboxClient({
   initialConversations,
   initialContacts,
+  members,
 }: {
   initialConversations: Conversation[];
   initialContacts: Contact[];
+  members: Member[];
 }) {
   const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
   const [filters, setFilters] = useState<Filters>({ status: "", channel_type: "" });
@@ -580,6 +582,18 @@ export function InboxClient({
     }
   }
 
+  async function patchConversation(id: string, patch: Record<string, unknown>) {
+    const res = await fetch(`/api/conversations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const updated: Conversation = await res.json();
+      setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    }
+  }
+
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -663,29 +677,63 @@ export function InboxClient({
 
         {/* Middle: message thread */}
         <Card className="flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold">
-                {selected
-                  ? (selected.contact_display_name ?? selected.subject ?? "Conversation")
-                  : "No conversation selected"}
-              </h2>
+          <div className="flex flex-col gap-2 border-b px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-semibold">
+                  {selected
+                    ? (selected.contact_display_name ?? selected.subject ?? "Conversation")
+                    : "No conversation selected"}
+                </h2>
+                {selected && (
+                  <p className="truncate text-xs capitalize text-muted-foreground">
+                    {selected.channel_type}
+                  </p>
+                )}
+              </div>
               {selected && (
-                <p className="truncate text-xs capitalize text-muted-foreground">
-                  {selected.channel_type} · {selected.priority} priority
-                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={toggleStatus}
+                  disabled={togglingStatus}
+                  className="shrink-0"
+                >
+                  {togglingStatus ? "…" : selected.status === "open" ? "Resolve" : "Reopen"}
+                </Button>
               )}
             </div>
             {selected && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={toggleStatus}
-                disabled={togglingStatus}
-                className="shrink-0"
-              >
-                {togglingStatus ? "…" : selected.status === "open" ? "Resolve" : "Reopen"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className="rounded border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={selected.priority}
+                  onChange={(e) => patchConversation(selected.id, { priority: e.target.value })}
+                  aria-label="Conversation priority"
+                >
+                  <option value="low">Low priority</option>
+                  <option value="normal">Normal priority</option>
+                  <option value="high">High priority</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+                <select
+                  className="rounded border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={selected.assigned_to_user_id ?? ""}
+                  onChange={(e) =>
+                    patchConversation(selected.id, {
+                      assigned_to_user_id: e.target.value || null,
+                    })
+                  }
+                  aria-label="Assign to agent"
+                >
+                  <option value="">Unassigned</option>
+                  {members.map((m) => (
+                    <option key={m.user_id} value={m.user_id}>
+                      {m.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
           </div>
 

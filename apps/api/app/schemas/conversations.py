@@ -19,6 +19,7 @@ class ConversationUpdate(BaseModel):
     status: str | None = None
     priority: str | None = None
     subject: str | None = Field(default=None, max_length=180)
+    assigned_to_user_id: uuid.UUID | None = None
 
 
 class ConversationRead(Timestamped):
@@ -30,6 +31,7 @@ class ConversationRead(Timestamped):
     status: str
     priority: str
     last_message_at: datetime | None = None
+    assigned_to_user_id: uuid.UUID | None = None
 
 
 class MessageCreate(BaseModel):
