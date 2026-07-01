@@ -88,6 +88,10 @@ class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             " 'undelivered')",
             name="status",
         ),
+        CheckConstraint(
+            "message_type IN ('text', 'template', 'image', 'audio', 'video', 'document')",
+            name="message_type",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
