@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.core.redis import get_redis
 from app.db.session import SessionLocal
@@ -26,7 +27,7 @@ def healthz(ready: bool = Query(False, alias="ready")) -> JSONResponse:
 
     try:
         with SessionLocal() as db:
-            db.execute(__import__("sqlalchemy").text("SELECT 1"))
+            db.execute(text("SELECT 1"))
         checks["db"] = "ok"
     except Exception as exc:
         checks["db"] = f"error: {exc}"
