@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 
 import type { Call, Contact, Conversation, Task } from "@/lib/api";
-import { formatDue } from "@/lib/api";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +32,19 @@ const LIFECYCLE_TONES: Record<string, "cyan" | "emerald" | "slate"> = {
 
 const LIFECYCLE_OPTIONS = ["lead", "customer", "inactive"];
 const CONSENT_OPTIONS = ["unknown", "opted_in", "opted_out"];
+
+function formatDue(isoString: string | null): string {
+  if (!isoString) return "No due date";
+  const d = new Date(isoString);
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrowStart = new Date(todayStart.getTime() + 86_400_000);
+  const time = d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (d >= todayStart && d < tomorrowStart) return `Today, ${time}`;
+  if (d >= tomorrowStart && d < new Date(tomorrowStart.getTime() + 86_400_000))
+    return `Tomorrow, ${time}`;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + `, ${time}`;
+}
 
 function initials(name: string) {
   return name
