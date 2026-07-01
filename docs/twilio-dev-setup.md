@@ -1,143 +1,87 @@
 # Twilio DEV environment wiring
 
-Step-by-step guide to connect a real Twilio account to the DEV environment so voice, SMS, and WhatsApp flows end-to-end.
+Everything is automated through the API. No manual Twilio console steps needed beyond getting the master credentials into Key Vault once.
 
 ---
 
-## Prerequisites
-
-- Admin access to a Twilio account (Main or a sub-account you control).
-- Azure CLI logged in (`az login`) with access to the DEV Key Vault (`kv-konnexa-dev`).
-- The API deployed to DEV (Container App `ca-konnexa-api-dev`).
-
----
-
-## 1. Gather Twilio credentials
-
-Log in to [console.twilio.com](https://console.twilio.com).
-
-For a fresh DEV org you can use the main account, or create a sub-account:
+## How it works
 
 ```
-Project → Sub-accounts → Create sub-account → "Konnexa DEV"
+Org registration
+  └─ background task → provision_org_subaccount()
+       ├─ creates Twilio sub-account under master (idempotent)
+       ├─ stores sub-account auth_token in Key Vault
+       └─ sets org.twilio_subaccount_sid + org.twilio_status = "active"
+
+Admin calls POST /v1/numbers/assign
+  └─ assign_number_to_org()
+       ├─ locates the number on the sub-account or master (fallback for trial)
+       ├─ calls Twilio API: number.update(sms_url=..., voice_url=...)
+       └─ creates ChannelAccount rows (one per channel_type)
 ```
 
-Note the values:
-| Value | Where to find it |
-|---|---|
-| `account_sid` | Console home → Account SID |
-| `auth_token` | Console home → Auth Token |
-| `phone_number` | Phone Numbers → Manage → Active numbers |
+Webhook URLs are derived from `settings.api_base_url` — no hardcoding.
 
 ---
 
-## 2. Push secrets to Key Vault
+## Step 1 — Push master credentials to Key Vault (one-time)
 
 ```bash
 KV="kv-konnexa-dev"
-ORG_ID="<uuid of the organization row in DEV Postgres>"
 
 az keyvault secret set --vault-name "$KV" \
-  --name "twilio-${ORG_ID}-account-sid" \
-  --value "<account_sid>"
+  --name "twilio-account-sid" \
+  --value "<master account SID>"
 
 az keyvault secret set --vault-name "$KV" \
-  --name "twilio-${ORG_ID}-auth-token" \
-  --value "<auth_token>"
+  --name "twilio-auth-token" \
+  --value "<master auth token>"
 ```
 
-These names match the pattern the API uses when it reads sub-account credentials
-(`twilio-{org_id}-account-sid` / `twilio-{org_id}-auth-token`).
+These map to `settings.twilio_account_sid` / `settings.twilio_auth_token`.  
+The Container App already has Key Vault references for both — just populate the secrets.
 
 ---
 
-## 3. Update the organization row
+## Step 2 — Register an org
 
-Set `twilio_subaccount_sid` on the org so the API knows which Twilio account to use:
+Use the sign-up flow or call the API directly. Subaccount provisioning fires automatically as a background task. To verify:
 
 ```bash
-# Connect to DEV Postgres (via psql or Azure Data Studio)
-UPDATE organizations
-SET twilio_subaccount_sid = '<account_sid>'
-WHERE id = '<org_id>';
+# Poll until twilio_status = "active" (usually < 5 s)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  https://<api-fqdn>/v1/organizations/me | jq .twilio_status
 ```
 
 ---
 
-## 4. Configure the Twilio phone number webhooks
+## Step 3 — Assign a phone number
 
-In the Twilio Console → Phone Numbers → Manage → Active numbers → pick the number:
-
-### Voice
-
-| Field | Value |
-|---|---|
-| A call comes in | Webhook |
-| URL | `https://<api-fqdn>/v1/voice/inbound` |
-| HTTP method | POST |
-| Call status changes | `https://<api-fqdn>/v1/voice/status` |
-
-### SMS / WhatsApp
-
-For SMS, under the number's Messaging configuration:
-
-| Field | Value |
-|---|---|
-| A message comes in | Webhook |
-| URL | `https://<api-fqdn>/v1/webhooks/twilio` |
-| HTTP method | POST |
-
-For WhatsApp, go to Messaging → Senders → WhatsApp Senders and set the same webhook URL.
-
-> The `<api-fqdn>` is the Container App ingress URL — find it with:
-> ```bash
-> az containerapp show -g rg-konnexa-dev -n ca-konnexa-api-dev \
->   --query "properties.configuration.ingress.fqdn" -o tsv
-> ```
-
----
-
-## 5. Verify the webhook signature key
-
-The API validates every Twilio webhook using `TWILIO_AUTH_TOKEN`. Set it as an env var on the Container App (or in Key Vault — the reference is already wired):
+The number must already exist on the master account or the org's sub-account (e.g. the Twilio trial number).
 
 ```bash
-# Quick override via CLI (secrets are managed by Key Vault references in production)
-az containerapp secret set \
-  -g rg-konnexa-dev \
-  -n ca-konnexa-api-dev \
-  --secrets "twilio-auth-token=<auth_token>"
+curl -X POST https://<api-fqdn>/v1/numbers/assign \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"phone_number": "+16168982171"}'
 ```
 
----
+Response:
 
-## 6. Smoke test
+```json
+{
+  "phone_number": "+16168982171",
+  "channel_types": ["sms", "voice"],
+  "sms_webhook": "https://<api-fqdn>/v1/webhooks/twilio",
+  "voice_webhook": "https://<api-fqdn>/v1/webhooks/twilio/voice"
+}
+```
 
-### Inbound call
-1. Call the Twilio number from any phone.
-2. In the DEV API logs (`az containerapp logs show ...`), you should see `POST /v1/voice/inbound 200`.
-3. The call record appears in the Calls page.
-
-### Outbound call (WebRTC / softphone)
-1. Log into the DEV web UI, open the softphone panel.
-2. Click New Call, enter a phone number, click Dial.
-3. Confirm the call record and status updates appear in real time.
-
-### Inbound WhatsApp message
-1. Send a WhatsApp message to the sandbox number (or the provisioned number if approved).
-2. Check the Inbox page — the conversation should appear.
-
----
-
-## 7. (Optional) Ngrok for local dev
-
-If testing locally instead of against DEV:
+To include WhatsApp (after the sender is approved in Twilio):
 
 ```bash
-ngrok http 8000
+-d '{"phone_number": "+16168982171", "channel_types": ["sms", "voice", "whatsapp"]}'
 ```
-
-Use the `https://<random>.ngrok.io` URL as the webhook base in step 4.
 
 ---
 
@@ -145,7 +89,7 @@ Use the `https://<random>.ngrok.io` URL as the webhook base in step 4.
 
 | Symptom | Likely cause |
 |---|---|
-| 403 on webhook | Auth token mismatch — re-check `TWILIO_AUTH_TOKEN` env var |
-| Key Vault `SecretNotFound` | Secret name pattern wrong or ORG_ID is wrong |
-| Call records not appearing | SSE stream may not be connected — check browser console for `EventSource` errors |
-| WhatsApp message not routed | `channel_accounts` row missing for the WA number |
+| `twilio_status = "failed"` after registration | Master credentials missing or wrong — check Key Vault secret values |
+| `POST /v1/numbers/assign` → 502 `Number not found` | Number not on master account or sub-account — confirm in Twilio console |
+| Inbound call/SMS not routing | `ChannelAccount` row missing — re-run `/v1/numbers/assign`; it is idempotent |
+| 403 on webhook | Auth token mismatch — Key Vault `twilio-auth-token` must be the **sub-account** token once the sub-account exists; the provisioning service stores this automatically |
