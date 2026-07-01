@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,10 @@ class WebhookEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("provider", "provider_event_id", name="uq_webhook_provider_event"),
         Index("ix_webhook_events_status", "status"),
         Index("ix_webhook_events_organization_id", "organization_id"),
+        CheckConstraint(
+            "status IN ('received', 'processed', 'failed')",
+            name="status",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID | None] = mapped_column(
