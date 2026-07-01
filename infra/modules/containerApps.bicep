@@ -12,6 +12,12 @@ param webImage string
 
 param identityId string
 param identityClientId string
+
+@description('Identity used only by the migration job — registered as the Postgres Entra Admin so it can run DDL. Kept separate from the app runtime identity (least-privilege).')
+param pgAdminIdentityId string
+param pgAdminIdentityClientId string
+param pgAdminName string
+
 param acrLoginServer string
 
 // Log Analytics — required by the managed environment
@@ -36,7 +42,6 @@ param redisUrlSecretName string
 param redisHost string
 param redisPort int
 param redisObjectId string
-param sbConnectionStringSecretName string
 param sbNamespaceFqdn string
 param workflowQueueName string
 
@@ -102,11 +107,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           identity: identityId
         }
         {
-          name: 'servicebus-connection-string'
-          keyVaultUrl: '${keyVaultUri}secrets/${sbConnectionStringSecretName}'
-          identity: identityId
-        }
-        {
           // App Insights connection string is not sensitive enough to require Key Vault
           name: 'appinsights-connection-string'
           value: appInsightsConnectionString
@@ -169,7 +169,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_REDIS_HOST', value: redisHost }
             { name: 'AZURE_REDIS_PORT', value: string(redisPort) }
             { name: 'AZURE_REDIS_OBJECT_ID', value: redisObjectId }
-            { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'servicebus-connection-string' }
             { name: 'AZURE_SERVICE_BUS_NAMESPACE', value: sbNamespaceFqdn }
             { name: 'AZURE_SERVICE_BUS_WORKFLOW_QUEUE', value: workflowQueueName }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
@@ -310,7 +309,9 @@ resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
   location: location
   identity: {
     type: 'UserAssigned'
-    userAssignedIdentities: { '${identityId}': {} }
+    // identityId: ACR pull + Key Vault secret access. pgAdminIdentityId: Postgres
+    // Entra Admin, the only identity allowed to run DDL (alembic upgrade).
+    userAssignedIdentities: { '${identityId}': {}, '${pgAdminIdentityId}': {} }
   }
   properties: {
     environmentId: cae.id
@@ -347,11 +348,13 @@ resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             // Same passwordless Postgres path as the API (alembic builds the engine
-            // via the shared make_engine helper). AZURE_CLIENT_ID selects the UAMI.
+            // via the shared make_engine helper). AZURE_CLIENT_ID selects the UAMI —
+            // the migrate job authenticates as the Postgres Entra Admin (DDL rights),
+            // not the least-privilege app identity the API/web containers use.
             { name: 'AZURE_POSTGRES_HOST', value: pgHost }
-            { name: 'AZURE_POSTGRES_USER', value: pgUser }
+            { name: 'AZURE_POSTGRES_USER', value: pgAdminName }
             { name: 'AZURE_POSTGRES_DB', value: pgDatabase }
-            { name: 'AZURE_CLIENT_ID', value: identityClientId }
+            { name: 'AZURE_CLIENT_ID', value: pgAdminIdentityClientId }
           ]
         }
       ]

@@ -20,6 +20,9 @@ param appName string = 'konnexa'
 @description('Managed identity name following id-<app>-<env> convention.')
 param identityName string = 'id-${appName}-${environmentSuffix}'
 
+@description('Identity used only by the migration job, registered as the Postgres Entra Admin. Kept separate from the app runtime identity so the API never runs with admin-equivalent DB rights.')
+param pgAdminIdentityName string = 'id-${appName}-pgadmin-${environmentSuffix}'
+
 @description('Key Vault name following kv-<app>-<env> convention.')
 param keyVaultName string = 'kv-${appName}-${environmentSuffix}'
 
@@ -79,6 +82,18 @@ module identity 'modules/identity.bicep' = {
   params: {
     location: location
     identityName: identityName
+    tags: defaultTags
+  }
+}
+
+// Separate identity for the migration job. Registered as the Postgres Entra Admin
+// (out-of-band, see postgres.bicep) so it can run DDL. The app runtime identity
+// above is registered as a regular, non-admin Entra role instead — least privilege.
+module pgAdminIdentity 'modules/identity.bicep' = {
+  name: 'id-${appName}-pgadmin-${environmentSuffix}'
+  params: {
+    location: location
+    identityName: pgAdminIdentityName
     tags: defaultTags
   }
 }
@@ -144,11 +159,9 @@ module redis 'modules/redis.bicep' = {
 
 module serviceBus 'modules/serviceBus.bicep' = {
   name: 'servicebus-${appName}-${environmentSuffix}'
-  dependsOn: [kv]
   params: {
     location: location
     namespaceName: sbNamespaceName
-    keyVaultName: keyVaultName
     logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     appIdentityPrincipalId: identity.outputs.principalId
   }
@@ -166,6 +179,9 @@ module containerApps 'modules/containerApps.bicep' = {
     webImage: webImage
     identityId: identity.outputs.identityId
     identityClientId: identity.outputs.clientId
+    pgAdminIdentityId: pgAdminIdentity.outputs.identityId
+    pgAdminIdentityClientId: pgAdminIdentity.outputs.clientId
+    pgAdminName: pgAdminIdentity.outputs.name
     acrLoginServer: acr.outputs.loginServer
     logAnalyticsCustomerId: monitoring.outputs.workspaceCustomerId
     logAnalyticsSharedKey: monitoring.outputs.workspaceSharedKey
@@ -179,7 +195,6 @@ module containerApps 'modules/containerApps.bicep' = {
     redisHost: redis.outputs.hostName
     redisPort: redis.outputs.port
     redisObjectId: identity.outputs.principalId
-    sbConnectionStringSecretName: serviceBus.outputs.sbConnectionStringSecretName
     sbNamespaceFqdn: serviceBus.outputs.namespaceFqdn
     workflowQueueName: serviceBus.outputs.workflowQueueName
     environmentSuffix: environmentSuffix

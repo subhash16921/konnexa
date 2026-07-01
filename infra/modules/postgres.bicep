@@ -44,15 +44,20 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' =
   }
 }
 
-// NOTE: the Entra admin (the app managed identity) is bootstrapped OUT-OF-BAND via
-// CLI, not here. Declaring the administrators child resource in the same template
-// that PUTs the server fails every deploy with
-// "AadAuthOperationCannotBePerformedWhenServerIsNotAccessible" — the server is
-// briefly inaccessible while ARM re-applies authConfig, exactly when the admin PUT
-// runs. Bootstrap once per environment (idempotent), then it persists:
+// NOTE: the Entra admin is bootstrapped OUT-OF-BAND via CLI, not here. Declaring
+// the administrators child resource in the same template that PUTs the server
+// fails every deploy with "AadAuthOperationCannotBePerformedWhenServerIsNotAccessible"
+// — the server is briefly inaccessible while ARM re-applies authConfig, exactly
+// when the admin PUT runs. Bootstrap once per environment (idempotent), then it
+// persists:
 //   az postgres flexible-server microsoft-entra-admin create \
 //     -s <serverName> -g <rg> --type ServicePrincipal \
-//     --object-id <miPrincipalId> --display-name <miName>
+//     --object-id <pgAdminMiPrincipalId> --display-name <pgAdminMiName>
+//
+// Register the PGADMIN identity (id-konnexa-pgadmin-<env>) as the Entra Admin —
+// NOT the app runtime identity. The app identity is then registered as a regular,
+// non-admin Entra role with least-privilege grants (see infra/sql/grant_app_role.sql)
+// so the running API never holds admin-equivalent DB rights.
 
 // Azure PostgreSQL blocks CREATE EXTENSION unless the extension is allow-listed
 // at the server level. The initial migration creates "pgcrypto", so it must be

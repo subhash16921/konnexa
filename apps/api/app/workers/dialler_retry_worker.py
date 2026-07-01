@@ -99,10 +99,24 @@ def _handle_retry_message(raw: str) -> bool:
     return True
 
 
+def _sb_client() -> ServiceBusClient:
+    if settings.azure_service_bus_namespace:
+        from azure.identity import DefaultAzureCredential
+
+        return ServiceBusClient(
+            fully_qualified_namespace=settings.azure_service_bus_namespace,
+            credential=DefaultAzureCredential(),
+        )
+    raise RuntimeError(
+        "AZURE_SERVICE_BUS_NAMESPACE is not configured. "
+        "In dev mode, retries are pushed to Redis immediately — this worker is not needed."
+    )
+
+
 def run() -> None:
-    if not settings.azure_service_bus_connection_string:
+    if not settings.azure_service_bus_namespace:
         log.error(
-            "AZURE_SERVICE_BUS_CONNECTION_STRING is not configured. "
+            "AZURE_SERVICE_BUS_NAMESPACE is not configured. "
             "In dev mode, retries are pushed to Redis immediately — this worker is not needed."
         )
         sys.exit(1)
@@ -119,9 +133,7 @@ def run() -> None:
     signal.signal(signal.SIGTERM, _shutdown)
     signal.signal(signal.SIGINT, _shutdown)
 
-    with ServiceBusClient.from_connection_string(
-        settings.azure_service_bus_connection_string
-    ) as client:
+    with _sb_client() as client:
         receiver = client.get_queue_receiver(
             queue_name=settings.azure_service_bus_dialler_queue,
             max_wait_time=MAX_WAIT_TIME_SECONDS,
