@@ -88,6 +88,15 @@ export interface Task {
   updated_at: string;
 }
 
+export interface Member {
+  id: string;
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  status: string;
+}
+
 export interface Template {
   id: string;
   organization_id: string;
@@ -268,6 +277,10 @@ export function getMessages(conversationId: string) {
 
 export function getTasks() {
   return apiFetch<Task[]>("/tasks");
+}
+
+export function getMembers() {
+  return apiFetch<Member[]>("/members", false);
 }
 
 export function getTemplates() {

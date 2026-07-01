@@ -6,6 +6,7 @@ type PageHeaderProps = {
   action?: {
     label: string;
     icon: React.ComponentType<{ className?: string }>;
+    onClick?: () => void;
   };
 };
 
@@ -19,7 +20,7 @@ export function PageHeader({ title, description, action }: PageHeaderProps) {
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p>
       </div>
       {action && ActionIcon ? (
-        <Button className="w-full sm:w-auto">
+        <Button className="w-full sm:w-auto" onClick={action.onClick}>
           <ActionIcon className="h-4 w-4" />
           {action.label}
         </Button>
