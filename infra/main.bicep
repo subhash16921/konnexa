@@ -23,6 +23,9 @@ param identityName string = 'id-${appName}-${environmentSuffix}'
 @description('Identity used only by the migration job, registered as the Postgres Entra Admin. Kept separate from the app runtime identity so the API never runs with admin-equivalent DB rights.')
 param pgAdminIdentityName string = 'id-${appName}-pgadmin-${environmentSuffix}'
 
+@description('Separate managed identity for the web container app — least-privilege: AcrPull only, no Key Vault or Service Bus access.')
+param webIdentityName string = 'id-${appName}-web-${environmentSuffix}'
+
 @description('Key Vault name following kv-<app>-<env> convention.')
 param keyVaultName string = 'kv-${appName}-${environmentSuffix}'
 
@@ -98,6 +101,17 @@ module pgAdminIdentity 'modules/identity.bicep' = {
   }
 }
 
+// Separate identity for the web container app — AcrPull only. Web has no KV secrets,
+// no Service Bus access, no Postgres access. Isolates blast radius from the API identity.
+module webIdentity 'modules/identity.bicep' = {
+  name: 'id-${appName}-web-${environmentSuffix}'
+  params: {
+    location: location
+    identityName: webIdentityName
+    tags: defaultTags
+  }
+}
+
 module monitoring 'modules/monitoring.bicep' = {
   name: 'monitoring-${appName}-${environmentSuffix}'
   params: {
@@ -127,6 +141,7 @@ module acr 'modules/containerRegistry.bicep' = {
     location: location
     registryName: registryName
     acrPullPrincipalId: identity.outputs.principalId
+    webIdentityPrincipalId: webIdentity.outputs.principalId
     logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     tags: defaultTags
   }
@@ -179,6 +194,8 @@ module containerApps 'modules/containerApps.bicep' = {
     webImage: webImage
     identityId: identity.outputs.identityId
     identityClientId: identity.outputs.clientId
+    webIdentityId: webIdentity.outputs.identityId
+    webIdentityClientId: webIdentity.outputs.clientId
     pgAdminIdentityId: pgAdminIdentity.outputs.identityId
     pgAdminIdentityClientId: pgAdminIdentity.outputs.clientId
     pgAdminName: pgAdminIdentity.outputs.name
