@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckSquare, ChevronDown, ChevronUp, Plus, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 
+import { ConfirmModal } from "@/components/confirm-modal";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useKeyboard } from "@/hooks/use-keyboard";
 import type { Contact, Member, Task } from "@/lib/api";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -41,43 +44,6 @@ function toLocalDatetime(iso: string | null): string {
     `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
     `T${pad(d.getHours())}:${pad(d.getMinutes())}`
   );
-}
-
-// ── toast ──────────────────────────────────────────────────────────────────
-
-type ToastState = { message: string; type: "success" | "error" } | null;
-
-function Toast({
-  message,
-  type,
-  onDone,
-}: {
-  message: string;
-  type: "success" | "error";
-  onDone: () => void;
-}) {
-  useEffect(() => {
-    const t = setTimeout(onDone, 3000);
-    return () => clearTimeout(t);
-  }, [onDone]);
-  return (
-    <div
-      className={`fixed bottom-6 right-6 z-50 rounded-lg px-4 py-3 text-sm text-white shadow-lg ${
-        type === "error" ? "bg-red-600" : "bg-emerald-600"
-      }`}
-    >
-      {message}
-    </div>
-  );
-}
-
-function useToast() {
-  const [toast, setToast] = useState<ToastState>(null);
-  const show = useCallback((message: string, type: "success" | "error" = "success") => {
-    setToast({ message, type });
-  }, []);
-  const clear = useCallback(() => setToast(null), []);
-  return { toast, show, clear };
 }
 
 // ── types ──────────────────────────────────────────────────────────────────
@@ -400,40 +366,6 @@ function TaskModal({
   );
 }
 
-// ── confirm delete modal ───────────────────────────────────────────────────
-
-function ConfirmDeleteModal({
-  title,
-  onCancel,
-  onConfirm,
-  deleting,
-}: {
-  title: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  deleting: boolean;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-xl border bg-background p-6 shadow-xl">
-        <h2 className="mb-2 text-base font-semibold">Delete task?</h2>
-        <p className="mb-6 text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">&quot;{title}&quot;</span> will be permanently
-          deleted.
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onCancel} disabled={deleting}>
-            Cancel
-          </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={deleting}>
-            {deleting ? "Deleting…" : "Delete"}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── main component ─────────────────────────────────────────────────────────
 
 export function TasksClient({
@@ -458,8 +390,8 @@ export function TasksClient({
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [bulkLoading, setBulkLoading] = useState(false);
-  const { toast, show: showToast, clear: clearToast } = useToast();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
 
   // Sorted display list (client-side, no re-fetch needed)
   const displayTasks = [...tasks].sort((a, b) => {
@@ -547,9 +479,9 @@ export function TasksClient({
       setTasks((prev) =>
         prev.map((t) => (selected.has(t.id) ? { ...t, status: "completed" } : t)),
       );
-      showToast(`${selected.size} task${selected.size !== 1 ? "s" : ""} marked complete`);
+      toast.success(`${selected.size} task${selected.size !== 1 ? "s" : ""} marked complete`);
     } catch {
-      showToast("Some updates failed", "error");
+      toast.error("Some updates failed");
     } finally {
       setBulkLoading(false);
       setSelected(new Set());
@@ -563,9 +495,9 @@ export function TasksClient({
       const res = await fetch(`/api/tasks/${deleteTarget.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
       setTasks((prev) => prev.filter((t) => t.id !== deleteTarget.id));
-      showToast("Task deleted");
+      toast.success("Task deleted");
     } catch {
-      showToast("Delete failed", "error");
+      toast.error("Delete failed");
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
@@ -574,17 +506,31 @@ export function TasksClient({
 
   function handleSaved(updated: Task) {
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-    showToast("Task saved");
+    toast.success("Task saved");
   }
 
   function handleCreated(created: Task) {
     setTasks((prev) => [created, ...prev]);
-    showToast("Task created");
+    toast.success("Task created");
   }
 
   const allSelected = displayTasks.length > 0 && selected.size === displayTasks.length;
   const contactMap = new Map(contacts.map((c) => [c.id, c.display_name]));
   const memberMap = new Map(members.map((m) => [m.user_id, m.full_name]));
+  const noModalOpen = !editTask && !newTaskOpen && !deleteTarget;
+
+  useKeyboard(
+    {
+      n: () => setNewTaskOpen(true),
+      N: () => setNewTaskOpen(true),
+      Escape: () => {
+        setEditTask(null);
+        setNewTaskOpen(false);
+        setDeleteTarget(null);
+      },
+    },
+    noModalOpen || !editTask,
+  );
 
   return (
     <>
@@ -756,16 +702,21 @@ export function TasksClient({
         />
       )}
 
-      {deleteTarget && (
-        <ConfirmDeleteModal
-          title={deleteTarget.title}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={confirmDelete}
-          deleting={deleting}
-        />
-      )}
-
-      {toast && <Toast message={toast.message} type={toast.type} onDone={clearToast} />}
+      <ConfirmModal
+        open={!!deleteTarget}
+        heading="Delete task?"
+        body={
+          deleteTarget ? (
+            <>
+              <span className="font-medium text-foreground">&quot;{deleteTarget.title}&quot;</span> will
+              be permanently deleted.
+            </>
+          ) : null
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+        busy={deleting}
+      />
     </>
   );
 }

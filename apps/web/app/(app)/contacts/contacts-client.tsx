@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
-  CheckCircle2,
   FilePlus2,
   Filter,
   MessageSquareText,
@@ -14,11 +14,13 @@ import {
 } from "lucide-react";
 
 import type { Call, Contact, Conversation, Task } from "@/lib/api";
+import { ConfirmModal } from "@/components/confirm-modal";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useKeyboard } from "@/hooks/use-keyboard";
 import { cn } from "@/lib/utils";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -67,38 +69,7 @@ function label(val: string) {
   return val.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-// ── Toast ─────────────────────────────────────────────────────────────────────
 
-function Toast({ message, type }: { message: string; type: "success" | "error" }) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={cn(
-        "fixed bottom-6 right-6 z-[100] flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium shadow-lg",
-        type === "success"
-          ? "bg-emerald-600 text-white"
-          : "bg-rose-600 text-white",
-      )}
-    >
-      {type === "success" && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-      {message}
-    </div>
-  );
-}
-
-function useToast() {
-  const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const show = useCallback((message: string, type: "success" | "error" = "success") => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setToast({ message, type });
-    timerRef.current = setTimeout(() => setToast(null), 3000);
-  }, []);
-
-  return { toast, show };
-}
 
 // ── Skeleton ──────────────────────────────────────────────────────────────────
 
@@ -417,48 +388,6 @@ function EditContactModal({
   );
 }
 
-// ── Confirm Delete Modal ──────────────────────────────────────────────────────
-
-function ConfirmDeleteModal({
-  name,
-  onCancel,
-  onConfirm,
-  deleting,
-}: {
-  name: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  deleting: boolean;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-      <div className="w-full max-w-sm rounded-xl border bg-background shadow-xl">
-        <div className="px-5 py-5 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-rose-100">
-            <Trash2 className="h-5 w-5 text-rose-600" />
-          </div>
-          <h2 className="text-base font-semibold">Delete contact?</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{name}</span> will be archived and no longer appear in your contact list.
-          </p>
-        </div>
-        <div className="flex gap-3 border-t px-5 py-4">
-          <Button variant="outline" className="flex-1" onClick={onCancel} disabled={deleting}>
-            Cancel
-          </Button>
-          <Button
-            className="flex-1 bg-rose-600 hover:bg-rose-700"
-            onClick={onConfirm}
-            disabled={deleting}
-          >
-            {deleting ? "Deleting…" : "Delete"}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── History tabs ──────────────────────────────────────────────────────────────
 
 type HistoryTab = "calls" | "tasks" | "conversations";
@@ -724,7 +653,6 @@ function ContactDetail({
 
 export function ContactsClient({ initialContacts }: { initialContacts: Contact[] }) {
   const router = useRouter();
-  const { toast, show: showToast } = useToast();
 
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
   const [loadingList, setLoadingList] = useState(false);
@@ -767,17 +695,32 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, filters]);
 
+  const noModalOpen = !showNewModal && !editContact && !deleteContact;
+
+  useKeyboard(
+    {
+      n: () => setShowNewModal(true),
+      N: () => setShowNewModal(true),
+      Escape: () => {
+        setShowNewModal(false);
+        setEditContact(null);
+        setDeleteContact(null);
+      },
+    },
+    noModalOpen,
+  );
+
   function handleCreated(contact: Contact) {
     setContacts((prev) => [contact, ...prev]);
     setSelectedId(contact.id);
     setShowNewModal(false);
-    showToast("Contact added");
+    toast.success("Contact added");
   }
 
   function handleUpdated(updated: Contact) {
     setContacts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
     setEditContact(null);
-    showToast("Contact updated");
+    toast.success("Contact updated");
   }
 
   async function handleDelete() {
@@ -789,12 +732,12 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
         setContacts((prev) => prev.filter((c) => c.id !== deleteContact.id));
         if (selectedId === deleteContact.id) setSelectedId(null);
         setDeleteContact(null);
-        showToast("Contact deleted");
+        toast.success("Contact deleted");
       } else {
-        showToast("Failed to delete contact", "error");
+        toast.error("Failed to delete contact");
       }
     } catch {
-      showToast("Could not connect to server", "error");
+      toast.error("Could not connect to server");
     } finally {
       setDeleting(false);
     }
@@ -819,7 +762,6 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
 
   return (
     <>
-      {toast && <Toast message={toast.message} type={toast.type} />}
       {showNewModal && (
         <NewContactModal onClose={() => setShowNewModal(false)} onCreated={handleCreated} />
       )}
@@ -830,14 +772,21 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
           onUpdated={handleUpdated}
         />
       )}
-      {deleteContact && (
-        <ConfirmDeleteModal
-          name={deleteContact.display_name}
-          onCancel={() => setDeleteContact(null)}
-          onConfirm={handleDelete}
-          deleting={deleting}
-        />
-      )}
+      <ConfirmModal
+        open={!!deleteContact}
+        heading="Delete contact?"
+        body={
+          deleteContact ? (
+            <>
+              <span className="font-medium text-foreground">{deleteContact.display_name}</span> will be
+              archived and no longer appear in your contact list.
+            </>
+          ) : null
+        }
+        onCancel={() => setDeleteContact(null)}
+        onConfirm={handleDelete}
+        busy={deleting}
+      />
 
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-normal">Contacts</h1>
@@ -894,7 +843,6 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
                   return (
                     <button
                       key={contact.id}
-                      role="listitem"
                       aria-pressed={selectedId === contact.id}
                       aria-label={contact.display_name}
                       onClick={() => setSelectedId(contact.id)}

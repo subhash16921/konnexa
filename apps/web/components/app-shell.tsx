@@ -101,7 +101,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Button>
         </header>
 
-        <main className="px-4 py-5 lg:px-6">{children}</main>
+        <main id="main-content" className="px-4 py-5 lg:px-6">{children}</main>
       </div>
 
       {/* Persistent, docked agent softphone — present on every page */}
