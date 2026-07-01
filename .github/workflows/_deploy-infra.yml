@@ -38,6 +38,16 @@ jobs:
           az provider register -n Microsoft.App --wait
           az provider register -n Microsoft.OperationalInsights --wait
 
+      - name: Deploy custom role definition (subscription scope)
+        run: |
+          # Idempotent — uses the fixed GUID so re-runs update the existing role in place.
+          # Must run before the RG-scoped deploy so the role exists when Contributor is later
+          # removed and the deployer SP relies solely on this custom role + RG Contributor.
+          az deployment sub create \
+            --name "konnexa-custom-role-$(date -u +%Y%m%d-%H%M%S)" \
+            --location centralindia \
+            --template-file customRole.compiled.json
+
       - name: Deploy Bicep
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
