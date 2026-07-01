@@ -21,6 +21,10 @@ _DEFAULT_LIMIT = 50
 
 @router.get("", response_model=list[CallRead])
 def list_calls(
+    call_status: str | None = Query(default=None, alias="status"),
+    direction: str | None = Query(default=None),
+    from_date: datetime | None = Query(default=None),
+    to_date: datetime | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
@@ -32,6 +36,15 @@ def list_calls(
         .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
         .limit(limit)
     )
+    if call_status:
+        stmt = stmt.where(Call.status == call_status)
+    if direction:
+        stmt = stmt.where(Call.direction == direction)
+    if from_date:
+        stmt = stmt.where(Call.started_at >= from_date)
+    if to_date:
+        stmt = stmt.where(Call.started_at <= to_date)
+
     if after:
         try:
             sa_val, id_val = decode_cursor(after)
@@ -51,8 +64,6 @@ def list_calls(
             pass
 
     calls = list(db.scalars(stmt))
-    # Resolve the contact name by the "other party" number (CRM call-log standard):
-    # outbound → the To number, inbound → the From number. One batched lookup.
     numbers = {(c.from_number if c.direction == "inbound" else c.to_number) for c in calls}
     numbers.discard(None)
     name_map: dict[str, str] = {}
