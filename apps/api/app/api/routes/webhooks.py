@@ -287,7 +287,6 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
     call_sid: str = form.get("CallSid") or str(uuid4())
     from_number: str = form.get("From", "")
     to_number: str = form.get("To", "")
-    call_status: str = form.get("CallStatus", "ringing")
 
     with SessionLocal() as db:
         # channel_accounts SELECT is unrestricted (migration 202606290003).
@@ -302,7 +301,10 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
             organization_id=org_id,
         )
         if event is None:
-            return PlainTextResponse(_INBOUND_CALL_TWIML, media_type="text/xml")
+            response = VoiceResponse()
+            response.say("We were unable to process your call. Please try again later.")
+            response.hangup()
+            return PlainTextResponse(str(response), media_type="text/xml")
 
         if org_id:
             # Set RLS context before writing to tenant-scoped tables.
