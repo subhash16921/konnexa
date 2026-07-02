@@ -202,7 +202,7 @@ def _make_user(db, email="agent@test.com"):
     user = User(email=email, full_name="Test Agent", password_hash="x")
     db.add(user)
     db.flush()
-    db.add(Membership(organization_id=TEST_ORG_ID, user_id=user.id, role="staff"))
+    db.add(Membership(organization_id=TEST_ORG_ID, user_id=user.id, role="agent"))
     db.commit()
     return user
 

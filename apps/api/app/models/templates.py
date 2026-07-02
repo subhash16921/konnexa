@@ -45,6 +45,7 @@ class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     variables: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="draft")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Campaign(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -85,6 +86,7 @@ class Campaign(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     acw_timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
     amd_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     voicemail_recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):

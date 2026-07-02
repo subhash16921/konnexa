@@ -51,7 +51,10 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "memberships"
     __table_args__ = (
         UniqueConstraint("organization_id", "user_id", name="uq_membership_org_user"),
-        CheckConstraint("role IN ('owner', 'admin', 'staff')", name="role"),
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'supervisor', 'agent', 'viewer')",
+            name="role",
+        ),
         CheckConstraint("status IN ('active', 'inactive')", name="status"),
         CheckConstraint(
             "availability_status IN ('online', 'offline', 'break')",
@@ -65,8 +68,9 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    role: Mapped[str] = mapped_column(String(40), nullable=False, default="staff")
+    role: Mapped[str] = mapped_column(String(40), nullable=False, default="agent")
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="active")
+    billing_access: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     availability_status: Mapped[str] = mapped_column(String(20), nullable=False, default="offline")
     # Not-Ready reason code (AUX code), e.g. "lunch" | "meeting" | "training".
     # Only meaningful while availability_status is a not-ready state ("break").
@@ -78,7 +82,9 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "invites"
-    __table_args__ = (CheckConstraint("role IN ('owner', 'admin', 'staff')", name="role"),)
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'supervisor', 'agent', 'viewer')", name="role"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -87,7 +93,7 @@ class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     email: Mapped[str] = mapped_column(String(320), nullable=False)
-    role: Mapped[str] = mapped_column(String(40), nullable=False, default="staff")
+    role: Mapped[str] = mapped_column(String(40), nullable=False, default="agent")
     token: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), nullable=False, unique=True, default=uuid.uuid4
     )

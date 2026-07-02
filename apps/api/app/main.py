@@ -30,6 +30,7 @@ from app.api.routes import (
     numbers,
     organizations,
     reports,
+    superadmin,
     tags,
     tasks,
     templates,
@@ -172,3 +173,4 @@ app.include_router(tags.router, prefix="/v1")
 app.include_router(dashboard.router, prefix="/v1")
 app.include_router(reports.router, prefix="/v1")
 app.include_router(audit_logs.router, prefix="/v1")
+app.include_router(superadmin.router)  # no /v1 prefix — internal routes
