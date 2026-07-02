@@ -468,6 +468,8 @@ export function InboxClient({
   const bottomRef = useRef<HTMLDivElement>(null);
   const filtersRef = useRef(filters);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sseRef = useRef<EventSource | null>(null);
+  const sseReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useKeyboard(
     {
@@ -501,9 +503,30 @@ export function InboxClient({
     return () => clearTimeout(t);
   }, [filters, fetchConversations]);
 
+  // SSE for real-time updates; 60s poll as fallback heartbeat
+  useEffect(() => {
+    function connect() {
+      if (sseRef.current) sseRef.current.close();
+      const es = new EventSource("/api/conversations/stream");
+      sseRef.current = es;
+      es.onmessage = () => fetchConversations(false);
+      es.onerror = () => {
+        es.close();
+        sseRef.current = null;
+        if (sseReconnectRef.current) clearTimeout(sseReconnectRef.current);
+        sseReconnectRef.current = setTimeout(connect, 5_000);
+      };
+    }
+    connect();
+    return () => {
+      sseRef.current?.close();
+      if (sseReconnectRef.current) clearTimeout(sseReconnectRef.current);
+    };
+  }, [fetchConversations]);
+
   useEffect(() => {
     if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = setInterval(() => fetchConversations(false), 30_000);
+    pollRef.current = setInterval(() => fetchConversations(false), 60_000);
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
