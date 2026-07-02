@@ -75,6 +75,12 @@ param webImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 @description('Email address for alert notifications (override per env: use a DL / pager in prod).')
 param alertEmail string = 'subhash1692@gmail.com'
 
+@description('Custom domain for the web container app, e.g. app.getkonnexa.com. Leave empty to use the default *.azurecontainerapps.io FQDN.')
+param webCustomDomain string = ''
+
+@description('Custom domain for the API container app, e.g. api.getkonnexa.com. Leave empty to use the default *.azurecontainerapps.io FQDN.')
+param apiCustomDomain string = ''
+
 var defaultTags = {
   environment: environmentSuffix
   project: appName
@@ -215,6 +221,8 @@ module containerApps 'modules/containerApps.bicep' = {
     sbNamespaceFqdn: serviceBus.outputs.namespaceFqdn
     workflowQueueName: serviceBus.outputs.workflowQueueName
     environmentSuffix: environmentSuffix
+    webCustomDomain: webCustomDomain
+    apiCustomDomain: apiCustomDomain
   }
 }
 

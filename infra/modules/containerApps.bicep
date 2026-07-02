@@ -53,6 +53,12 @@ param workflowQueueName string
 @description('Environment suffix (dev|svt|prd). Used for per-env scaling policy: PRD runs min 2 replicas for HA.')
 param environmentSuffix string = 'dev'
 
+@description('Custom domain for the web app, e.g. app.getkonnexa.com. Leave empty to skip custom domain binding.')
+param webCustomDomain string = ''
+
+@description('Custom domain for the API app, e.g. api.getkonnexa.com. Leave empty to skip custom domain binding.')
+param apiCustomDomain string = ''
+
 var minReplicas = environmentSuffix == 'prd' ? 2 : 1
 
 // ── Managed Environment ──────────────────────────────────────────────────────
@@ -68,6 +74,30 @@ resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
         sharedKey: logAnalyticsSharedKey
       }
     }
+  }
+}
+
+// ── Managed Certificates ─────────────────────────────────────────────────────
+// Created only when the custom domain params are non-empty. Azure validates
+// ownership via the CNAME + asuid TXT record before issuing the cert.
+
+resource webCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(webCustomDomain)) {
+  parent: cae
+  name: 'cert-web'
+  location: location
+  properties: {
+    subjectName: webCustomDomain
+    domainControlValidation: 'CNAME'
+  }
+}
+
+resource apiCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(apiCustomDomain)) {
+  parent: cae
+  name: 'cert-api'
+  location: location
+  properties: {
+    subjectName: apiCustomDomain
+    domainControlValidation: 'CNAME'
   }
 }
 
@@ -93,6 +123,13 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 8000
         transport: 'auto'
         allowInsecure: false
+        customDomains: !empty(apiCustomDomain) ? [
+          {
+            name: apiCustomDomain
+            certificateId: apiCert.id
+            bindingType: 'SniEnabled'
+          }
+        ] : []
       }
       registries: [
         {
@@ -191,7 +228,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_SERVICE_BUS_WORKFLOW_QUEUE', value: workflowQueueName }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
             { name: 'ENVIRONMENT', value: 'production' }
-            { name: 'API_CORS_ORIGINS', value: 'https://${webAppName}.${cae.properties.defaultDomain}' }
+            { name: 'API_CORS_ORIGINS', value: !empty(webCustomDomain) ? 'https://${webCustomDomain}' : 'https://${webAppName}.${cae.properties.defaultDomain}' }
             { name: 'TWILIO_ACCOUNT_SID', secretRef: 'twilio-account-sid' }
             { name: 'TWILIO_AUTH_TOKEN', secretRef: 'twilio-auth-token' }
             { name: 'TWILIO_API_KEY_SID', secretRef: 'twilio-api-key-sid' }
@@ -204,7 +241,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_KEY_VAULT_URL', value: keyVaultUri }
             // Public base URL used to build Twilio webhook URLs for inbound
             // routing (number assignment points numbers' SMS/Voice webhooks here).
-            { name: 'API_BASE_URL', value: 'https://${apiAppName}.${cae.properties.defaultDomain}' }
+            { name: 'API_BASE_URL', value: !empty(apiCustomDomain) ? 'https://${apiCustomDomain}' : 'https://${apiAppName}.${cae.properties.defaultDomain}' }
             // Validate Twilio webhook signatures using the HMAC-SHA1 scheme.
             // The URL for validation is reconstructed from API_BASE_URL (not request.url)
             // to account for TLS termination at the Container Apps ingress.
@@ -260,6 +297,13 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 3000
         transport: 'auto'
         allowInsecure: false
+        customDomains: !empty(webCustomDomain) ? [
+          {
+            name: webCustomDomain
+            certificateId: webCert.id
+            bindingType: 'SniEnabled'
+          }
+        ] : []
       }
       registries: [
         {
@@ -283,7 +327,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             // NEXT_PUBLIC_* vars must also be baked in at image build time.
             // This env var covers SSR/middleware paths and documents the intended API URL.
-            { name: 'NEXT_PUBLIC_API_URL', value: 'https://${apiApp.properties.configuration.ingress.fqdn}' }
+            { name: 'NEXT_PUBLIC_API_URL', value: !empty(apiCustomDomain) ? 'https://${apiCustomDomain}' : 'https://${apiApp.properties.configuration.ingress.fqdn}' }
             // App Insights — read at runtime by the server layout component and injected
             // into the client Analytics component (not NEXT_PUBLIC_ so it stays server-side).
             { name: 'APPINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
@@ -382,7 +426,7 @@ resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
   }
 }
 
-output apiUrl string = 'https://${apiApp.properties.configuration.ingress.fqdn}'
-output webUrl string = 'https://${webApp.properties.configuration.ingress.fqdn}'
+output apiUrl string = !empty(apiCustomDomain) ? 'https://${apiCustomDomain}' : 'https://${apiApp.properties.configuration.ingress.fqdn}'
+output webUrl string = !empty(webCustomDomain) ? 'https://${webCustomDomain}' : 'https://${webApp.properties.configuration.ingress.fqdn}'
 output caeName string = cae.name
 output migrateJobName string = migrateJob.name
