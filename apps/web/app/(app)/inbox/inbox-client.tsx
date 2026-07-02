@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Check,
   CheckCheck,
@@ -23,6 +23,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 // ── types ──────────────────────────────────────────────────────────────────
 
@@ -438,8 +439,12 @@ export function InboxClient({
   members: Member[];
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
-  const [filters, setFilters] = useState<Filters>({ status: "", channel_type: "" });
+  const [filters, setFilters] = useState<Filters>({
+    status: searchParams.get("status") ?? "",
+    channel_type: searchParams.get("channel_type") ?? "",
+  });
   const [loadingConvs, setLoadingConvs] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialConversations[0]?.id ?? null,
@@ -536,7 +541,6 @@ export function InboxClient({
     if (!draft.trim() || !selectedId || sending) return;
     setSending(true);
     const body = draft.trim();
-    setDraft("");
     try {
       const res = await fetch("/api/conversations/messages", {
         method: "POST",
@@ -545,11 +549,16 @@ export function InboxClient({
       });
       if (res.ok) {
         const msg: Message = await res.json();
+        setDraft("");
         setMessages((prev) => [...prev, msg]);
         setConversations((prev) =>
           prev.map((c) => (c.id === selectedId ? { ...c, last_message_at: msg.created_at } : c)),
         );
+      } else {
+        toast.error("Failed to send message — please try again");
       }
+    } catch {
+      toast.error("Could not reach server");
     } finally {
       setSending(false);
     }
@@ -559,7 +568,6 @@ export function InboxClient({
     if (!draft.trim() || !selectedId || sending) return;
     setSending(true);
     const body = draft.trim();
-    setDraft("");
     try {
       const res = await fetch(`/api/conversations/${selectedId}/notes`, {
         method: "POST",
@@ -568,8 +576,13 @@ export function InboxClient({
       });
       if (res.ok) {
         const note: Note = await res.json();
+        setDraft("");
         setNotes((prev) => [...prev, note]);
+      } else {
+        toast.error("Failed to save note — please try again");
       }
+    } catch {
+      toast.error("Could not reach server");
     } finally {
       setSending(false);
     }
@@ -596,21 +609,32 @@ export function InboxClient({
       if (res.ok) {
         const updated: Conversation = await res.json();
         setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+        toast.success(`Conversation ${nextStatus === "resolved" ? "resolved" : "reopened"}`);
+      } else {
+        toast.error("Failed to update conversation status");
       }
+    } catch {
+      toast.error("Could not reach server");
     } finally {
       setTogglingStatus(false);
     }
   }
 
   async function patchConversation(id: string, patch: Record<string, unknown>) {
-    const res = await fetch(`/api/conversations/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const updated: Conversation = await res.json();
-      setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    try {
+      const res = await fetch(`/api/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const updated: Conversation = await res.json();
+        setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      } else {
+        toast.error("Failed to update conversation");
+      }
+    } catch {
+      toast.error("Could not reach server");
     }
   }
 

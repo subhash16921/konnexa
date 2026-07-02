@@ -200,6 +200,19 @@ function FilterBar({
           <option key={o} value={o}>{label(o)}</option>
         ))}
       </select>
+      <select
+        aria-label="Filter by source"
+        value={filters.source}
+        onChange={(e) => onChange({ ...filters, source: e.target.value })}
+        className="h-8 rounded-md border bg-background px-2 text-xs"
+      >
+        <option value="">All sources</option>
+        <option value="manual">Manual</option>
+        <option value="import">Import</option>
+        <option value="web">Web</option>
+        <option value="referral">Referral</option>
+        <option value="campaign">Campaign</option>
+      </select>
       {tags.length > 0 && (
         <select
           aria-label="Filter by tag"
@@ -603,13 +616,21 @@ function TagSelector({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tag_id: tag.id }),
     });
-    if (res.ok) onChanged(await res.json());
-    setAdding(false);
+    if (res.ok) {
+      onChanged(await res.json());
+      setAdding(false);
+    } else {
+      toast.error("Failed to add tag");
+    }
   }
 
   async function handleRemove(tagId: string) {
     const res = await fetch(`/api/contacts/${contactId}/tags/${tagId}`, { method: "DELETE" });
-    if (res.ok) onChanged(contactTags.filter((t) => t.id !== tagId));
+    if (res.ok) {
+      onChanged(contactTags.filter((t) => t.id !== tagId));
+    } else {
+      toast.error("Failed to remove tag");
+    }
   }
 
   return (
@@ -1113,7 +1134,13 @@ export function ContactsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contact_id: selectedId }),
       });
-      if (res.ok) router.push("/inbox");
+      if (res.ok) {
+        router.push("/inbox");
+      } else {
+        toast.error("Could not start conversation");
+      }
+    } catch {
+      toast.error("Could not reach server");
     } finally {
       setStartingConv(false);
     }
@@ -1318,6 +1345,8 @@ export function ContactsClient({
               )
             }
           />
+        ) : selectedId && loadingList ? (
+          <DetailSkeleton />
         ) : (
           <Card>
             <CardContent className="flex flex-col items-center gap-3 py-20 text-center">

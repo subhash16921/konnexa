@@ -66,17 +66,29 @@ type SortDir = "asc" | "desc";
 function FilterBar({
   filters,
   members,
+  search,
+  onSearch,
   onChange,
 }: {
   filters: Filters;
   members: Member[];
+  search: string;
+  onSearch: (v: string) => void;
   onChange: (f: Partial<Filters>) => void;
 }) {
-  const hasActive = filters.status || filters.priority || filters.assigned_to;
+  const hasActive = filters.status || filters.priority || filters.assigned_to || search;
   const sel =
     "rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring";
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+      <input
+        type="search"
+        placeholder="Search tasks…"
+        value={search}
+        onChange={(e) => onSearch(e.target.value)}
+        className="rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+        aria-label="Search tasks"
+      />
       <select
         className={sel}
         value={filters.status}
@@ -110,7 +122,7 @@ function FilterBar({
       </select>
       {hasActive && (
         <button
-          onClick={() => onChange({ status: "", priority: "", assigned_to: "" })}
+          onClick={() => { onChange({ status: "", priority: "", assigned_to: "" }); onSearch(""); }}
           className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
         >
           <X className="h-3 w-3" /> Clear
@@ -396,6 +408,7 @@ export function TasksClient({
 }) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>({ status: "", priority: "", assigned_to: "" });
   const [sort, setSort] = useState<{ field: SortField | null; dir: SortDir }>({
     field: null,
@@ -410,8 +423,11 @@ export function TasksClient({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  // Sorted display list (client-side, no re-fetch needed)
-  const displayTasks = [...tasks].sort((a, b) => {
+  // Sorted + searched display list (client-side)
+  const searchLower = search.toLowerCase();
+  const displayTasks = [...tasks].filter((t) =>
+    !searchLower || t.title.toLowerCase().includes(searchLower),
+  ).sort((a, b) => {
     if (!sort.field) return 0;
     if (sort.field === "priority") {
       const diff = priorityOrder(a.priority) - priorityOrder(b.priority);
@@ -439,7 +455,13 @@ export function TasksClient({
         if (filters.priority) qs.set("priority", filters.priority);
         if (filters.assigned_to) qs.set("assigned_to", filters.assigned_to);
         const res = await fetch(`/api/tasks?${qs}`);
-        if (res.ok) setTasks(await res.json());
+        if (res.ok) {
+          setTasks(await res.json());
+        } else {
+          toast.error("Failed to load tasks");
+        }
+      } catch {
+        toast.error("Could not reach server");
       } finally {
         setLoading(false);
       }
@@ -562,7 +584,13 @@ export function TasksClient({
           <CardTitle>Task queue</CardTitle>
         </CardHeader>
 
-        <FilterBar filters={filters} members={members} onChange={handleFilterChange} />
+        <FilterBar
+          filters={filters}
+          members={members}
+          search={search}
+          onSearch={setSearch}
+          onChange={handleFilterChange}
+        />
 
         <CardContent className="overflow-x-auto p-0">
           {loading ? (
@@ -575,11 +603,11 @@ export function TasksClient({
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <p className="text-sm font-medium text-muted-foreground">No tasks found</p>
               <p className="text-xs text-muted-foreground">
-                {filters.status || filters.priority || filters.assigned_to
-                  ? "Try adjusting your filters"
+                {filters.status || filters.priority || filters.assigned_to || search
+                  ? "Try adjusting your search or filters"
                   : "Create the first task to get started"}
               </p>
-              {!filters.status && !filters.priority && !filters.assigned_to && (
+              {!filters.status && !filters.priority && !filters.assigned_to && !search && (
                 <Button size="sm" onClick={() => setNewTaskOpen(true)}>
                   <Plus className="mr-1 h-4 w-4" /> New task
                 </Button>

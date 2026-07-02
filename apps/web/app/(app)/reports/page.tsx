@@ -85,10 +85,45 @@ function ProgressRow({ label, value, max, color }: { label: string; value: numbe
   );
 }
 
+// ── period selector ───────────────────────────────────────────────────────────
+
+const PERIOD_OPTIONS = [
+  { value: "7", label: "Last 7 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "90", label: "Last 90 days" },
+];
+
+function PeriodSelector({ current }: { current: number }) {
+  return (
+    <div className="flex overflow-hidden rounded-md border text-sm">
+      {PERIOD_OPTIONS.map((opt) => (
+        <Link
+          key={opt.value}
+          href={`/reports?period=${opt.value}`}
+          className={
+            current === Number(opt.value)
+              ? "bg-primary px-3 py-1.5 font-medium text-primary-foreground"
+              : "px-3 py-1.5 text-muted-foreground hover:text-foreground"
+          }
+        >
+          {opt.label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 // ── page ──────────────────────────────────────────────────────────────────────
 
-export default async function ReportsPage() {
-  const r = await getReports(30).catch(() => null);
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ period?: string }>;
+}) {
+  const { period: periodParam } = await searchParams;
+  const period = Math.min(90, Math.max(7, Number(periodParam) || 30));
+
+  const r = await getReports(period).catch(() => null);
 
   if (!r) {
     return (
@@ -111,11 +146,12 @@ export default async function ReportsPage() {
 
   return (
     <>
-      <div className="mb-6 flex items-center justify-between gap-3">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-normal">Reports</h1>
           <p className="mt-1 text-sm text-muted-foreground">Last {r.period_days} days</p>
         </div>
+        <PeriodSelector current={period} />
       </div>
 
       {/* Summary metric cards */}

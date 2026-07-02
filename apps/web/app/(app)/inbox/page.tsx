@@ -1,8 +1,10 @@
+import { Suspense } from "react";
+
 import { getContacts, getConversations, getMembers } from "@/lib/api";
 
 import { InboxClient } from "./inbox-client";
 
-export default async function InboxPage() {
+async function InboxContent() {
   const [initialConversations, initialContacts, members] = await Promise.all([
     getConversations().catch(() => []),
     getContacts().catch(() => []),
@@ -14,5 +16,13 @@ export default async function InboxPage() {
       initialContacts={initialContacts}
       members={members}
     />
+  );
+}
+
+export default function InboxPage() {
+  return (
+    <Suspense>
+      <InboxContent />
+    </Suspense>
   );
 }
