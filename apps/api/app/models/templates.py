@@ -3,7 +3,17 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, time
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Time
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Time,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,7 +22,17 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "templates"
-    __table_args__ = (Index("ix_templates_org_kind", "organization_id", "kind"),)
+    __table_args__ = (
+        Index("ix_templates_org_kind", "organization_id", "kind"),
+        CheckConstraint(
+            "channel_type IN ('voice', 'sms', 'whatsapp')",
+            name="channel_type",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'submitted', 'approved', 'rejected')",
+            name="status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -25,16 +45,30 @@ class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     variables: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="draft")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Campaign(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "campaigns"
-    __table_args__ = (Index("ix_campaigns_org_status", "organization_id", "status"),)
+    __table_args__ = (
+        Index("ix_campaigns_org_status", "organization_id", "status"),
+        CheckConstraint(
+            "campaign_type IN ('whatsapp', 'sms', 'voice')",
+            name="campaign_type",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'scheduled', 'active', 'paused', 'completed', 'cancelled',"
+            " 'archived')",
+            name="status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
     )
-    template_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("templates.id"))
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("templates.id")
+    )
     channel_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("channel_accounts.id", ondelete="SET NULL"), nullable=True
     )
@@ -52,6 +86,7 @@ class Campaign(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     acw_timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
     amd_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     voicemail_recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -59,6 +94,10 @@ class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_campaign_recipients_campaign_status", "campaign_id", "status"),
         Index("ix_campaign_recipients_contact_id", "contact_id"),
+        CheckConstraint(
+            "status IN ('pending', 'sent', 'delivered', 'failed', 'dialling', 'exhausted')",
+            name="status",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -70,7 +109,9 @@ class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     contact_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False
     )
-    message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("messages.id"))
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("messages.id")
+    )
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="pending")
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
@@ -79,4 +120,3 @@ class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_dnc: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-

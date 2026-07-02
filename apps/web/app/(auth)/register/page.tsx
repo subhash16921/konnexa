@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,17 +21,18 @@ function toSlug(name: string): string {
 export default function RegisterPage() {
   const router = useRouter();
 
-  const [clinicName, setClinicName] = useState("");
+  const [orgName, setOrgName] = useState("");
   const [slug, setSlug] = useState("");
   const [seatLimit, setSeatLimit] = useState(5);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  function handleClinicNameChange(value: string) {
-    setClinicName(value);
+  function handleOrgNameChange(value: string) {
+    setOrgName(value);
     setSlug(toSlug(value));
   }
 
@@ -43,7 +45,7 @@ export default function RegisterPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          org_name: clinicName,
+          org_name: orgName,
           org_slug: slug,
           seat_limit: seatLimit,
           full_name: fullName,
@@ -74,34 +76,34 @@ export default function RegisterPage() {
           <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-lg">
             K
           </div>
-          <CardTitle className="text-2xl">Set up a new clinic</CardTitle>
+          <CardTitle className="text-2xl">Create a new workspace</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Creates the clinic workspace and their first admin account.
+            Sets up the workspace and the first admin account.
           </p>
         </CardHeader>
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
 
-            {/* ── Clinic section ── */}
+            {/* ── Organisation section ── */}
             <div className="space-y-4">
               <div className="flex items-center gap-2">
                 <div className="h-px flex-1 bg-border" />
                 <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Clinic
+                  Organisation
                 </span>
                 <div className="h-px flex-1 bg-border" />
               </div>
 
               <div className="space-y-2">
-                <label htmlFor="clinic-name" className="text-sm font-medium">
-                  Clinic name
+                <label htmlFor="org-name" className="text-sm font-medium">
+                  Organisation name
                 </label>
                 <Input
-                  id="clinic-name"
-                  placeholder="Smile Dental Mumbai"
-                  value={clinicName}
-                  onChange={(e) => handleClinicNameChange(e.target.value)}
+                  id="org-name"
+                  placeholder="Acme Corp"
+                  value={orgName}
+                  onChange={(e) => handleOrgNameChange(e.target.value)}
                   required
                   autoFocus
                 />
@@ -109,14 +111,14 @@ export default function RegisterPage() {
 
               <div className="space-y-2">
                 <label htmlFor="slug" className="text-sm font-medium">
-                  Clinic ID
+                  Organisation ID
                   <span className="ml-1 font-normal text-muted-foreground">
                     — auto-generated, editable
                   </span>
                 </label>
                 <Input
                   id="slug"
-                  placeholder="smile-dental-mumbai"
+                  placeholder="acme-corp"
                   value={slug}
                   onChange={(e) => setSlug(toSlug(e.target.value))}
                   required
@@ -163,7 +165,7 @@ export default function RegisterPage() {
                 </label>
                 <Input
                   id="full-name"
-                  placeholder="Dr. Priya Rao"
+                  placeholder="Jane Smith"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
@@ -177,7 +179,7 @@ export default function RegisterPage() {
                 <Input
                   id="email"
                   type="email"
-                  placeholder="priya@smiledental.com"
+                  placeholder="jane@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -188,17 +190,28 @@ export default function RegisterPage() {
                 <label htmlFor="password" className="text-sm font-medium">
                   Password
                 </label>
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="Min. 8 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={8}
-                />
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Min. 8 characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 <p className="text-xs text-muted-foreground">
-                  Share this securely with the clinic admin after setup.
+                  Share this securely with the admin after setup.
                 </p>
               </div>
             </div>
@@ -208,7 +221,7 @@ export default function RegisterPage() {
             )}
 
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Creating workspace…" : "Create clinic workspace"}
+              {loading ? "Creating workspace…" : "Create workspace"}
             </Button>
 
             <p className="text-center text-xs text-muted-foreground">

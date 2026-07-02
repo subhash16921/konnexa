@@ -8,6 +8,7 @@ Architecture:
 
 Adding a new source = implement FieldResolver, nothing else changes.
 """
+
 from __future__ import annotations
 
 import csv
@@ -22,24 +23,25 @@ from sqlalchemy.orm import Session
 
 from app.models.crm import Contact, ContactChannel
 from app.models.dialler import DNCEntry
-from app.models.templates import Campaign, CampaignRecipient
-
+from app.models.templates import CampaignRecipient
 
 # ── Normalised intermediate row ───────────────────────────────────────────────
 
+
 @dataclass
 class ContactImportRow:
-    phone: str                          # raw phone string before normalisation
+    phone: str  # raw phone string before normalisation
     name: str | None = None
     first_name: str | None = None
     last_name: str | None = None
     email: str | None = None
     notes: str | None = None
     timezone: str | None = None
-    extra: dict[str, Any] = field(default_factory=dict)   # unknown columns → metadata
+    extra: dict[str, Any] = field(default_factory=dict)  # unknown columns → metadata
 
 
 # ── FieldResolver protocol — implement this for each source ───────────────────
+
 
 class FieldResolver(Protocol):
     """Maps a raw dict row to a ContactImportRow.
@@ -49,6 +51,7 @@ class FieldResolver(Protocol):
       - HubSpotFieldResolver (future)
       - SalesforceFieldResolver (future)
     """
+
     def resolve(self, raw: dict[str, Any]) -> ContactImportRow | None:
         """Return None to skip the row entirely."""
         ...
@@ -57,23 +60,40 @@ class FieldResolver(Protocol):
 # ── CSV alias resolver ────────────────────────────────────────────────────────
 
 _PHONE_ALIASES = {
-    "phone", "mobile", "cell", "telephone",
-    "phone_number", "phonenumber", "contact_number",
-    "contactnumber", "number", "mob", "tel",
+    "phone",
+    "mobile",
+    "cell",
+    "telephone",
+    "phone_number",
+    "phonenumber",
+    "contact_number",
+    "contactnumber",
+    "number",
+    "mob",
+    "tel",
 }
 _NAME_ALIASES = {
-    "name", "full_name", "fullname",
-    "contact_name", "contactname", "customer_name",
+    "name",
+    "full_name",
+    "fullname",
+    "contact_name",
+    "contactname",
+    "customer_name",
 }
 _FIRST_NAME_ALIASES = {"first_name", "firstname", "fname", "given_name"}
-_LAST_NAME_ALIASES  = {"last_name", "lastname", "lname", "surname", "family_name"}
-_EMAIL_ALIASES      = {"email", "email_address", "emailaddress", "e-mail", "e_mail"}
-_NOTES_ALIASES      = {"notes", "note", "comments", "comment", "remarks", "description"}
-_TIMEZONE_ALIASES   = {"timezone", "time_zone", "tz"}
+_LAST_NAME_ALIASES = {"last_name", "lastname", "lname", "surname", "family_name"}
+_EMAIL_ALIASES = {"email", "email_address", "emailaddress", "e-mail", "e_mail"}
+_NOTES_ALIASES = {"notes", "note", "comments", "comment", "remarks", "description"}
+_TIMEZONE_ALIASES = {"timezone", "time_zone", "tz"}
 
 _KNOWN_ALIASES = (
-    _PHONE_ALIASES | _NAME_ALIASES | _FIRST_NAME_ALIASES |
-    _LAST_NAME_ALIASES | _EMAIL_ALIASES | _NOTES_ALIASES | _TIMEZONE_ALIASES
+    _PHONE_ALIASES
+    | _NAME_ALIASES
+    | _FIRST_NAME_ALIASES
+    | _LAST_NAME_ALIASES
+    | _EMAIL_ALIASES
+    | _NOTES_ALIASES
+    | _TIMEZONE_ALIASES
 )
 
 
@@ -93,10 +113,10 @@ class AliasFieldResolver:
 
         name = next((mapped[k] for k in mapped if k in _NAME_ALIASES), None)
         first_name = next((mapped[k] for k in mapped if k in _FIRST_NAME_ALIASES), None)
-        last_name  = next((mapped[k] for k in mapped if k in _LAST_NAME_ALIASES), None)
-        email      = next((mapped[k] for k in mapped if k in _EMAIL_ALIASES), None)
-        notes      = next((mapped[k] for k in mapped if k in _NOTES_ALIASES), None)
-        timezone   = next((mapped[k] for k in mapped if k in _TIMEZONE_ALIASES), None)
+        last_name = next((mapped[k] for k in mapped if k in _LAST_NAME_ALIASES), None)
+        email = next((mapped[k] for k in mapped if k in _EMAIL_ALIASES), None)
+        notes = next((mapped[k] for k in mapped if k in _NOTES_ALIASES), None)
+        timezone = next((mapped[k] for k in mapped if k in _TIMEZONE_ALIASES), None)
 
         extra = {k: v for k, v in mapped.items() if k not in _KNOWN_ALIASES and v}
 
@@ -114,6 +134,7 @@ class AliasFieldResolver:
 
 # ── Phone normalisation ───────────────────────────────────────────────────────
 
+
 def normalise_phone(raw: str, default_region: str = "IN") -> str | None:
     """Return E.164 string or None if unparseable."""
     raw = raw.strip()
@@ -130,6 +151,7 @@ def normalise_phone(raw: str, default_region: str = "IN") -> str | None:
 
 # ── Import result ─────────────────────────────────────────────────────────────
 
+
 @dataclass
 class ImportResult:
     total_rows: int = 0
@@ -141,6 +163,7 @@ class ImportResult:
 
 
 # ── Import pipeline ───────────────────────────────────────────────────────────
+
 
 class ImportPipeline:
     """
@@ -208,11 +231,7 @@ class ImportPipeline:
             return self.db.get(Contact, existing_channel.contact_id)
 
         # Build display name
-        display_name = (
-            row.name
-            or " ".join(filter(None, [row.first_name, row.last_name]))
-            or e164
-        )
+        display_name = row.name or " ".join(filter(None, [row.first_name, row.last_name])) or e164
 
         metadata: dict = {}
         if row.extra:
@@ -260,6 +279,7 @@ class ImportPipeline:
 
 
 # ── CSV → rows helper ─────────────────────────────────────────────────────────
+
 
 def parse_csv(content: bytes) -> tuple[list[dict[str, Any]], list[str]]:
     """

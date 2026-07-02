@@ -3,6 +3,7 @@ import { ArrowLeft, Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Campaign } from "@/lib/api";
+import { PauseResumeButton } from "./pause-resume-button";
 
 const STATUS_TONE: Record<string, "cyan" | "emerald" | "slate" | "rose" | "orange"> = {
   active: "cyan",
@@ -36,14 +37,17 @@ export function CampaignHeader({ campaign }: { campaign: Campaign }) {
             {campaign.campaign_timezone ? ` ${campaign.campaign_timezone}` : ""}
           </p>
         </div>
-        {campaign.campaign_type === "voice" && campaign.status === "active" && (
-          <Link href={`/campaigns/${campaign.id}/dialler`}>
-            <Button>
-              <Phone className="h-4 w-4" />
-              Start dialling
-            </Button>
-          </Link>
-        )}
+        <div className="flex items-center gap-2">
+          <PauseResumeButton campaignId={campaign.id} status={campaign.status} />
+          {campaign.campaign_type === "voice" && campaign.status === "active" && (
+            <Link href={`/campaigns/${campaign.id}/dialler`}>
+              <Button>
+                <Phone className="h-4 w-4" />
+                Start dialling
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
     </div>
   );

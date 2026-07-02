@@ -5,10 +5,11 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "next lint",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@microsoft/applicationinsights-web": "^3.4.2",
     "@radix-ui/react-slot": "^1.1.0",
     "@twilio/voice-sdk": "^2.18.3",
     "clsx": "^2.1.1",
@@ -21,6 +22,7 @@
     "tailwind-merge": "^2.5.2"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.2.0",
     "@types/node": "^22.5.4",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",

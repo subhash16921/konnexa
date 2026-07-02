@@ -34,7 +34,7 @@ jobs:
 
       - name: Check infra artifact
         id: check-infra
-        uses: dawidd6/action-download-artifact@v6
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
         with:
           run_id: ${{ inputs.ci-run-id }}
           name: infra-artifact
@@ -43,7 +43,7 @@ jobs:
 
       - name: Check api artifact
         id: check-api
-        uses: dawidd6/action-download-artifact@v6
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
         with:
           run_id: ${{ inputs.ci-run-id }}
           name: api-manifest
@@ -52,7 +52,7 @@ jobs:
 
       - name: Check web artifact
         id: check-web
-        uses: dawidd6/action-download-artifact@v6
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
         with:
           run_id: ${{ inputs.ci-run-id }}
           name: web-manifest

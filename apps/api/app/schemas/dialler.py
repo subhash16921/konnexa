@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-
 # ── DNC ───────────────────────────────────────────────────────────────────────
+
 
 class DNCEntryCreate(BaseModel):
     phone: str
@@ -26,6 +26,7 @@ class DNCEntryRead(BaseModel):
 
 
 # ── Disposition codes ─────────────────────────────────────────────────────────
+
 
 class DispositionCodeCreate(BaseModel):
     code: str = Field(max_length=40)
@@ -63,6 +64,7 @@ class DispositionCodeRead(BaseModel):
 
 # ── Campaign sessions ─────────────────────────────────────────────────────────
 
+
 class SessionCreate(BaseModel):
     campaign_id: uuid.UUID
 
@@ -94,6 +96,7 @@ class AgentStateRead(BaseModel):
 
 # ── Disposition submission ────────────────────────────────────────────────────
 
+
 class DispositionSubmit(BaseModel):
     code: str = Field(max_length=40)
     note: str | None = Field(default=None, max_length=500)
@@ -101,6 +104,7 @@ class DispositionSubmit(BaseModel):
 
 
 # ── Supervisor monitoring ─────────────────────────────────────────────────────
+
 
 class MonitorCreate(BaseModel):
     mode: Literal["listen", "whisper", "barge"]
@@ -111,6 +115,7 @@ class MonitorUpdate(BaseModel):
 
 
 # ── Dashboard snapshot ────────────────────────────────────────────────────────
+
 
 class AgentSessionSnapshot(BaseModel):
     session_id: str
@@ -123,6 +128,7 @@ class AgentSessionSnapshot(BaseModel):
 
 
 # ── Import results ────────────────────────────────────────────────────────────
+
 
 class ContactUploadResult(BaseModel):
     total_rows: int

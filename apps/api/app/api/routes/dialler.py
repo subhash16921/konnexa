@@ -1,6 +1,7 @@
 """
 Dialler routes: CSV contact upload, DNC management, disposition codes, agent sessions.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -72,6 +73,7 @@ router = APIRouter(tags=["dialler"])
 
 # ── CSV contact upload ────────────────────────────────────────────────────────
 
+
 @router.post(
     "/campaigns/{campaign_id}/contacts/upload",
     response_model=ContactUploadResult,
@@ -82,9 +84,7 @@ def upload_campaign_contacts(
     request: Request,
     campaign_id: uuid.UUID,
     file: UploadFile = File(...),
-    auth: tuple[User, Membership] = Depends(
-        require_role("owner", "admin", "supervisor")
-    ),
+    auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
 ) -> ContactUploadResult:
     _, membership = auth
@@ -141,9 +141,7 @@ def list_dnc(
     org_id: uuid.UUID,
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_DNC_DEFAULT_LIMIT, ge=1, le=500),
-    auth: tuple[User, Membership] = Depends(
-        require_role("owner", "admin", "supervisor")
-    ),
+    auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
 ) -> list[DNCEntry]:
     _, membership = auth
@@ -182,9 +180,7 @@ def list_dnc(
 def add_dnc_entry(
     org_id: uuid.UUID,
     payload: DNCEntryCreate,
-    auth: tuple[User, Membership] = Depends(
-        require_role("owner", "admin", "supervisor")
-    ),
+    auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> DNCEntry:
@@ -238,9 +234,7 @@ def add_dnc_entry(
 def remove_dnc_entry(
     org_id: uuid.UUID,
     phone: str,
-    auth: tuple[User, Membership] = Depends(
-        require_role("owner", "admin")
-    ),
+    auth: tuple[User, Membership] = Depends(require_role("owner", "admin")),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> None:
@@ -276,9 +270,7 @@ def remove_dnc_entry(
 def upload_dnc_csv(
     org_id: uuid.UUID,
     file: UploadFile = File(...),
-    auth: tuple[User, Membership] = Depends(
-        require_role("owner", "admin")
-    ),
+    auth: tuple[User, Membership] = Depends(require_role("owner", "admin")),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> dict:
@@ -296,9 +288,7 @@ def upload_dnc_csv(
 
     # Load existing DNC phones for dedup
     existing = set(
-        db.scalars(
-            select(DNCEntry.phone).where(DNCEntry.organization_id == org_id)
-        ).all()
+        db.scalars(select(DNCEntry.phone).where(DNCEntry.organization_id == org_id)).all()
     )
 
     added = 0
@@ -310,7 +300,8 @@ def upload_dnc_csv(
         # Accept any column named phone / mobile / number / etc.
         phone_raw = next(
             (
-                v for k, v in raw.items()
+                v
+                for k, v in raw.items()
                 if k.strip().lower() in {"phone", "mobile", "number", "telephone"} and v
             ),
             None,
@@ -357,6 +348,7 @@ def upload_dnc_csv(
 
 
 # ── Disposition codes ─────────────────────────────────────────────────────────
+
 
 @router.get(
     "/organizations/{org_id}/disposition-codes",
@@ -468,6 +460,7 @@ def delete_disposition_code(
 
 
 # ── Agent sessions ────────────────────────────────────────────────────────────
+
 
 @router.post("/dialler/sessions", response_model=SessionRead, status_code=201)
 @limiter.limit("20/minute")
@@ -605,6 +598,7 @@ def update_session(
 
 # ── Campaign activation — load Redis queue ────────────────────────────────────
 
+
 @router.patch("/campaigns/{campaign_id}/status", response_model=dict)
 def update_campaign_status(
     campaign_id: uuid.UUID,
@@ -626,11 +620,11 @@ def update_campaign_status(
     new_status = payload.status
 
     VALID_TRANSITIONS: dict[str, set[str]] = {
-        "draft":     {"active", "archived"},
-        "active":    {"paused", "completed", "archived"},
-        "paused":    {"active", "completed", "archived"},
+        "draft": {"active", "archived"},
+        "active": {"paused", "completed", "archived"},
+        "paused": {"active", "completed", "archived"},
         "completed": {"archived"},
-        "archived":  set(),
+        "archived": set(),
     }
     allowed = VALID_TRANSITIONS.get(campaign.status, set())
     if new_status not in allowed:
@@ -650,6 +644,7 @@ def update_campaign_status(
 
 
 # ── Disposition + ACW (B7) ────────────────────────────────────────────────────
+
 
 @router.post("/dialler/calls/{campaign_call_id}/disposition", status_code=200)
 def submit_disposition(
@@ -731,13 +726,15 @@ def submit_disposition(
                     )
                 )
                 if not existing_dnc:
-                    db.add(DNCEntry(
-                        organization_id=membership.organization_id,
-                        phone=channel.channel_value,
-                        added_by_user_id=user.id,
-                        source="agent_flag",
-                        reason=f"Disposition: {disp_code.label}",
-                    ))
+                    db.add(
+                        DNCEntry(
+                            organization_id=membership.organization_id,
+                            phone=channel.channel_value,
+                            added_by_user_id=user.id,
+                            source="agent_flag",
+                            reason=f"Disposition: {disp_code.label}",
+                        )
+                    )
 
     # Callback Task creation
     if payload.code == "callback_requested":
@@ -748,16 +745,18 @@ def submit_disposition(
             )
         recipient = db.get(CampaignRecipient, campaign_call.campaign_recipient_id)
         contact_id = recipient.contact_id if recipient else None
-        db.add(Task(
-            organization_id=membership.organization_id,
-            contact_id=contact_id,
-            conversation_id=None,
-            assigned_to_user_id=user.id,
-            title="Call back — campaign follow-up",
-            status="open",
-            priority="normal",
-            due_at=payload.scheduled_callback_at,
-        ))
+        db.add(
+            Task(
+                organization_id=membership.organization_id,
+                contact_id=contact_id,
+                conversation_id=None,
+                assigned_to_user_id=user.id,
+                title="Call back — campaign follow-up",
+                status="open",
+                priority="normal",
+                due_at=payload.scheduled_callback_at,
+            )
+        )
 
     # Apply retry rule from disposition code
     campaign = db.get(Campaign, campaign_call.campaign_id)
@@ -781,7 +780,7 @@ def submit_disposition(
             recipient.status = "exhausted"
 
     # Cancel ACW timer and release inflight lock
-    r.delete(ACW_KEY.format(campaign_call_id))
+    r.delete(ACW_KEY.format(campaign_call.organization_id, campaign_call_id))
     r.srem(INFLIGHT_KEY.format(campaign_call.campaign_id), str(campaign_call.campaign_recipient_id))
 
     # Advance agent state
@@ -799,17 +798,19 @@ def submit_disposition(
 
 # ── Supervisor monitoring — B10 ───────────────────────────────────────────────
 
-def _resolve_conference(call: Call, subaccount_sid: str | None) -> str:
+
+def _resolve_conference(db: Session, call: Call, subaccount_sid: str | None) -> str:
     """Return conference SID, looking it up from Twilio if not yet stored on Call."""
     if call.conference_sid:
         return call.conference_sid
-    # Conference SID not yet written by the status callback — look up by name
-    campaign_call_id = call.campaign_call_id
-    if not campaign_call_id:
+    # Conference SID not yet written by the status callback — look up by name.
+    # campaign_calls.call_id is indexed; this is a single-row lookup.
+    campaign_call = db.scalar(select(CampaignCall).where(CampaignCall.call_id == call.id))
+    if not campaign_call:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Call has no conference_sid yet"
         )
-    name = f"dialler-{campaign_call_id}"
+    name = f"dialler-{campaign_call.id}"
     sid = twilio_svc.get_conference_sid_by_name(name, twilio_subaccount_sid=subaccount_sid)
     if not sid:
         raise HTTPException(
@@ -852,7 +853,7 @@ def start_monitor(
         )
 
     subaccount_sid = _get_subaccount_sid(db, call)
-    conference_sid = _resolve_conference(call, subaccount_sid)
+    conference_sid = _resolve_conference(db, call, subaccount_sid)
 
     # For whisper mode, find the agent's call SID in the conference
     agent_call_sid: str | None = None
@@ -893,18 +894,18 @@ def start_monitor(
     # Persist supervisor state in call payload
     call.payload = {
         **call.payload,
-        "supervisor_user_id":       str(user.id),
+        "supervisor_user_id": str(user.id),
         "supervisor_participant_sid": participant.call_sid,
-        "monitor_mode":             payload.mode,
-        "conference_sid":           conference_sid,
+        "monitor_mode": payload.mode,
+        "conference_sid": conference_sid,
     }
     if not call.conference_sid:
         call.conference_sid = conference_sid
     db.commit()
 
     return {
-        "status":             "monitoring",
-        "mode":               payload.mode,
+        "status": "monitoring",
+        "mode": payload.mode,
         "supervisor_call_sid": participant.call_sid,
     }
 
@@ -1008,8 +1009,11 @@ def stop_monitor(
         ) from exc
 
     # Clear supervisor state from call payload
-    updated = {k: v for k, v in call.payload.items()
-               if k not in ("supervisor_user_id", "supervisor_participant_sid", "monitor_mode")}
+    updated = {
+        k: v
+        for k, v in call.payload.items()
+        if k not in ("supervisor_user_id", "supervisor_participant_sid", "monitor_mode")
+    }
     call.payload = updated
     db.commit()
 
@@ -1017,6 +1021,7 @@ def stop_monitor(
 
 
 # ── Real-time dashboard — B11 ─────────────────────────────────────────────────
+
 
 @router.get("/dialler/dashboard", response_model=list[AgentSessionSnapshot])
 def dashboard_snapshot(
@@ -1040,17 +1045,19 @@ def dashboard_snapshot(
 
     snapshots = []
     for session in sessions:
-        agent_state  = agent_state_get(r, session.agent_user_id)
+        agent_state = agent_state_get(r, session.agent_user_id)
         campaign_stats = r.hgetall(STATS_KEY.format(session.campaign_id))
-        snapshots.append(AgentSessionSnapshot(
-            session_id=str(session.id),
-            agent_user_id=str(session.agent_user_id),
-            campaign_id=str(session.campaign_id),
-            session_status=session.status,
-            agent_status=agent_state.get("status"),
-            current_campaign_call_id=agent_state.get("current_campaign_call_id"),
-            campaign_stats=campaign_stats,
-        ))
+        snapshots.append(
+            AgentSessionSnapshot(
+                session_id=str(session.id),
+                agent_user_id=str(session.agent_user_id),
+                campaign_id=str(session.campaign_id),
+                session_status=session.status,
+                agent_status=agent_state.get("status"),
+                current_campaign_call_id=agent_state.get("current_campaign_call_id"),
+                campaign_stats=campaign_stats,
+            )
+        )
 
     return snapshots
 
@@ -1081,9 +1088,7 @@ async def dashboard_stream(
                 if await request.is_disconnected():
                     break
 
-                message = await pubsub.get_message(
-                    ignore_subscribe_messages=True, timeout=1.0
-                )
+                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
                 now = asyncio.get_event_loop().time()
 
                 if message and message.get("type") == "message":
@@ -1113,6 +1118,7 @@ async def dashboard_stream(
 
 # ── Campaign stats (Redis) ────────────────────────────────────────────────────
 
+
 @router.get("/dialler/campaigns/{campaign_id}/stats")
 def get_campaign_stats(
     campaign_id: uuid.UUID,
@@ -1123,10 +1129,10 @@ def get_campaign_stats(
     _, membership = auth
     stats = r.hgetall(STATS_KEY.format(campaign_id))
     return {
-        "total":       int(stats.get("total", 0)),
-        "dialled":     int(stats.get("dialled", 0)),
-        "connected":   int(stats.get("connected", 0)),
-        "pending":     int(stats.get("pending", 0)),
+        "total": int(stats.get("total", 0)),
+        "dialled": int(stats.get("dialled", 0)),
+        "connected": int(stats.get("connected", 0)),
+        "pending": int(stats.get("pending", 0)),
         "dnc_skipped": int(stats.get("dnc_skipped", 0)),
-        "exhausted":   int(stats.get("exhausted", 0)),
+        "exhausted": int(stats.get("exhausted", 0)),
     }

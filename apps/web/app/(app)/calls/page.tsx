@@ -1,133 +1,15 @@
-"use client";
+import { getCalls } from "@/lib/api";
 
-import { useEffect, useState } from "react";
-import { Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed } from "lucide-react";
+import { CallsClient } from "./calls-client";
 
-import { Softphone } from "@/components/softphone";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+const LIMIT = 50;
 
-interface Call {
-  id: string;
-  direction: string;
-  call_type: string;
-  status: string;
-  from_number: string | null;
-  to_number: string | null;
-  duration_seconds: number | null;
-  started_at: string | null;
-  ended_at: string | null;
-  twilio_call_sid: string | null;
-}
-
-const STATUS_TONE: Record<string, "emerald" | "rose" | "orange" | "slate" | "cyan"> = {
-  completed: "emerald",
-  failed: "rose",
-  "no-answer": "rose",
-  busy: "orange",
-  initiated: "cyan",
-  ringing: "cyan",
-  "in-progress": "cyan",
-  canceled: "slate",
-};
-
-function formatDuration(seconds: number | null) {
-  if (!seconds) return "—";
-  const m = Math.floor(seconds / 60).toString().padStart(2, "0");
-  const s = (seconds % 60).toString().padStart(2, "0");
-  return `${m}:${s}`;
-}
-
-function formatTime(iso: string | null) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-IN", {
-    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false,
-  });
-}
-
-function DirectionIcon({ direction, status }: { direction: string; status: string }) {
-  const missed = status === "no-answer" || status === "missed";
-  if (missed) return <PhoneMissed className="h-4 w-4 text-rose-500" />;
-  if (direction === "inbound") return <PhoneIncoming className="h-4 w-4 text-emerald-500" />;
-  return <PhoneOutgoing className="h-4 w-4 text-primary" />;
-}
-
-export default function CallsPage() {
-  const [calls, setCalls] = useState<Call[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showDialer, setShowDialer] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/calls")
-      .then((r) => r.json())
-      .then((data) => setCalls(Array.isArray(data) ? data : []))
-      .catch(() => setCalls([]))
-      .finally(() => setLoading(false));
-  }, []);
-
+export default async function CallsPage() {
+  const initialCalls = await getCalls(LIMIT).catch(() => []);
   return (
-    <>
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-normal">Calls</h1>
-        <Button onClick={() => setShowDialer((v) => !v)}>
-          <Phone className="h-4 w-4" />
-          {showDialer ? "Close dialer" : "New call"}
-        </Button>
-      </div>
-
-      {showDialer && (
-        <div className="mb-5 max-w-xs">
-          <Softphone onCallEnd={() => setShowDialer(false)} />
-        </div>
-      )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Call history</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          {loading ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">Loading…</p>
-          ) : calls.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              No calls yet. Click <strong>New call</strong> to make your first call.
-            </p>
-          ) : (
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="border-b bg-muted/60 text-left text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Direction</th>
-                  <th className="px-4 py-3 font-medium">From</th>
-                  <th className="px-4 py-3 font-medium">To</th>
-                  <th className="px-4 py-3 font-medium">Started</th>
-                  <th className="px-4 py-3 font-medium">Duration</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {calls.map((call) => (
-                  <tr key={call.id} className="hover:bg-muted/40">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <DirectionIcon direction={call.direction} status={call.status} />
-                        <span className="capitalize">{call.direction}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs">{call.from_number ?? "—"}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{call.to_number ?? "—"}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{formatTime(call.started_at)}</td>
-                    <td className="px-4 py-3">{formatDuration(call.duration_seconds)}</td>
-                    <td className="px-4 py-3">
-                      <Badge tone={STATUS_TONE[call.status] ?? "slate"}>{call.status}</Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </CardContent>
-      </Card>
-    </>
+    <CallsClient
+      initialCalls={initialCalls}
+      initialHasMore={initialCalls.length === LIMIT}
+    />
   );
 }

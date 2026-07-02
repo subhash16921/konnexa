@@ -349,11 +349,9 @@ export function CampaignList({ initialCampaigns }: Props) {
                         Resume
                       </Button>
                     )}
-                    {campaign.campaign_type === "voice" && (
-                      <Link href={`/campaigns/${campaign.id}`}>
-                        <Button size="sm" variant="ghost">View</Button>
-                      </Link>
-                    )}
+                    <Link href={`/campaigns/${campaign.id}`}>
+                      <Button size="sm" variant="ghost">View</Button>
+                    </Link>
                   </div>
                 </div>
 

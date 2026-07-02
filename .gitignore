@@ -231,6 +231,7 @@ pnpm-debug.log*
 
 # Bicep compiled output (auto-generated, not needed in source control)
 infra/**/*.json
+!infra/workbooks/*.json
 
 # Local config
 .env.local
@@ -240,3 +241,7 @@ infra/**/*.json
 
 # TypeScript
 *.tsbuildinfo
+
+# The generic Python `lib/` rule above also catches the Next.js web app's
+# source lib directory (api client + utils) — keep that one tracked.
+!apps/web/lib/

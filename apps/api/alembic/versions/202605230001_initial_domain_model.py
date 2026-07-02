@@ -10,8 +10,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = "202605230001"
 down_revision: str | None = None
@@ -39,10 +40,18 @@ def org_fk(nullable: bool = False) -> sa.Column:
 
 def timestamps() -> tuple[sa.Column, sa.Column]:
     return (
-        sa.Column("created_at", sa.DateTime(timezone=True),
-                  nullable=False, server_default=sa.text("now()")),
-        sa.Column("updated_at", sa.DateTime(timezone=True),
-                  nullable=False, server_default=sa.text("now()")),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("now()"),
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("now()"),
+        ),
     )
 
 
@@ -54,10 +63,8 @@ def upgrade() -> None:
         uuid_pk(),
         sa.Column("name", sa.String(length=180), nullable=False),
         sa.Column("slug", sa.String(length=100), nullable=False),
-        sa.Column("timezone", sa.String(length=80),
-                  nullable=False, server_default="UTC"),
-        sa.Column("is_active", sa.Boolean(), nullable=False,
-                  server_default=sa.text("true")),
+        sa.Column("timezone", sa.String(length=80), nullable=False, server_default="UTC"),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
         *timestamps(),
         sa.UniqueConstraint("slug", name="uq_organizations_slug"),
     )
@@ -68,8 +75,7 @@ def upgrade() -> None:
         uuid_pk(),
         sa.Column("email", sa.String(length=320), nullable=False),
         sa.Column("full_name", sa.String(length=180), nullable=False),
-        sa.Column("is_active", sa.Boolean(), nullable=False,
-                  server_default=sa.text("true")),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
         *timestamps(),
         sa.UniqueConstraint("email", name="uq_users_email"),
     )
@@ -79,15 +85,16 @@ def upgrade() -> None:
         "memberships",
         uuid_pk(),
         org_fk(),
-        sa.Column("user_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "users.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("role", sa.String(length=40),
-                  nullable=False, server_default="staff"),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="active"),
+        sa.Column(
+            "user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("role", sa.String(length=40), nullable=False, server_default="staff"),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="active"),
         *timestamps(),
-        sa.UniqueConstraint("organization_id", "user_id",
-                            name="uq_membership_org_user"),
+        sa.UniqueConstraint("organization_id", "user_id", name="uq_membership_org_user"),
     )
 
     op.create_table(
@@ -97,13 +104,15 @@ def upgrade() -> None:
         sa.Column("display_name", sa.String(length=180), nullable=False),
         sa.Column("given_name", sa.String(length=100), nullable=True),
         sa.Column("family_name", sa.String(length=100), nullable=True),
-        sa.Column("lifecycle_stage", sa.String(length=40),
-                  nullable=False, server_default="lead"),
+        sa.Column("lifecycle_stage", sa.String(length=40), nullable=False, server_default="lead"),
         sa.Column("source", sa.String(length=80), nullable=True),
-        sa.Column("consent_status", sa.String(length=40),
-                  nullable=False, server_default="unknown"),
-        sa.Column("metadata", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column("consent_status", sa.String(length=40), nullable=False, server_default="unknown"),
+        sa.Column(
+            "metadata",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         *timestamps(),
     )
 
@@ -111,125 +120,154 @@ def upgrade() -> None:
         "contact_channels",
         uuid_pk(),
         org_fk(),
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "contacts.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "contact_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("contacts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("channel_type", sa.String(length=40), nullable=False),
         sa.Column("channel_value", sa.String(length=180), nullable=False),
         sa.Column("provider_identity", sa.String(length=180), nullable=True),
-        sa.Column("is_primary", sa.Boolean(), nullable=False,
-                  server_default=sa.text("false")),
+        sa.Column("is_primary", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         *timestamps(),
-        sa.UniqueConstraint("organization_id", "channel_type",
-                            "channel_value", name="uq_contact_channel"),
+        sa.UniqueConstraint(
+            "organization_id", "channel_type", "channel_value", name="uq_contact_channel"
+        ),
     )
-    op.create_index("ix_contact_channels_contact_id",
-                    "contact_channels", ["contact_id"])
+    op.create_index("ix_contact_channels_contact_id", "contact_channels", ["contact_id"])
 
     op.create_table(
         "channel_accounts",
         uuid_pk(),
         org_fk(),
         sa.Column("channel_type", sa.String(length=40), nullable=False),
-        sa.Column("provider", sa.String(length=80),
-                  nullable=False, server_default="twilio"),
-        sa.Column("provider_account_id", sa.String(
-            length=180), nullable=False),
-        sa.Column("twilio_subaccount_sid",
-                  sa.String(length=80), nullable=True),
+        sa.Column("provider", sa.String(length=80), nullable=False, server_default="twilio"),
+        sa.Column("provider_account_id", sa.String(length=180), nullable=False),
+        sa.Column("twilio_subaccount_sid", sa.String(length=80), nullable=True),
         sa.Column("display_name", sa.String(length=180), nullable=True),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="active"),
-        sa.Column("settings", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="active"),
+        sa.Column(
+            "settings",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         *timestamps(),
     )
-    op.create_index("ix_channel_accounts_org_channel", "channel_accounts", [
-                    "organization_id", "channel_type"])
+    op.create_index(
+        "ix_channel_accounts_org_channel", "channel_accounts", ["organization_id", "channel_type"]
+    )
 
     op.create_table(
         "conversations",
         uuid_pk(),
         org_fk(),
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "contacts.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("channel_account_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("channel_accounts.id"), nullable=True),
-        sa.Column("channel_type", sa.String(length=40),
-                  nullable=False, server_default="whatsapp"),
+        sa.Column(
+            "contact_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("contacts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "channel_account_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("channel_accounts.id"),
+            nullable=True,
+        ),
+        sa.Column("channel_type", sa.String(length=40), nullable=False, server_default="whatsapp"),
         sa.Column("subject", sa.String(length=180), nullable=True),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="open"),
-        sa.Column("priority", sa.String(length=40),
-                  nullable=False, server_default="normal"),
-        sa.Column("last_message_at", sa.DateTime(
-            timezone=True), nullable=True),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="open"),
+        sa.Column("priority", sa.String(length=40), nullable=False, server_default="normal"),
+        sa.Column("last_message_at", sa.DateTime(timezone=True), nullable=True),
         *timestamps(),
     )
-    op.create_index("ix_conversations_contact_status",
-                    "conversations", ["contact_id", "status"])
+    op.create_index("ix_conversations_contact_status", "conversations", ["contact_id", "status"])
 
     op.create_table(
         "messages",
         uuid_pk(),
         org_fk(),
-        sa.Column("conversation_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "conversations.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("contacts.id"), nullable=True),
-        sa.Column("sender_user_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("users.id"), nullable=True),
+        sa.Column(
+            "conversation_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("conversations.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("contacts.id"), nullable=True
+        ),
+        sa.Column(
+            "sender_user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id"),
+            nullable=True,
+        ),
         sa.Column("direction", sa.String(length=20), nullable=False),
-        sa.Column("channel_type", sa.String(length=40),
-                  nullable=False, server_default="whatsapp"),
-        sa.Column("message_type", sa.String(length=40),
-                  nullable=False, server_default="text"),
+        sa.Column("channel_type", sa.String(length=40), nullable=False, server_default="whatsapp"),
+        sa.Column("message_type", sa.String(length=40), nullable=False, server_default="text"),
         sa.Column("body", sa.Text(), nullable=True),
         sa.Column("provider_message_id", sa.String(length=180), nullable=True),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="queued"),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="queued"),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("delivered_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("read_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "payload",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         *timestamps(),
     )
-    op.create_index("ix_messages_conversation_sent",
-                    "messages", ["conversation_id", "sent_at"])
-    op.create_index("ix_messages_provider_message_id",
-                    "messages", ["provider_message_id"])
+    op.create_index("ix_messages_conversation_sent", "messages", ["conversation_id", "sent_at"])
+    op.create_index("ix_messages_provider_message_id", "messages", ["provider_message_id"])
 
     op.create_table(
         "message_events",
         uuid_pk(),
         org_fk(),
-        sa.Column("message_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "messages.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "message_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("messages.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("event_type", sa.String(length=60), nullable=False),
         sa.Column("provider_event_id", sa.String(length=180), nullable=True),
         sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "payload",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         *timestamps(),
     )
-    op.create_index("ix_message_events_message_id",
-                    "message_events", ["message_id"])
+    op.create_index("ix_message_events_message_id", "message_events", ["message_id"])
 
     op.create_table(
         "calls",
         uuid_pk(),
         org_fk(),
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("contacts.id"), nullable=True),
-        sa.Column("channel_account_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("channel_accounts.id"), nullable=True),
-        sa.Column("conversation_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("conversations.id"), nullable=True),
+        sa.Column(
+            "contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("contacts.id"), nullable=True
+        ),
+        sa.Column(
+            "channel_account_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("channel_accounts.id"),
+            nullable=True,
+        ),
+        sa.Column(
+            "conversation_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("conversations.id"),
+            nullable=True,
+        ),
         sa.Column("direction", sa.String(length=20), nullable=False),
-        sa.Column("call_type", sa.String(length=20),
-                  nullable=False, server_default="pstn"),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="initiated"),
+        sa.Column("call_type", sa.String(length=20), nullable=False, server_default="pstn"),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="initiated"),
         sa.Column("from_number", sa.String(length=40), nullable=True),
         sa.Column("to_number", sa.String(length=40), nullable=True),
         sa.Column("twilio_call_sid", sa.String(length=80), nullable=True),
@@ -239,23 +277,33 @@ def upgrade() -> None:
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("answered_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "payload",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         *timestamps(),
-        sa.UniqueConstraint("twilio_call_sid",
-                            name="uq_calls_twilio_call_sid"),
+        sa.UniqueConstraint("twilio_call_sid", name="uq_calls_twilio_call_sid"),
     )
-    op.create_index("ix_calls_contact_started", "calls",
-                    ["contact_id", "started_at"])
+    op.create_index("ix_calls_contact_started", "calls", ["contact_id", "started_at"])
 
     op.create_table(
         "notes",
         uuid_pk(),
         org_fk(),
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "contacts.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("author_user_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("users.id"), nullable=True),
+        sa.Column(
+            "contact_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("contacts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "author_user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id"),
+            nullable=True,
+        ),
         sa.Column("body", sa.Text(), nullable=False),
         *timestamps(),
     )
@@ -265,44 +313,55 @@ def upgrade() -> None:
         "tasks",
         uuid_pk(),
         org_fk(),
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("contacts.id"), nullable=True),
-        sa.Column("conversation_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("conversations.id"), nullable=True),
-        sa.Column("assigned_to_user_id", postgresql.UUID(
-            as_uuid=True), sa.ForeignKey("users.id"), nullable=True),
+        sa.Column(
+            "contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("contacts.id"), nullable=True
+        ),
+        sa.Column(
+            "conversation_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("conversations.id"),
+            nullable=True,
+        ),
+        sa.Column(
+            "assigned_to_user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id"),
+            nullable=True,
+        ),
         sa.Column("title", sa.String(length=220), nullable=False),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="open"),
-        sa.Column("priority", sa.String(length=40),
-                  nullable=False, server_default="normal"),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="open"),
+        sa.Column("priority", sa.String(length=40), nullable=False, server_default="normal"),
         sa.Column("due_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         *timestamps(),
     )
-    op.create_index("ix_tasks_contact_status_due", "tasks",
-                    ["contact_id", "status", "due_at"])
+    op.create_index("ix_tasks_contact_status_due", "tasks", ["contact_id", "status", "due_at"])
 
     op.create_table(
         "tags",
         uuid_pk(),
         org_fk(),
         sa.Column("name", sa.String(length=80), nullable=False),
-        sa.Column("color", sa.String(length=24),
-                  nullable=False, server_default="slate"),
+        sa.Column("color", sa.String(length=24), nullable=False, server_default="slate"),
         *timestamps(),
-        sa.UniqueConstraint("organization_id", "name",
-                            name="uq_tags_org_name"),
+        sa.UniqueConstraint("organization_id", "name", name="uq_tags_org_name"),
     )
 
     op.create_table(
         "contact_tags",
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "contacts.id", ondelete="CASCADE"), primary_key=True),
-        sa.Column("tag_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "tags.id", ondelete="CASCADE"), primary_key=True),
-        sa.UniqueConstraint("contact_id", "tag_id",
-                            name="uq_contact_tags_pair"),
+        sa.Column(
+            "contact_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("contacts.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column(
+            "tag_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("tags.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.UniqueConstraint("contact_id", "tag_id", name="uq_contact_tags_pair"),
     )
 
     op.create_table(
@@ -311,16 +370,22 @@ def upgrade() -> None:
         org_fk(),
         sa.Column("target_type", sa.String(length=40), nullable=False),
         sa.Column("target_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("assigned_to_user_id", postgresql.UUID(
-            as_uuid=True), sa.ForeignKey("users.id"), nullable=False),
-        sa.Column("assigned_by_user_id", postgresql.UUID(
-            as_uuid=True), sa.ForeignKey("users.id"), nullable=True),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="active"),
+        sa.Column(
+            "assigned_to_user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id"),
+            nullable=False,
+        ),
+        sa.Column(
+            "assigned_by_user_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("users.id"),
+            nullable=True,
+        ),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="active"),
         *timestamps(),
     )
-    op.create_index("ix_assignments_target", "assignments",
-                    ["target_type", "target_id"])
+    op.create_index("ix_assignments_target", "assignments", ["target_type", "target_id"])
 
     op.create_table(
         "templates",
@@ -328,99 +393,120 @@ def upgrade() -> None:
         org_fk(),
         sa.Column("name", sa.String(length=160), nullable=False),
         sa.Column("kind", sa.String(length=60), nullable=False),
-        sa.Column("channel_type", sa.String(length=40),
-                  nullable=False, server_default="whatsapp"),
-        sa.Column("language", sa.String(length=16),
-                  nullable=False, server_default="en"),
-        sa.Column("provider_template_name",
-                  sa.String(length=180), nullable=True),
+        sa.Column("channel_type", sa.String(length=40), nullable=False, server_default="whatsapp"),
+        sa.Column("language", sa.String(length=16), nullable=False, server_default="en"),
+        sa.Column("provider_template_name", sa.String(length=180), nullable=True),
         sa.Column("body", sa.Text(), nullable=False),
-        sa.Column("variables", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="draft"),
+        sa.Column(
+            "variables",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="draft"),
         *timestamps(),
     )
-    op.create_index("ix_templates_org_kind", "templates",
-                    ["organization_id", "kind"])
+    op.create_index("ix_templates_org_kind", "templates", ["organization_id", "kind"])
 
     op.create_table(
         "campaigns",
         uuid_pk(),
         org_fk(),
-        sa.Column("template_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("templates.id"), nullable=True),
+        sa.Column(
+            "template_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("templates.id"),
+            nullable=True,
+        ),
         sa.Column("name", sa.String(length=180), nullable=False),
-        sa.Column("audience_filter", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="draft"),
+        sa.Column(
+            "audience_filter",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="draft"),
         sa.Column("scheduled_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
         *timestamps(),
     )
-    op.create_index("ix_campaigns_org_status", "campaigns",
-                    ["organization_id", "status"])
+    op.create_index("ix_campaigns_org_status", "campaigns", ["organization_id", "status"])
 
     op.create_table(
         "campaign_recipients",
         uuid_pk(),
         org_fk(),
-        sa.Column("campaign_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "campaigns.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("contact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey(
-            "contacts.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("message_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("messages.id"), nullable=True),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="pending"),
-        sa.Column("attempt_count", sa.Integer(),
-                  nullable=False, server_default="0"),
+        sa.Column(
+            "campaign_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("campaigns.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "contact_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("contacts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "message_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("messages.id"), nullable=True
+        ),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="pending"),
+        sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("last_error", sa.Text(), nullable=True),
         *timestamps(),
     )
-    op.create_index("ix_campaign_recipients_campaign_status",
-                    "campaign_recipients", ["campaign_id", "status"])
-    op.create_index("ix_campaign_recipients_contact_id",
-                    "campaign_recipients", ["contact_id"])
+    op.create_index(
+        "ix_campaign_recipients_campaign_status", "campaign_recipients", ["campaign_id", "status"]
+    )
+    op.create_index("ix_campaign_recipients_contact_id", "campaign_recipients", ["contact_id"])
 
     op.create_table(
         "webhook_events",
         uuid_pk(),
-        sa.Column("organization_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("organizations.id"), nullable=True),
+        sa.Column(
+            "organization_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("organizations.id"),
+            nullable=True,
+        ),
         sa.Column("provider", sa.String(length=80), nullable=False),
         sa.Column("provider_event_id", sa.String(length=180), nullable=False),
         sa.Column("event_type", sa.String(length=80), nullable=False),
         sa.Column("received_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("processed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("status", sa.String(length=40),
-                  nullable=False, server_default="received"),
-        sa.Column("raw_payload", postgresql.JSONB(
-            astext_type=sa.Text()), nullable=False),
+        sa.Column("status", sa.String(length=40), nullable=False, server_default="received"),
+        sa.Column("raw_payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("error", sa.Text(), nullable=True),
         *timestamps(),
-        sa.UniqueConstraint("provider", "provider_event_id",
-                            name="uq_webhook_provider_event"),
+        sa.UniqueConstraint("provider", "provider_event_id", name="uq_webhook_provider_event"),
     )
     op.create_index("ix_webhook_events_status", "webhook_events", ["status"])
 
     op.create_table(
         "audit_logs",
         uuid_pk(),
-        sa.Column("organization_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("organizations.id"), nullable=True),
-        sa.Column("actor_user_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("users.id"), nullable=True),
+        sa.Column(
+            "organization_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("organizations.id"),
+            nullable=True,
+        ),
+        sa.Column(
+            "actor_user_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=True
+        ),
         sa.Column("action", sa.String(length=100), nullable=False),
         sa.Column("target_type", sa.String(length=80), nullable=False),
         sa.Column("target_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()),
-                  nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "payload",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         *timestamps(),
     )
-    op.create_index("ix_audit_logs_target", "audit_logs",
-                    ["target_type", "target_id"])
+    op.create_index("ix_audit_logs_target", "audit_logs", ["target_type", "target_id"])
 
 
 def downgrade() -> None:

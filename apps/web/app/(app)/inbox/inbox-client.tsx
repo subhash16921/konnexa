@@ -1,0 +1,1230 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  ClipboardList,
+  Clock3,
+  ExternalLink,
+  FileText,
+  Lock,
+  MessageSquarePlus,
+  Phone,
+  Send,
+  X,
+} from "lucide-react";
+
+import type { Contact, Conversation, Member, Message, Task, Template } from "@/lib/api";
+import { useKeyboard } from "@/hooks/use-keyboard";
+import { useSoftphone } from "@/components/softphone-context";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
+// ── types ──────────────────────────────────────────────────────────────────
+
+type Note = {
+  id: string;
+  body: string;
+  created_at: string;
+  author_user_id?: string | null;
+};
+
+type ThreadItem =
+  | { kind: "message"; data: Message; ts: string }
+  | { kind: "note"; data: Note; ts: string };
+
+// ── helpers ────────────────────────────────────────────────────────────────
+
+function initials(name: string) {
+  return name
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+}
+
+function formatTime(iso: string) {
+  return new Date(iso).toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function formatDate(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const isToday =
+    d.getDate() === now.getDate() &&
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear();
+  return isToday
+    ? formatTime(iso)
+    : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function formatDueShort(iso: string | null): string {
+  if (!iso) return "No due date";
+  const d = new Date(iso);
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrowStart = new Date(todayStart.getTime() + 86_400_000);
+  if (d < now) return "Overdue";
+  if (d < tomorrowStart) return "Due today";
+  if (d < new Date(tomorrowStart.getTime() + 86_400_000)) return "Due tomorrow";
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function mergeThread(messages: Message[], notes: Note[]): ThreadItem[] {
+  const items: ThreadItem[] = [
+    ...messages.map((m) => ({
+      kind: "message" as const,
+      data: m,
+      ts: m.sent_at ?? m.created_at,
+    })),
+    ...notes.map((n) => ({ kind: "note" as const, data: n, ts: n.created_at })),
+  ];
+  return items.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
+}
+
+// ── message status icon ────────────────────────────────────────────────────
+
+function MsgStatusIcon({ status }: { status: string }) {
+  if (status === "queued" || status === "accepted")
+    return <Clock3 className="h-3 w-3 opacity-60" aria-label="Queued" />;
+  if (status === "delivered")
+    return <CheckCheck className="h-3 w-3 opacity-80" aria-label="Delivered" />;
+  if (status === "read")
+    return <CheckCheck className="h-3 w-3 text-blue-300" aria-label="Read" />;
+  if (status === "failed" || status === "undelivered")
+    return <X className="h-3 w-3 text-red-300" aria-label="Failed" />;
+  return <Check className="h-3 w-3 opacity-70" aria-label="Sent" />;
+}
+
+// ── conversation list skeleton ─────────────────────────────────────────────
+
+function ConvSkeleton() {
+  return (
+    <div className="divide-y">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="flex items-start gap-3 px-4 py-3">
+          <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
+          <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+            <div className="flex justify-between gap-2">
+              <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
+              <div className="h-3 w-10 animate-pulse rounded bg-muted" />
+            </div>
+            <div className="h-3 w-16 animate-pulse rounded bg-muted" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── filter bar ─────────────────────────────────────────────────────────────
+
+type Filters = { status: string; channel_type: string };
+
+function FilterBar({
+  filters,
+  onChange,
+}: {
+  filters: Filters;
+  onChange: (f: Partial<Filters>) => void;
+}) {
+  const tabs: { value: string; label: string }[] = [
+    { value: "", label: "All" },
+    { value: "open", label: "Open" },
+    { value: "resolved", label: "Resolved" },
+  ];
+  const sel =
+    "rounded-md border border-input bg-background px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5">
+      <div className="flex overflow-hidden rounded-md border">
+        {tabs.map((tab) => (
+          <button
+            key={tab.value}
+            onClick={() => onChange({ status: tab.value })}
+            className={cn(
+              "px-3 py-1.5 text-xs font-medium transition-colors",
+              filters.status === tab.value
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <select
+        className={sel}
+        value={filters.channel_type}
+        onChange={(e) => onChange({ channel_type: e.target.value })}
+      >
+        <option value="">All channels</option>
+        <option value="whatsapp">WhatsApp</option>
+        <option value="sms">SMS</option>
+        <option value="voice">Voice</option>
+      </select>
+    </div>
+  );
+}
+
+// ── new conversation modal ─────────────────────────────────────────────────
+
+function NewConversationModal({
+  contacts,
+  onClose,
+  onCreated,
+}: {
+  contacts: Contact[];
+  onClose: () => void;
+  onCreated: (conv: Conversation) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+  const [subject, setSubject] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const filtered = contacts.filter((c) =>
+    c.display_name.toLowerCase().includes(search.toLowerCase()),
+  );
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedContact) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contact_id: selectedContact.id, subject: subject || null }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.detail ?? "Failed to create conversation");
+        return;
+      }
+      onCreated({ ...data, contact_display_name: selectedContact.display_name });
+    } catch {
+      setError("Could not connect to server");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="w-full max-w-sm rounded-xl border bg-background shadow-xl">
+        <div className="flex items-center justify-between border-b px-5 py-4">
+          <h2 className="text-base font-semibold">New conversation</h2>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
+          <div className="space-y-2">
+            <label className="text-sm font-medium">
+              Contact <span className="text-rose-500">*</span>
+            </label>
+            {selectedContact ? (
+              <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
+                <span className="text-sm font-medium">{selectedContact.display_name}</span>
+                <button
+                  type="button"
+                  aria-label="Remove selected contact"
+                  onClick={() => setSelectedContact(null)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Input
+                  placeholder="Search contacts…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  aria-label="Search contacts"
+                  autoFocus
+                />
+                {search && (
+                  <div className="max-h-40 overflow-y-auto rounded-md border bg-background shadow-sm">
+                    {filtered.length === 0 ? (
+                      <p className="px-3 py-2 text-sm text-muted-foreground">No results</p>
+                    ) : (
+                      filtered.slice(0, 8).map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedContact(c);
+                            setSearch("");
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary"
+                          >
+                            {initials(c.display_name)}
+                          </span>
+                          {c.display_name}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="subject" className="text-sm font-medium">
+              Subject <span className="text-xs text-muted-foreground">(optional)</span>
+            </label>
+            <Input
+              id="subject"
+              placeholder="e.g. Appointment follow-up"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+            />
+          </div>
+
+          {error && (
+            <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
+          )}
+
+          <div className="flex gap-2 pt-1">
+            <Button type="button" variant="outline" className="flex-1" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" className="flex-1" disabled={submitting || !selectedContact}>
+              {submitting ? "Creating…" : "Start conversation"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ── contact sidebar ────────────────────────────────────────────────────────
+
+function ContactSidebar({ contact }: { contact: Contact }) {
+  const [tasks, setTasks] = useState<Task[]>([]);
+
+  useEffect(() => {
+    fetch(`/api/contacts/${contact.id}/tasks`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data: Task[]) => setTasks(data.filter((t) => t.status !== "completed")))
+      .catch(() => {});
+  }, [contact.id]);
+
+  return (
+    <div className="space-y-3 p-4">
+      {/* Identity */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{contact.display_name}</p>
+          <p className="text-sm capitalize text-muted-foreground">{contact.lifecycle_stage}</p>
+        </div>
+        <a
+          href={`/contacts?select=${contact.id}`}
+          aria-label="Open contact record"
+          className="shrink-0 text-muted-foreground hover:text-foreground"
+        >
+          <ExternalLink className="h-4 w-4" />
+        </a>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        <Badge tone={contact.lifecycle_stage === "lead" ? "cyan" : "emerald"}>
+          {contact.lifecycle_stage}
+        </Badge>
+        <Badge tone="slate">Consent: {contact.consent_status.replace("_", " ")}</Badge>
+        {contact.source && <Badge tone="slate">{contact.source}</Badge>}
+      </div>
+
+      {/* Channels */}
+      {contact.channels.length > 0 && (
+        <div className="rounded-lg border bg-muted/30 p-3">
+          <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Channel</p>
+          <div className="space-y-1">
+            {contact.channels.map((ch) => (
+              <div key={ch.id} className="flex items-center gap-2 text-sm">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                <span className="truncate text-xs">
+                  {ch.channel_type} · {ch.channel_value}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Open tasks */}
+      <div className="rounded-lg border bg-muted/30 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-xs font-medium uppercase text-muted-foreground">Open tasks</p>
+          {tasks.length > 0 && (
+            <Badge tone={tasks.some((t) => t.priority === "high") ? "rose" : "orange"}>
+              {tasks.length}
+            </Badge>
+          )}
+        </div>
+        {tasks.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No open tasks</p>
+        ) : (
+          <div className="space-y-2">
+            {tasks.slice(0, 3).map((t) => (
+              <div key={t.id} className="flex items-start gap-2">
+                <ClipboardList className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium">{t.title}</p>
+                  <p
+                    className={cn(
+                      "text-[11px]",
+                      t.due_at && new Date(t.due_at) < new Date()
+                        ? "text-rose-600"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {formatDueShort(t.due_at)}
+                  </p>
+                </div>
+                {t.priority === "high" && (
+                  <Badge tone="rose" className="ml-auto shrink-0 text-[10px]">
+                    high
+                  </Badge>
+                )}
+              </div>
+            ))}
+            {tasks.length > 3 && (
+              <a href="/tasks" className="block text-[11px] text-muted-foreground hover:text-foreground">
+                +{tasks.length - 3} more →
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── template picker ────────────────────────────────────────────────────────
+
+function extractVars(body: string): string[] {
+  const matches = [...body.matchAll(/\{\{([^}]+)\}\}/g)];
+  return [...new Set(matches.map((m) => m[1].trim()))];
+}
+
+function renderTemplate(body: string, vars: Record<string, string>): string {
+  return body.replace(/\{\{([^}]+)\}\}/g, (_, k) => vars[k.trim()] ?? `{{${k.trim()}}}`);
+}
+
+function TemplatePickerModal({
+  channelType,
+  onClose,
+  onInsert,
+}: {
+  channelType: string;
+  onClose: () => void;
+  onInsert: (text: string) => void;
+}) {
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Template | null>(null);
+  const [vars, setVars] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/api/templates");
+        if (res.ok) {
+          const all: Template[] = await res.json();
+          setTemplates(all.filter((t) => t.kind === channelType || t.channel_type === channelType));
+        }
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [channelType]);
+
+  const varKeys = selected ? extractVars(selected.body) : [];
+
+  const filtered = templates.filter((t) =>
+    t.name.toLowerCase().includes(search.toLowerCase()) ||
+    t.body.toLowerCase().includes(search.toLowerCase()),
+  );
+
+  function handleSelect(t: Template) {
+    setSelected(t);
+    const initial: Record<string, string> = {};
+    extractVars(t.body).forEach((k) => { initial[k] = ""; });
+    setVars(initial);
+  }
+
+  function handleInsert() {
+    if (!selected) return;
+    onInsert(renderTemplate(selected.body, vars));
+    onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center px-4 pb-4 sm:pb-0">
+      <div className="flex w-full max-w-xl flex-col rounded-xl border bg-background shadow-xl" style={{ maxHeight: "80vh" }}>
+        <div className="flex items-center justify-between border-b px-4 py-3">
+          <h2 className="text-sm font-semibold">Insert template</h2>
+          <button onClick={onClose} aria-label="Close" className="text-muted-foreground hover:text-foreground">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-1 overflow-hidden">
+          {/* Template list */}
+          <div className="flex w-48 shrink-0 flex-col border-r">
+            <div className="p-2">
+              <input
+                autoFocus
+                placeholder="Search…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              {loading && (
+                <p className="px-3 py-4 text-center text-xs text-muted-foreground">Loading…</p>
+              )}
+              {!loading && filtered.length === 0 && (
+                <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+                  No templates found
+                </p>
+              )}
+              {filtered.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => handleSelect(t)}
+                  className={cn(
+                    "w-full px-3 py-2 text-left text-xs transition-colors hover:bg-muted",
+                    selected?.id === t.id && "bg-primary/10 font-medium text-primary",
+                  )}
+                >
+                  <span className="block truncate">{t.name}</span>
+                  <span className="mt-0.5 block truncate text-muted-foreground">{t.language}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Preview + variable fill */}
+          <div className="flex flex-1 flex-col overflow-y-auto p-4">
+            {!selected ? (
+              <p className="m-auto text-center text-sm text-muted-foreground">
+                Select a template to preview
+              </p>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <p className="mb-1 text-xs font-medium uppercase text-muted-foreground">Preview</p>
+                  <div className="rounded-lg border bg-muted/30 p-3 text-sm whitespace-pre-wrap">
+                    {renderTemplate(selected.body, vars)}
+                  </div>
+                </div>
+                {varKeys.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Variables</p>
+                    <div className="space-y-2">
+                      {varKeys.map((k) => (
+                        <label key={k} className="block space-y-1 text-sm">
+                          <span className="font-mono text-xs text-primary">{`{{${k}}}`}</span>
+                          <input
+                            value={vars[k] ?? ""}
+                            onChange={(e) => setVars((prev) => ({ ...prev, [k]: e.target.value }))}
+                            placeholder={`Enter ${k}…`}
+                            className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="border-t px-4 py-3 flex justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" disabled={!selected} onClick={handleInsert}>
+            Insert
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── main client ────────────────────────────────────────────────────────────
+
+export function InboxClient({
+  initialConversations,
+  initialContacts,
+  members,
+}: {
+  initialConversations: Conversation[];
+  initialContacts: Contact[];
+  members: Member[];
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
+  const [filters, setFilters] = useState<Filters>({
+    status: searchParams.get("status") ?? "",
+    channel_type: searchParams.get("channel_type") ?? "",
+  });
+  const [loadingConvs, setLoadingConvs] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialConversations[0]?.id ?? null,
+  );
+  // Track last-seen last_message_at per conversation to detect new messages
+  const [seenAt, setSeenAt] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      initialConversations
+        .filter((c) => c.last_message_at)
+        .map((c) => [c.id, c.last_message_at!]),
+    ),
+  );
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [draft, setDraft] = useState("");
+  const [composeMode, setComposeMode] = useState<"reply" | "note">("reply");
+  const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [showModal, setShowModal] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
+  const [showCallPicker, setShowCallPicker] = useState(false);
+  const { requestDial } = useSoftphone();
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef(filters);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sseRef = useRef<EventSource | null>(null);
+  const sseReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useKeyboard(
+    {
+      n: () => setShowModal(true),
+      N: () => setShowModal(true),
+      Escape: () => setShowModal(false),
+    },
+    !showModal,
+  );
+
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
+
+  const fetchConversations = useCallback(async (showLoader = false) => {
+    const f = filtersRef.current;
+    if (showLoader) setLoadingConvs(true);
+    try {
+      const qs = new URLSearchParams();
+      if (f.status) qs.set("status", f.status);
+      if (f.channel_type) qs.set("channel_type", f.channel_type);
+      const res = await fetch(`/api/conversations?${qs}`);
+      if (res.ok) setConversations(await res.json());
+    } finally {
+      if (showLoader) setLoadingConvs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => fetchConversations(true), 300);
+    return () => clearTimeout(t);
+  }, [filters, fetchConversations]);
+
+  // SSE for real-time updates; 60s poll as fallback heartbeat
+  useEffect(() => {
+    function connect() {
+      if (sseRef.current) sseRef.current.close();
+      const es = new EventSource("/api/conversations/stream");
+      sseRef.current = es;
+      es.onmessage = () => fetchConversations(false);
+      es.onerror = () => {
+        es.close();
+        sseRef.current = null;
+        if (sseReconnectRef.current) clearTimeout(sseReconnectRef.current);
+        sseReconnectRef.current = setTimeout(connect, 5_000);
+      };
+    }
+    connect();
+    return () => {
+      sseRef.current?.close();
+      if (sseReconnectRef.current) clearTimeout(sseReconnectRef.current);
+    };
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(() => fetchConversations(false), 60_000);
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [fetchConversations]);
+
+  // Load messages + notes when conversation selected
+  useEffect(() => {
+    if (!selectedId) return;
+    setLoadingMsgs(true);
+    setMessages([]);
+    setNotes([]);
+    Promise.all([
+      fetch(`/api/conversations/${selectedId}/messages`).then((r) => r.ok ? r.json() : []),
+      fetch(`/api/conversations/${selectedId}/notes`).then((r) => r.ok ? r.json() : []),
+    ])
+      .then(([msgs, nts]) => {
+        setMessages(msgs);
+        setNotes(nts);
+      })
+      .finally(() => setLoadingMsgs(false));
+  }, [selectedId]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, notes]);
+
+  const selected = conversations.find((c) => c.id === selectedId) ?? null;
+  const activeContact = selected
+    ? initialContacts.find((c) => c.id === selected.contact_id) ?? null
+    : null;
+
+  const threadItems = mergeThread(messages, notes);
+
+  async function sendReply() {
+    if (!draft.trim() || !selectedId || sending) return;
+    setSending(true);
+    const body = draft.trim();
+    try {
+      const res = await fetch("/api/conversations/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation_id: selectedId, body, direction: "outbound" }),
+      });
+      if (res.ok) {
+        const msg: Message = await res.json();
+        setDraft("");
+        setMessages((prev) => [...prev, msg]);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === selectedId ? { ...c, last_message_at: msg.created_at } : c)),
+        );
+      } else {
+        toast.error("Failed to send message — please try again");
+      }
+    } catch {
+      toast.error("Could not reach server");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function sendNote() {
+    if (!draft.trim() || !selectedId || sending) return;
+    setSending(true);
+    const body = draft.trim();
+    try {
+      const res = await fetch(`/api/conversations/${selectedId}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body }),
+      });
+      if (res.ok) {
+        const note: Note = await res.json();
+        setDraft("");
+        setNotes((prev) => [...prev, note]);
+      } else {
+        toast.error("Failed to save note — please try again");
+      }
+    } catch {
+      toast.error("Could not reach server");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleSend() {
+    if (composeMode === "note") {
+      void sendNote();
+    } else {
+      void sendReply();
+    }
+  }
+
+  async function toggleStatus() {
+    if (!selected || togglingStatus) return;
+    const nextStatus = selected.status === "open" ? "resolved" : "open";
+    setTogglingStatus(true);
+    try {
+      const res = await fetch(`/api/conversations/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        const updated: Conversation = await res.json();
+        setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+        toast.success(`Conversation ${nextStatus === "resolved" ? "resolved" : "reopened"}`);
+      } else {
+        toast.error("Failed to update conversation status");
+      }
+    } catch {
+      toast.error("Could not reach server");
+    } finally {
+      setTogglingStatus(false);
+    }
+  }
+
+  async function patchConversation(id: string, patch: Record<string, unknown>) {
+    try {
+      const res = await fetch(`/api/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const updated: Conversation = await res.json();
+        setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      } else {
+        toast.error("Failed to update conversation");
+      }
+    } catch {
+      toast.error("Could not reach server");
+    }
+  }
+
+  return (
+    <>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-normal">Inbox</h1>
+        <Button size="sm" onClick={() => setShowModal(true)}>
+          <MessageSquarePlus className="h-4 w-4" />
+          New conversation
+        </Button>
+      </div>
+
+      {showModal && (
+        <NewConversationModal
+          contacts={initialContacts}
+          onClose={() => setShowModal(false)}
+          onCreated={(conv) => {
+            setConversations((prev) => [conv, ...prev]);
+            setSelectedId(conv.id);
+            setShowModal(false);
+          }}
+        />
+      )}
+
+      {showTemplatePicker && selected && (
+        <TemplatePickerModal
+          channelType={selected.channel_type}
+          onClose={() => setShowTemplatePicker(false)}
+          onInsert={(text) => setDraft((prev) => (prev ? `${prev}\n${text}` : text))}
+        />
+      )}
+
+      <div className="grid h-[calc(100vh-9rem)] gap-4 xl:grid-cols-[280px_1fr_260px]">
+        {/* Left: conversation list */}
+        <Card className="flex flex-col overflow-hidden">
+          <FilterBar filters={filters} onChange={(f) => setFilters((prev) => ({ ...prev, ...f }))} />
+          <div className="flex-1 overflow-y-auto">
+            {loadingConvs ? (
+              <ConvSkeleton />
+            ) : conversations.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                No conversations match these filters.
+              </p>
+            ) : (
+              <div className="divide-y">
+                {conversations.map((conv) => {
+                  const name = conv.contact_display_name ?? conv.subject ?? "Unknown";
+                  const ini = initials(name);
+                  const isSelected = conv.id === selectedId;
+                  return (
+                    <button
+                      key={conv.id}
+                      onClick={() => {
+                        setSelectedId(conv.id);
+                        if (conv.last_message_at) {
+                          setSeenAt((prev) => ({ ...prev, [conv.id]: conv.last_message_at! }));
+                        }
+                      }}
+                      aria-pressed={isSelected}
+                      aria-label={name}
+                      className={cn(
+                        "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60",
+                        isSelected && "bg-muted",
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+                      >
+                        {ini}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-1">
+                          <span className={cn("truncate text-sm", !isSelected && conv.last_message_at && conv.last_message_at > (seenAt[conv.id] ?? "") ? "font-semibold" : "font-medium")}>{name}</span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {!isSelected && conv.last_message_at && conv.last_message_at > (seenAt[conv.id] ?? "") && (
+                              <span className="h-2 w-2 rounded-full bg-blue-500" aria-label="Unread" />
+                            )}
+                            <span className="text-[11px] text-muted-foreground">
+                              {conv.last_message_at ? formatDate(conv.last_message_at) : ""}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="mt-1.5 flex gap-1.5">
+                          <Badge tone={conv.status === "open" ? "cyan" : "slate"}>
+                            {conv.status}
+                          </Badge>
+                          <Badge tone="slate">{conv.channel_type}</Badge>
+                          {conv.priority !== "normal" && (
+                            <Badge tone="orange">{conv.priority}</Badge>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Card>
+
+        {/* Middle: message thread */}
+        <Card className="flex flex-col overflow-hidden">
+          <div className="flex flex-col gap-2 border-b px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-semibold">
+                  {selected
+                    ? (selected.contact_display_name ?? selected.subject ?? "Conversation")
+                    : "No conversation selected"}
+                </h2>
+                {selected && (
+                  <p className="truncate text-xs capitalize text-muted-foreground">
+                    {selected.channel_type}
+                  </p>
+                )}
+              </div>
+              {selected && (() => {
+                const callableChannels = activeContact?.channels.filter(
+                  (ch) => ch.channel_type === "sms" || ch.channel_type === "voice",
+                ) ?? [];
+                return callableChannels.length > 0 ? (
+                  <div className="relative shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label="Call contact"
+                      onClick={() => {
+                        if (callableChannels.length === 1) {
+                          requestDial(callableChannels[0].channel_value, activeContact?.display_name);
+                        } else {
+                          setShowCallPicker((v) => !v);
+                        }
+                      }}
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                    </Button>
+                    {showCallPicker && callableChannels.length > 1 && (
+                      <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] rounded-lg border bg-background shadow-lg">
+                        {callableChannels.map((ch) => (
+                          <button
+                            key={ch.id}
+                            className="flex w-full flex-col px-3 py-2 text-left text-xs hover:bg-muted"
+                            onClick={() => {
+                              requestDial(ch.channel_value, activeContact?.display_name);
+                              setShowCallPicker(false);
+                            }}
+                          >
+                            <span className="font-medium capitalize">{ch.channel_type}</span>
+                            <span className="text-muted-foreground">{ch.channel_value}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null;
+              })()}
+              {selected && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={toggleStatus}
+                  disabled={togglingStatus}
+                  className="shrink-0"
+                >
+                  {togglingStatus ? "…" : selected.status === "open" ? "Resolve" : "Reopen"}
+                </Button>
+              )}
+            </div>
+            {selected && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className="rounded border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={selected.priority}
+                  onChange={(e) => patchConversation(selected.id, { priority: e.target.value })}
+                  aria-label="Conversation priority"
+                >
+                  <option value="low">Low priority</option>
+                  <option value="normal">Normal priority</option>
+                  <option value="high">High priority</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+                <select
+                  className="rounded border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={selected.assigned_to_user_id ?? ""}
+                  onChange={(e) =>
+                    patchConversation(selected.id, {
+                      assigned_to_user_id: e.target.value || null,
+                    })
+                  }
+                  aria-label="Assign to agent"
+                >
+                  <option value="">Unassigned</option>
+                  {members.map((m) => (
+                    <option key={m.user_id} value={m.user_id}>
+                      {m.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* Thread */}
+          <div className="flex-1 space-y-3 overflow-y-auto bg-muted/10 p-4">
+            {!selected ? (
+              <p className="text-center text-sm text-muted-foreground">
+                Select a conversation to start messaging.
+              </p>
+            ) : loadingMsgs ? (
+              <div className="space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className={cn("flex", i % 2 === 0 ? "justify-end" : "justify-start")}>
+                    <div className="h-10 w-48 animate-pulse rounded-2xl bg-muted" />
+                  </div>
+                ))}
+              </div>
+            ) : threadItems.length === 0 ? (
+              <p className="text-center text-sm text-muted-foreground">
+                No messages yet — send the first one.
+              </p>
+            ) : (
+              threadItems.map((item) => {
+                if (item.kind === "note") {
+                  return (
+                    <div key={item.data.id} className="flex justify-center">
+                      <div className="w-full max-w-[90%] rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-800 dark:bg-amber-950/40">
+                        <div className="mb-1.5 flex items-center gap-1.5">
+                          <Lock className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                            Internal note
+                          </span>
+                        </div>
+                        <p className="text-sm leading-relaxed text-foreground">{item.data.body}</p>
+                        <p className="mt-1 text-right text-[11px] text-amber-600/70">
+                          {formatTime(item.data.created_at)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const msg = item.data;
+                return (
+                  <div
+                    key={msg.id}
+                    className={cn(
+                      "flex",
+                      msg.direction === "outbound" ? "justify-end" : "justify-start",
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "max-w-[72%] rounded-2xl px-4 py-2 text-sm",
+                        msg.direction === "outbound"
+                          ? "rounded-br-sm bg-primary text-primary-foreground"
+                          : "rounded-bl-sm border bg-background",
+                      )}
+                    >
+                      <p className="leading-relaxed">{msg.body}</p>
+                      <div
+                        className={cn(
+                          "mt-1 flex items-center justify-end gap-1 text-[11px]",
+                          msg.direction === "outbound"
+                            ? "text-primary-foreground/70"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        <span>
+                          {msg.sent_at ? formatTime(msg.sent_at) : formatTime(msg.created_at)}
+                        </span>
+                        {msg.direction === "outbound" && <MsgStatusIcon status={msg.status} />}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* Compose */}
+          <div className="border-t bg-background">
+            {/* Reply / Note toggle */}
+            <div className="flex border-b">
+              <button
+                onClick={() => setComposeMode("reply")}
+                className={cn(
+                  "flex-1 py-2 text-xs font-medium transition-colors",
+                  composeMode === "reply"
+                    ? "border-b-2 border-primary text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Reply
+              </button>
+              <button
+                onClick={() => setComposeMode("note")}
+                className={cn(
+                  "flex-1 py-2 text-xs font-medium transition-colors",
+                  composeMode === "note"
+                    ? "border-b-2 border-amber-500 text-amber-600"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Lock className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                Internal note
+              </button>
+            </div>
+
+            <div className="p-3">
+              <Textarea
+                placeholder={
+                  !selected
+                    ? "Select a conversation first"
+                    : composeMode === "note"
+                      ? "Add an internal note — only visible to your team…"
+                      : "Type a message…"
+                }
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                disabled={!selected}
+                aria-label={composeMode === "note" ? "Internal note body" : "Message body"}
+                className={cn(
+                  "resize-none",
+                  composeMode === "note" &&
+                    "border-amber-200 bg-amber-50/50 focus-visible:ring-amber-400 dark:border-amber-800 dark:bg-amber-950/20",
+                )}
+                rows={2}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+              />
+              <div className="mt-2 flex items-center justify-between gap-2">
+                {composeMode === "reply" ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+                      24h service window
+                    </div>
+                    {selected && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTemplatePicker(true)}
+                        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                        title="Insert template"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Template
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 text-xs text-amber-600">
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    Not sent to customer
+                  </div>
+                )}
+                <Button
+                  size="sm"
+                  onClick={handleSend}
+                  disabled={!draft.trim() || !selected || sending}
+                  aria-label={composeMode === "note" ? "Save internal note" : "Send message"}
+                  className={
+                    composeMode === "note"
+                      ? "bg-amber-500 hover:bg-amber-600 text-white"
+                      : undefined
+                  }
+                >
+                  {composeMode === "note" ? (
+                    <>
+                      <Lock className="h-4 w-4" />
+                      {sending ? "Saving…" : "Save note"}
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      {sending ? "Sending…" : "Send"}
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        {/* Right: contact context */}
+        <Card className="overflow-hidden">
+          <div className="border-b px-4 py-3">
+            <h2 className="text-sm font-semibold">Contact</h2>
+          </div>
+          <div className="overflow-y-auto">
+            {activeContact ? (
+              <ContactSidebar contact={activeContact} />
+            ) : (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                Select a conversation to see contact details.
+              </p>
+            )}
+          </div>
+        </Card>
+      </div>
+    </>
+  );
+}

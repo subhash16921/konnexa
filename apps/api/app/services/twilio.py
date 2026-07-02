@@ -2,16 +2,35 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 from app.core.config import settings
 
 
-def _client() -> Client:
+def master_client() -> Client:
+    """Client authenticated as the master account (used for provisioning)."""
     if not settings.twilio_account_sid or not settings.twilio_auth_token:
         raise RuntimeError("Twilio credentials are not configured.")
     return Client(settings.twilio_account_sid, settings.twilio_auth_token)
+
+
+# Backwards-compatible alias for existing call sites that use the master account.
+_client = master_client
+
+
+def client_for_org(subaccount_sid: str) -> Client:
+    """Client authenticated as an org's Twilio subaccount.
+
+    Fetches the subaccount auth token from Key Vault. A subaccount authenticates
+    with its own SID + token, so no master credentials are involved here.
+    """
+    from app.core import keyvault
+    from app.services.twilio_provisioning import subaccount_secret_name
+
+    token = keyvault.get_secret(subaccount_secret_name(subaccount_sid))
+    if not token:
+        raise RuntimeError(f"No auth token in Key Vault for Twilio subaccount {subaccount_sid}.")
+    return Client(subaccount_sid, token)
 
 
 @dataclass(frozen=True)
@@ -68,8 +87,7 @@ def initiate_call(
     kwargs: dict = dict(from_=from_number, to=to_number, url=twiml_url)
     if status_callback_url:
         kwargs["status_callback"] = status_callback_url
-        kwargs["status_callback_event"] = [
-            "initiated", "ringing", "answered", "completed"]
+        kwargs["status_callback_event"] = ["initiated", "ringing", "answered", "completed"]
         kwargs["status_callback_method"] = "POST"
     call = client.calls.create(**kwargs)
     return InitiatedCall(twilio_call_sid=call.sid, status=call.status)
@@ -131,10 +149,14 @@ def get_conference_sid_by_name(
 ) -> str | None:
     """Look up an active conference SID by its friendly name."""
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
-    conferences = client.conferences.list(friendly_name=conference_name, status="in-progress", limit=1)
+    conferences = client.conferences.list(
+        friendly_name=conference_name, status="in-progress", limit=1
+    )
     return conferences[0].sid if conferences else None
 
 
@@ -148,7 +170,9 @@ def get_agent_participant_call_sid(
     Identifies the agent as the participant whose call SID is NOT the contact's.
     """
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
     participants = client.conferences(conference_sid).participants.list()
@@ -160,15 +184,15 @@ def get_agent_participant_call_sid(
 
 @dataclass(frozen=True)
 class ConferenceParticipant:
-    call_sid: str       # participant's call SID (used to update/remove)
+    call_sid: str  # participant's call SID (used to update/remove)
 
 
 def add_conference_monitor(
     *,
     conference_sid: str,
     from_number: str,
-    supervisor_identity: str,   # Twilio Client identity (user UUID as string)
-    mode: str,                  # "listen" | "whisper" | "barge"
+    supervisor_identity: str,  # Twilio Client identity (user UUID as string)
+    mode: str,  # "listen" | "whisper" | "barge"
     agent_call_sid: str | None = None,
     twilio_subaccount_sid: str | None = None,
 ) -> ConferenceParticipant:
@@ -180,7 +204,9 @@ def add_conference_monitor(
     barge:   muted=False (everyone hears everyone)
     """
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
 
@@ -216,7 +242,9 @@ def update_conference_monitor(
 ) -> None:
     """Change the supervisor's monitoring mode mid-call."""
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
 
@@ -247,7 +275,9 @@ def remove_conference_monitor(
 ) -> None:
     """Remove the supervisor participant from the conference."""
     if twilio_subaccount_sid:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid)
+        client = Client(
+            settings.twilio_account_sid, settings.twilio_auth_token, twilio_subaccount_sid
+        )
     else:
         client = _client()
     client.conferences(conference_sid).participants(supervisor_call_sid).delete()
@@ -257,11 +287,29 @@ def validate_webhook_signature(
     url: str,
     post_params: dict[str, str],
     signature: str,
+    account_sid: str | None = None,
 ) -> bool:
-    """Validate that an incoming webhook request genuinely came from Twilio."""
+    """Validate that an incoming webhook request genuinely came from Twilio.
+
+    Twilio signs requests with the auth token of the account that owns the
+    phone number. For subaccount numbers, that is the subaccount's own token
+    (not the master token). Pass account_sid from the webhook payload's
+    AccountSid field so the correct token is fetched from Key Vault.
+    """
     from twilio.request_validator import RequestValidator
 
-    if not settings.twilio_auth_token:
-        raise RuntimeError("Twilio auth token is not configured.")
-    validator = RequestValidator(settings.twilio_auth_token)
+    if account_sid and account_sid != settings.twilio_account_sid:
+        # Subaccount webhook — fetch the subaccount's auth token from Key Vault.
+        from app.core import keyvault
+        from app.services.twilio_provisioning import subaccount_secret_name
+
+        auth_token = keyvault.get_secret(subaccount_secret_name(account_sid))
+        if not auth_token:
+            raise RuntimeError(f"No auth token in Key Vault for Twilio subaccount {account_sid}.")
+    else:
+        if not settings.twilio_auth_token:
+            raise RuntimeError("Twilio auth token is not configured.")
+        auth_token = settings.twilio_auth_token
+
+    validator = RequestValidator(auth_token)
     return validator.validate(url, post_params, signature)

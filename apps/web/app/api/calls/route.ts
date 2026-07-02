@@ -1,16 +1,7 @@
-import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
-const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+import { proxyRequest } from "@/app/api/_proxy";
 
-async function authHeaders(): Promise<Record<string, string>> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("token")?.value;
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-export async function GET() {
-  const res = await fetch(`${API}/v1/calls`, { headers: await authHeaders() });
-  const data = await res.json();
-  return NextResponse.json(data, { status: res.status });
+export async function GET(req: NextRequest) {
+  return proxyRequest(req, "/calls");
 }

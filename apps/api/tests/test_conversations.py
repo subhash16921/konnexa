@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from .conftest import ORG_HEADERS, TEST_ORG_ID
+from .conftest import ORG_HEADERS
 
 CONTACT_PAYLOAD = {"display_name": "Asha Menon"}
 
@@ -58,13 +58,78 @@ def test_create_outbound_message(client):
     conv = client.post(
         "/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS
     ).json()
-    payload = {"conversation_id": conv["id"], "body": "Hello, your appointment is confirmed.", "direction": "outbound"}
+    payload = {
+        "conversation_id": conv["id"],
+        "body": "Hello, your appointment is confirmed.",
+        "direction": "outbound",
+    }
     r = client.post("/v1/conversations/messages", json=payload, headers=ORG_HEADERS)
     assert r.status_code == 201
     msg = r.json()
     assert msg["direction"] == "outbound"
     assert msg["status"] == "queued"
     assert msg["body"] == "Hello, your appointment is confirmed."
+
+
+def test_outbound_sms_is_dispatched_via_twilio(client, db, monkeypatch):
+    """An outbound SMS on a conversation with a number actually sends via Twilio."""
+    from sqlalchemy import select
+
+    from app.models.crm import Contact, ContactChannel
+    from app.models.messaging import ChannelAccount, Conversation, Message
+    from app.services import twilio as twilio_svc
+    from app.services.twilio import SentMessage
+
+    from .conftest import TEST_ORG_ID
+
+    contact = Contact(organization_id=TEST_ORG_ID, display_name="Bob")
+    db.add(contact)
+    db.flush()
+    db.add(
+        ContactChannel(
+            organization_id=TEST_ORG_ID,
+            contact_id=contact.id,
+            channel_type="sms",
+            channel_value="+12025550111",
+        )
+    )
+    ca = ChannelAccount(
+        organization_id=TEST_ORG_ID,
+        channel_type="sms",
+        provider="twilio",
+        provider_account_id="+16168982171",
+        status="active",
+    )
+    db.add(ca)
+    db.flush()
+    conv = Conversation(
+        organization_id=TEST_ORG_ID,
+        contact_id=contact.id,
+        channel_account_id=ca.id,
+        channel_type="sms",
+    )
+    db.add(conv)
+    db.commit()
+
+    sent: dict = {}
+
+    def fake_send_sms(*, from_number, to_number, body):
+        sent.update(from_number=from_number, to_number=to_number, body=body)
+        return SentMessage(provider_message_id="SM123", status="queued")
+
+    monkeypatch.setattr(twilio_svc, "send_sms", fake_send_sms)
+
+    r = client.post(
+        "/v1/conversations/messages",
+        json={"conversation_id": str(conv.id), "body": "hi there", "direction": "outbound"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 201
+    assert sent == {"from_number": "+16168982171", "to_number": "+12025550111", "body": "hi there"}
+
+    msg = db.scalar(select(Message).where(Message.conversation_id == conv.id))
+    assert msg.provider_message_id == "SM123"
+    assert msg.channel_type == "sms"
 
 
 def test_create_inbound_message(client):
@@ -99,3 +164,104 @@ def test_list_messages_returns_created(client):
 def test_list_messages_wrong_conversation_not_found(client):
     r = client.get(f"/v1/conversations/{uuid.uuid4()}/messages", headers=ORG_HEADERS)
     assert r.status_code == 404
+
+
+# ── PATCH /v1/conversations/{id} ───────────────────────────────────────────────
+
+
+def _make_conv(client):
+    contact = client.post("/v1/contacts", json={"display_name": "Bot"}, headers=ORG_HEADERS).json()
+    return client.post(
+        "/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS
+    ).json()
+
+
+def test_patch_conversation_status(client):
+    conv = _make_conv(client)
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}", json={"status": "resolved"}, headers=ORG_HEADERS
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "resolved"
+
+
+def test_patch_conversation_priority(client):
+    conv = _make_conv(client)
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}", json={"priority": "urgent"}, headers=ORG_HEADERS
+    )
+    assert r.status_code == 200
+    assert r.json()["priority"] == "urgent"
+
+
+def _make_user(db, email="agent@test.com"):
+    from app.models.identity import Membership, User
+
+    from .conftest import TEST_ORG_ID
+
+    user = User(email=email, full_name="Test Agent", password_hash="x")
+    db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=TEST_ORG_ID, user_id=user.id, role="agent"))
+    db.commit()
+    return user
+
+
+def test_patch_conversation_assigned_to(client, db):
+    user = _make_user(db)
+    conv = _make_conv(client)
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}",
+        json={"assigned_to_user_id": str(user.id)},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json()["assigned_to_user_id"] == str(user.id)
+
+
+def test_patch_conversation_clear_assigned_to(client, db):
+    user = _make_user(db, email="agent2@test.com")
+    conv = _make_conv(client)
+    client.patch(
+        f"/v1/conversations/{conv['id']}",
+        json={"assigned_to_user_id": str(user.id)},
+        headers=ORG_HEADERS,
+    )
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}",
+        json={"assigned_to_user_id": None},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json()["assigned_to_user_id"] is None
+
+
+def test_patch_conversation_not_found(client):
+    r = client.patch(
+        f"/v1/conversations/{uuid.uuid4()}",
+        json={"status": "resolved"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 404
+
+
+# ── GET /v1/conversations with filters ────────────────────────────────────────
+
+
+def test_list_conversations_filter_by_status(client):
+    contact = client.post("/v1/contacts", json={"display_name": "X"}, headers=ORG_HEADERS).json()
+    conv = client.post(
+        "/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS
+    ).json()
+    client.patch(
+        f"/v1/conversations/{conv['id']}", json={"status": "resolved"}, headers=ORG_HEADERS
+    )
+    client.post("/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS)
+
+    open_r = client.get("/v1/conversations?status=open", headers=ORG_HEADERS)
+    assert open_r.status_code == 200
+    assert all(c["status"] == "open" for c in open_r.json())
+
+    resolved_r = client.get("/v1/conversations?status=resolved", headers=ORG_HEADERS)
+    assert resolved_r.status_code == 200
+    assert all(c["status"] == "resolved" for c in resolved_r.json())

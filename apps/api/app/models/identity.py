@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,12 +12,25 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "organizations"
+    __table_args__ = (
+        CheckConstraint(
+            "twilio_status IN ('unprovisioned', 'provisioning', 'active', 'failed')",
+            name="twilio_status",
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     slug: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
     timezone: Mapped[str] = mapped_column(String(80), nullable=False, default="Asia/Kolkata")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     seat_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+
+    # Twilio multi-tenancy: each org gets one Twilio subaccount. Only the SID is
+    # stored here; the subaccount auth_token lives in Key Vault (see
+    # app.services.twilio_provisioning). twilio_status tracks provisioning state:
+    # "unprovisioned" | "active" | "failed".
+    twilio_subaccount_sid: Mapped[str | None] = mapped_column(String(80), index=True)
+    twilio_status: Mapped[str] = mapped_column(String(40), nullable=False, default="unprovisioned")
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="organization")
     invites: Mapped[list[Invite]] = relationship(back_populates="organization")
@@ -36,7 +49,18 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "memberships"
-    __table_args__ = (UniqueConstraint("organization_id", "user_id", name="uq_membership_org_user"),)
+    __table_args__ = (
+        UniqueConstraint("organization_id", "user_id", name="uq_membership_org_user"),
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'supervisor', 'agent', 'viewer')",
+            name="role",
+        ),
+        CheckConstraint("status IN ('active', 'inactive')", name="status"),
+        CheckConstraint(
+            "availability_status IN ('online', 'offline', 'break')",
+            name="availability_status",
+        ),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -44,9 +68,13 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    role: Mapped[str] = mapped_column(String(40), nullable=False, default="staff")
+    role: Mapped[str] = mapped_column(String(40), nullable=False, default="agent")
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="active")
+    billing_access: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     availability_status: Mapped[str] = mapped_column(String(20), nullable=False, default="offline")
+    # Not-Ready reason code (AUX code), e.g. "lunch" | "meeting" | "training".
+    # Only meaningful while availability_status is a not-ready state ("break").
+    availability_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
     organization: Mapped[Organization] = relationship(back_populates="memberships")
     user: Mapped[User] = relationship(back_populates="memberships")
@@ -54,6 +82,9 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "invites"
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'supervisor', 'agent', 'viewer')", name="role"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
@@ -62,7 +93,7 @@ class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     email: Mapped[str] = mapped_column(String(320), nullable=False)
-    role: Mapped[str] = mapped_column(String(40), nullable=False, default="staff")
+    role: Mapped[str] = mapped_column(String(40), nullable=False, default="agent")
     token: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), nullable=False, unique=True, default=uuid.uuid4
     )
