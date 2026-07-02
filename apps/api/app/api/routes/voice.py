@@ -91,7 +91,7 @@ def get_voice_token(
         settings.twilio_api_key_sid,
         settings.twilio_api_key_secret,
         identity=identity,
-        ttl=3600,
+        ttl=21600,  # 6 hours — covers a full shift; tokenWillExpire fires before the tab wakes up
     )
     token.add_grant(
         VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=True)
