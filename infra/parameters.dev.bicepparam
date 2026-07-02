@@ -2,5 +2,5 @@ using 'main.bicep'
 
 param environmentSuffix = 'dev'
 param location = 'centralindia'
-param webCustomDomain = 'app.getkonnexa.com'
-param apiCustomDomain = 'api.getkonnexa.com'
+param webCustomDomain = 'dev.app.getkonnexa.com'
+param apiCustomDomain = 'dev.api.getkonnexa.com'
