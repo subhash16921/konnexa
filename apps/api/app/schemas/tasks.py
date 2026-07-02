@@ -20,6 +20,7 @@ class TaskCreate(BaseModel):
 class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=220)
     priority: str | None = None
+    status: str | None = None
     due_at: datetime | None = None
     assigned_to_user_id: uuid.UUID | None = None
     contact_id: uuid.UUID | None = None

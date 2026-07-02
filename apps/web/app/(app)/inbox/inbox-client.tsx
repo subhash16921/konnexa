@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Check,
   CheckCheck,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 
 import type { Contact, Conversation, Member, Message, Task } from "@/lib/api";
+import { useKeyboard } from "@/hooks/use-keyboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -342,7 +344,7 @@ function ContactSidebar({ contact }: { contact: Contact }) {
           <p className="text-sm capitalize text-muted-foreground">{contact.lifecycle_stage}</p>
         </div>
         <a
-          href={`/contacts`}
+          href={`/contacts?select=${contact.id}`}
           aria-label="Open contact record"
           className="shrink-0 text-muted-foreground hover:text-foreground"
         >
@@ -435,6 +437,7 @@ export function InboxClient({
   initialContacts: Contact[];
   members: Member[];
 }) {
+  const router = useRouter();
   const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
   const [filters, setFilters] = useState<Filters>({ status: "", channel_type: "" });
   const [loadingConvs, setLoadingConvs] = useState(false);
@@ -460,6 +463,15 @@ export function InboxClient({
   const bottomRef = useRef<HTMLDivElement>(null);
   const filtersRef = useRef(filters);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useKeyboard(
+    {
+      n: () => setShowModal(true),
+      N: () => setShowModal(true),
+      Escape: () => setShowModal(false),
+    },
+    !showModal,
+  );
 
   useEffect(() => {
     filtersRef.current = filters;
