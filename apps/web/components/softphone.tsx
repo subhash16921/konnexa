@@ -73,6 +73,10 @@ export function Softphone() {
   const [pendingAvailability, setPendingAvailability] = useState<AvailabilityStatus | null>(null);
   const [showReasonPicker, setShowReasonPicker] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Tracks when the tab was last hidden so we can decide whether to refresh the token on restore.
+  const hiddenAtRef = useRef<number>(0);
+  // Incremented to retrigger the device-init effect after an auto-teardown (e.g. token expiry).
+  const [deviceKey, setDeviceKey] = useState(0);
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
@@ -179,7 +183,15 @@ export function Softphone() {
 
     const device = new TwilioDevice(token, { logLevel: "warn" });
 
-    device.on("error", (err: Error) => {
+    device.on("error", (err: Error & { code?: number }) => {
+      // 31205 = Access Token expired. Tear down silently and reinit so the agent
+      // doesn't see a hard error — the init effect reruns when deviceKey increments.
+      if (err.code === 31205) {
+        device.destroy();
+        deviceRef.current = null;
+        setDeviceKey((k) => k + 1);
+        return;
+      }
       setError(err.message);
       setStatus("error");
       stopTimer();
@@ -230,15 +242,44 @@ export function Softphone() {
   }, [notifyCallEnded, stopTimer]);
 
   // Register the device when the agent goes available; tear down when offline.
+  // deviceKey increment (from the 31205 error handler) also triggers a reinit here.
   useEffect(() => {
     if (availability === "available" && !deviceRef.current) {
-      initDevice();
+      void initDevice();
     }
     if (availability === "offline" && deviceRef.current) {
       deviceRef.current.destroy();
       deviceRef.current = null;
     }
-  }, [availability, initDevice]);
+  }, [availability, initDevice, deviceKey]);
+
+  // Refresh the voice token when the tab regains focus after being hidden >30 min.
+  // Covers the case where the browser throttled tokenWillExpire while backgrounded.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      if (
+        availability === "available" &&
+        deviceRef.current &&
+        Date.now() - hiddenAtRef.current > 30 * 60 * 1000
+      ) {
+        void fetch("/api/voice/token")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.token && deviceRef.current) {
+              deviceRef.current.updateToken(data.token as string);
+              if (data.organization_id) orgIdRef.current = data.organization_id as string;
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [availability]);
 
   useEffect(() => {
     return () => {
