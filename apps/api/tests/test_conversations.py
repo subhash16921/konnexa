@@ -168,6 +168,7 @@ def test_list_messages_wrong_conversation_not_found(client):
 
 # ── PATCH /v1/conversations/{id} ───────────────────────────────────────────────
 
+
 def _make_conv(client):
     contact = client.post("/v1/contacts", json={"display_name": "Bot"}, headers=ORG_HEADERS).json()
     return client.post(
@@ -256,6 +257,7 @@ def test_patch_conversation_not_found(client):
 
 
 # ── GET /v1/conversations with filters ────────────────────────────────────────
+
 
 def test_list_conversations_filter_by_status(client):
     contact = client.post("/v1/contacts", json={"display_name": "X"}, headers=ORG_HEADERS).json()
