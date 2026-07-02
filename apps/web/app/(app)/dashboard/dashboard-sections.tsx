@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { Bell, ClipboardList, MessageSquareText, PhoneCall, Send } from "lucide-react";
 
@@ -5,7 +6,7 @@ import { MetricCard } from "@/components/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDue, getConversations, getTasks, isToday } from "@/lib/api";
+import { formatDue, getActiveCalls, getConversations, getTasks, isToday } from "@/lib/api";
 
 const LANE_LIMIT = 10;
 
@@ -120,6 +121,10 @@ export async function DashboardSections() {
         ))}
       </div>
 
+      <Suspense fallback={null}>
+        <ActiveCallsCard />
+      </Suspense>
+
       <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_360px]">
         <Card>
           <CardHeader>
@@ -219,6 +224,52 @@ export async function DashboardSections() {
         </Card>
       </div>
     </>
+  );
+}
+
+async function ActiveCallsCard() {
+  const calls = await getActiveCalls().catch(() => []);
+  if (calls.length === 0) return null;
+  return (
+    <Card className="border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/20">
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <span className="relative flex h-2.5 w-2.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+          </span>
+          <CardTitle className="text-emerald-800 dark:text-emerald-300">
+            Live calls — {calls.length} active
+          </CardTitle>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="divide-y divide-emerald-100 dark:divide-emerald-900">
+          {calls.map((call) => (
+            <div key={call.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-emerald-900 dark:text-emerald-200">
+                  {call.contact_name ?? call.from_number ?? call.to_number ?? "Unknown"}
+                </p>
+                <p className="text-xs text-emerald-700/70 dark:text-emerald-400">
+                  {call.direction === "inbound" ? "Inbound" : "Outbound"} ·{" "}
+                  {call.started_at
+                    ? `${Math.floor((Date.now() - new Date(call.started_at).getTime()) / 60_000)}m`
+                    : "Just started"}
+                </p>
+              </div>
+              <Badge tone="emerald">in progress</Badge>
+            </div>
+          ))}
+        </div>
+        <Link
+          href="/calls"
+          className="mt-3 block text-center text-xs text-emerald-700 hover:text-emerald-900 dark:text-emerald-400"
+        >
+          View call log →
+        </Link>
+      </CardContent>
+    </Card>
   );
 }
 

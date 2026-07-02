@@ -76,7 +76,22 @@ def list_contacts(
         .limit(limit)
     )
     if q:
-        stmt = stmt.where(Contact.display_name.ilike(f"%{q}%"))
+        stmt = (
+            stmt.outerjoin(
+                ContactChannel,
+                and_(
+                    ContactChannel.contact_id == Contact.id,
+                    ContactChannel.organization_id == organization_id,
+                ),
+            )
+            .where(
+                or_(
+                    Contact.display_name.ilike(f"%{q}%"),
+                    ContactChannel.channel_value.ilike(f"%{q}%"),
+                )
+            )
+            .distinct()
+        )
     if lifecycle_stage:
         stmt = stmt.where(Contact.lifecycle_stage == lifecycle_stage)
     if consent_status:
