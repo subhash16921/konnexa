@@ -14,11 +14,32 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ConfirmModal } from "@/components/confirm-modal";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+
+const TIMEZONES = [
+  "UTC",
+  "Asia/Kolkata",
+  "Asia/Karachi",
+  "Asia/Dhaka",
+  "Asia/Dubai",
+  "Asia/Riyadh",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Africa/Lagos",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+];
 
 interface OrgData {
   id: string;
@@ -68,6 +89,7 @@ export default function SettingsPage() {
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [deactivating, setDeactivating] = useState<string | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<StaffMember | null>(null);
 
   const [codes, setCodes] = useState<DispositionCode[]>([]);
   const [newCode, setNewCode] = useState("");
@@ -304,11 +326,18 @@ export default function SettingsPage() {
                   </label>
                   <label className="space-y-2 text-sm font-medium text-muted-foreground">
                     Timezone
-                    <Input
+                    <select
                       value={orgTimezone}
                       onChange={(e) => setOrgTimezone(e.target.value)}
-                      placeholder="Asia/Kolkata"
-                    />
+                      className="mt-2 flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                    >
+                      {!TIMEZONES.includes(orgTimezone) && orgTimezone && (
+                        <option value={orgTimezone}>{orgTimezone}</option>
+                      )}
+                      {TIMEZONES.map((tz) => (
+                        <option key={tz} value={tz}>{tz}</option>
+                      ))}
+                    </select>
                   </label>
                   <div className="flex gap-2 md:col-span-2">
                     <Button type="submit" size="sm" disabled={orgSaving}>
@@ -367,7 +396,7 @@ export default function SettingsPage() {
                           <Badge tone="slate">inactive</Badge>
                         ) : (
                           <button
-                            onClick={() => void handleDeactivate(member.id)}
+                            onClick={() => setConfirmDeactivate(member)}
                             disabled={deactivating === member.id}
                             className="text-muted-foreground hover:text-rose-600 disabled:opacity-50"
                             aria-label={`Deactivate ${member.full_name}`}
@@ -575,6 +604,28 @@ export default function SettingsPage() {
           </Card>
         </div>
       </div>
+
+      <ConfirmModal
+        open={!!confirmDeactivate}
+        heading="Deactivate member?"
+        body={
+          confirmDeactivate ? (
+            <>
+              <span className="font-medium text-foreground">{confirmDeactivate.full_name}</span>
+              {" "}will lose access immediately. You can re-invite them later.
+            </>
+          ) : null
+        }
+        confirmLabel="Deactivate"
+        onCancel={() => setConfirmDeactivate(null)}
+        onConfirm={() => {
+          if (confirmDeactivate) {
+            void handleDeactivate(confirmDeactivate.id);
+            setConfirmDeactivate(null);
+          }
+        }}
+        busy={!!deactivating}
+      />
     </>
   );
 }
