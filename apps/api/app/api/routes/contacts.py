@@ -17,7 +17,14 @@ from app.models.crm import Contact, ContactChannel, Task
 from app.models.messaging import Conversation
 from app.schemas.calls import CallRead
 from app.schemas.common import decode_cursor
-from app.schemas.contacts import ContactCreate, ContactRead, ContactUpdate
+from app.schemas.contacts import (
+    ContactChannelCreate,
+    ContactChannelRead,
+    ContactChannelUpdate,
+    ContactCreate,
+    ContactRead,
+    ContactUpdate,
+)
 from app.schemas.conversations import ConversationRead
 from app.schemas.tasks import TaskRead
 
@@ -336,3 +343,132 @@ def _assert_contact(contact_id: uuid.UUID, organization_id: uuid.UUID, db: Sessi
     )
     if not exists:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+
+
+# ── Contact channel management ─────────────────────────────────────────────────
+
+
+@router.post(
+    "/{contact_id}/channels",
+    response_model=list[ContactChannelRead],
+    status_code=201,
+)
+def add_contact_channel(
+    contact_id: uuid.UUID,
+    payload: ContactChannelCreate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> list[ContactChannel]:
+    _assert_contact(contact_id, organization_id, db)
+    existing = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.organization_id == organization_id,
+            ContactChannel.channel_type == payload.channel_type,
+            ContactChannel.channel_value == payload.channel_value,
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This channel value already exists in your organisation.",
+        )
+    if payload.is_primary:
+        db.execute(
+            ContactChannel.__table__.update()
+            .where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+            )
+            .values(is_primary=False)
+        )
+    channel = ContactChannel(
+        organization_id=organization_id,
+        contact_id=contact_id,
+        channel_type=payload.channel_type,
+        channel_value=payload.channel_value,
+        is_primary=payload.is_primary,
+    )
+    db.add(channel)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return list(
+        db.scalars(
+            select(ContactChannel).where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+            )
+        )
+    )
+
+
+@router.patch(
+    "/{contact_id}/channels/{channel_id}",
+    response_model=list[ContactChannelRead],
+)
+def update_contact_channel(
+    contact_id: uuid.UUID,
+    channel_id: uuid.UUID,
+    payload: ContactChannelUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> list[ContactChannel]:
+    _assert_contact(contact_id, organization_id, db)
+    channel = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.id == channel_id,
+            ContactChannel.contact_id == contact_id,
+            ContactChannel.organization_id == organization_id,
+        )
+    )
+    if not channel:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    if payload.channel_value is not None:
+        channel.channel_value = payload.channel_value
+    if payload.is_primary is True:
+        db.execute(
+            ContactChannel.__table__.update()
+            .where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+                ContactChannel.id != channel_id,
+            )
+            .values(is_primary=False)
+        )
+        channel.is_primary = True
+    elif payload.is_primary is False:
+        channel.is_primary = False
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return list(
+        db.scalars(
+            select(ContactChannel).where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+            )
+        )
+    )
+
+
+@router.delete("/{contact_id}/channels/{channel_id}", status_code=204)
+def delete_contact_channel(
+    contact_id: uuid.UUID,
+    channel_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    _assert_contact(contact_id, organization_id, db)
+    channel = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.id == channel_id,
+            ContactChannel.contact_id == contact_id,
+            ContactChannel.organization_id == organization_id,
+        )
+    )
+    if not channel:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    db.delete(channel)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))

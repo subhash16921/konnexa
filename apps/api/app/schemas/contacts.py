@@ -34,6 +34,17 @@ class ContactUpdate(BaseModel):
     consent_status: str | None = None
 
 
+class ContactChannelCreate(BaseModel):
+    channel_type: str = Field(pattern="^(voice|sms|whatsapp)$")
+    channel_value: str = Field(min_length=1, max_length=180)
+    is_primary: bool = False
+
+
+class ContactChannelUpdate(BaseModel):
+    channel_value: str | None = Field(default=None, min_length=1, max_length=180)
+    is_primary: bool | None = None
+
+
 class ContactRead(Timestamped):
     organization_id: uuid.UUID
     display_name: str
