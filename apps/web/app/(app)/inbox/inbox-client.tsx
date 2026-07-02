@@ -12,12 +12,14 @@ import {
   FileText,
   Lock,
   MessageSquarePlus,
+  Phone,
   Send,
   X,
 } from "lucide-react";
 
 import type { Contact, Conversation, Member, Message, Task, Template } from "@/lib/api";
 import { useKeyboard } from "@/hooks/use-keyboard";
+import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -622,6 +624,8 @@ export function InboxClient({
   const [showModal, setShowModal] = useState(false);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
+  const [showCallPicker, setShowCallPicker] = useState(false);
+  const { requestDial } = useSoftphone();
   const bottomRef = useRef<HTMLDivElement>(null);
   const filtersRef = useRef(filters);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -933,6 +937,46 @@ export function InboxClient({
                   </p>
                 )}
               </div>
+              {selected && (() => {
+                const callableChannels = activeContact?.channels.filter(
+                  (ch) => ch.channel_type === "sms" || ch.channel_type === "voice",
+                ) ?? [];
+                return callableChannels.length > 0 ? (
+                  <div className="relative shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label="Call contact"
+                      onClick={() => {
+                        if (callableChannels.length === 1) {
+                          requestDial(callableChannels[0].channel_value, activeContact?.display_name);
+                        } else {
+                          setShowCallPicker((v) => !v);
+                        }
+                      }}
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                    </Button>
+                    {showCallPicker && callableChannels.length > 1 && (
+                      <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] rounded-lg border bg-background shadow-lg">
+                        {callableChannels.map((ch) => (
+                          <button
+                            key={ch.id}
+                            className="flex w-full flex-col px-3 py-2 text-left text-xs hover:bg-muted"
+                            onClick={() => {
+                              requestDial(ch.channel_value, activeContact?.display_name);
+                              setShowCallPicker(false);
+                            }}
+                          >
+                            <span className="font-medium capitalize">{ch.channel_type}</span>
+                            <span className="text-muted-foreground">{ch.channel_value}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null;
+              })()}
               {selected && (
                 <Button
                   variant="outline"
