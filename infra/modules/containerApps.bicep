@@ -161,6 +161,11 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           keyVaultUrl: '${keyVaultUri}secrets/jwt-secret-key'
           identity: identityId
         }
+        {
+          name: 'internal-admin-key'
+          keyVaultUrl: '${keyVaultUri}secrets/internal-admin-key'
+          identity: identityId
+        }
       ]
     }
     template: {
@@ -205,6 +210,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             // to account for TLS termination at the Container Apps ingress.
             { name: 'TWILIO_VALIDATE_WEBHOOKS', value: 'true' }
             { name: 'JWT_SECRET_KEY', secretRef: 'jwt-secret-key' }
+            { name: 'INTERNAL_ADMIN_KEY', secretRef: 'internal-admin-key' }
           ]
           probes: [
             {
