@@ -194,20 +194,21 @@ def test_patch_conversation_priority(client):
     assert r.json()["priority"] == "urgent"
 
 
-def test_patch_conversation_assigned_to(client, db):
-    from app.models.identity import User
+def _make_user(db, email="agent@test.com"):
+    from app.models.identity import Membership, User
 
     from .conftest import TEST_ORG_ID
 
-    user = User(
-        organization_id=TEST_ORG_ID,
-        email="agent@test.com",
-        full_name="Test Agent",
-        hashed_password="x",
-    )
+    user = User(email=email, full_name="Test Agent", hashed_password="x")
     db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=TEST_ORG_ID, user_id=user.id, role="staff"))
     db.commit()
+    return user
 
+
+def test_patch_conversation_assigned_to(client, db):
+    user = _make_user(db)
     conv = _make_conv(client)
     r = client.patch(
         f"/v1/conversations/{conv['id']}",
@@ -219,19 +220,7 @@ def test_patch_conversation_assigned_to(client, db):
 
 
 def test_patch_conversation_clear_assigned_to(client, db):
-    from app.models.identity import User
-
-    from .conftest import TEST_ORG_ID
-
-    user = User(
-        organization_id=TEST_ORG_ID,
-        email="agent2@test.com",
-        full_name="Agent Two",
-        hashed_password="x",
-    )
-    db.add(user)
-    db.commit()
-
+    user = _make_user(db, email="agent2@test.com")
     conv = _make_conv(client)
     client.patch(
         f"/v1/conversations/{conv['id']}",
