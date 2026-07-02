@@ -358,6 +358,17 @@ export function getReports(days = 30) {
   return apiFetch<ReportsSummary>(`/reports/summary?days=${days}`, false);
 }
 
+export interface DashboardStats {
+  open_conversations: number;
+  tasks_due_today: number;
+  calls_today: number;
+  messages_today: number;
+}
+
+export function getDashboardStats() {
+  return apiFetch<DashboardStats>("/dashboard/stats");
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 export function isToday(isoString: string): boolean {

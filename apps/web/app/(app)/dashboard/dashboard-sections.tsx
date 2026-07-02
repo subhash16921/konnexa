@@ -6,14 +6,15 @@ import { MetricCard } from "@/components/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDue, getActiveCalls, getConversations, getTasks, isToday } from "@/lib/api";
+import { formatDue, getActiveCalls, getConversations, getDashboardStats, getTasks, isToday } from "@/lib/api";
 
 const LANE_LIMIT = 10;
 
 export async function DashboardSections() {
-  const [conversations, tasks] = await Promise.all([
+  const [conversations, tasks, stats] = await Promise.all([
     getConversations().catch(() => []),
     getTasks().catch(() => []),
+    getDashboardStats().catch(() => null),
   ]);
 
   const openConversations = conversations.filter((c) => c.status === "open").length;
@@ -57,12 +58,20 @@ export async function DashboardSections() {
       href: "/tasks",
     },
     {
-      label: "Calls",
-      value: "—",
+      label: "Calls today",
+      value: stats ? String(stats.calls_today) : "—",
       change: "Go to call log",
       tone: "text-accent",
       icon: PhoneCall,
       href: "/calls",
+    },
+    {
+      label: "Messages today",
+      value: stats ? String(stats.messages_today) : "—",
+      change: "Sent & received",
+      tone: "text-primary",
+      icon: Send,
+      href: "/inbox",
     },
   ];
 
@@ -115,7 +124,7 @@ export async function DashboardSections() {
 
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {metrics.map((metric) => (
           <MetricCard key={metric.label} {...metric} />
         ))}
@@ -283,8 +292,8 @@ async function ActiveCallsCard() {
 export function DashboardSectionsSkeleton() {
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[1, 2, 3, 4].map((i) => (
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+        {[1, 2, 3, 4, 5].map((i) => (
           <div key={i} className="h-24 animate-pulse rounded-lg border bg-muted/40" />
         ))}
       </div>
