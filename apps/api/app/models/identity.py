@@ -53,7 +53,7 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("organization_id", "user_id", name="uq_membership_org_user"),
         CheckConstraint(
             "role IN ('owner', 'admin', 'supervisor', 'agent', 'viewer')",
-            name="ck_memberships_role",
+            name="role",
         ),
         CheckConstraint("status IN ('active', 'inactive')", name="status"),
         CheckConstraint(
@@ -84,7 +84,7 @@ class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "invites"
     __table_args__ = (
         CheckConstraint(
-            "role IN ('admin', 'supervisor', 'agent', 'viewer')", name="ck_invites_role"
+            "role IN ('admin', 'supervisor', 'agent', 'viewer')", name="role"
         ),
     )
 
