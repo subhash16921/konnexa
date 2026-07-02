@@ -9,12 +9,14 @@ import {
   Filter,
   MessageSquareText,
   Phone,
+  Plus,
   Search,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
 
-import type { Call, Contact, Conversation, Task } from "@/lib/api";
+import type { Call, Contact, ContactChannel, Conversation, Task } from "@/lib/api";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
@@ -523,6 +525,169 @@ function HistoryPanel({ contactId }: { contactId: string }) {
   );
 }
 
+// ── Channels panel ────────────────────────────────────────────────────────────
+
+const CHANNEL_TYPES = ["voice", "sms", "whatsapp"] as const;
+
+function ChannelsPanel({
+  contactId,
+  channels,
+  onChanged,
+}: {
+  contactId: string;
+  channels: ContactChannel[];
+  onChanged: (updated: ContactChannel[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [newType, setNewType] = useState<string>("voice");
+  const [newValue, setNewValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function handleAdd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newValue.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/contacts/${contactId}/channels`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel_type: newType,
+          channel_value: newValue.trim(),
+          is_primary: channels.length === 0,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.detail ?? "Failed to add channel");
+        return;
+      }
+      onChanged(data);
+      setNewValue("");
+      setAdding(false);
+    } catch {
+      setError("Could not connect to server");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSetPrimary(chId: string) {
+    const res = await fetch(`/api/contacts/${contactId}/channels/${chId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_primary: true }),
+    });
+    if (res.ok) onChanged(await res.json());
+  }
+
+  async function handleDelete(chId: string) {
+    setDeletingId(chId);
+    try {
+      const res = await fetch(`/api/contacts/${contactId}/channels/${chId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) onChanged(channels.filter((c) => c.id !== chId));
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const inp =
+    "rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring";
+
+  return (
+    <div>
+      {channels.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No channels yet.</p>
+      ) : (
+        <div className="divide-y rounded-lg border">
+          {channels.map((ch) => (
+            <div key={ch.id} className="flex items-center gap-2 px-3 py-2">
+              <span className="w-20 shrink-0 text-xs font-medium capitalize text-muted-foreground">
+                {ch.channel_type}
+              </span>
+              <span className="flex-1 truncate font-mono text-sm">{ch.channel_value}</span>
+              <div className="flex shrink-0 items-center gap-1">
+                {ch.is_primary ? (
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-label="Primary" />
+                ) : (
+                  <button
+                    onClick={() => void handleSetPrimary(ch.id)}
+                    className="text-muted-foreground/40 hover:text-amber-400"
+                    title="Set as primary"
+                    aria-label="Set as primary"
+                  >
+                    <Star className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  onClick={() => void handleDelete(ch.id)}
+                  disabled={deletingId === ch.id}
+                  className="text-muted-foreground hover:text-rose-600 disabled:opacity-40"
+                  aria-label={`Remove ${ch.channel_value}`}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {adding ? (
+        <form onSubmit={(e) => void handleAdd(e)} className="mt-3 space-y-2">
+          <div className="flex gap-2">
+            <select
+              className={`${inp} w-28 shrink-0`}
+              value={newType}
+              onChange={(e) => setNewType(e.target.value)}
+            >
+              {CHANNEL_TYPES.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+            <input
+              className={`${inp} flex-1`}
+              placeholder="+44 7700 900000"
+              value={newValue}
+              onChange={(e) => setNewValue(e.target.value)}
+              autoFocus
+            />
+          </div>
+          {error && <p className="text-xs text-rose-600">{error}</p>}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={saving || !newValue.trim()}
+              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-60"
+            >
+              {saving ? "Adding…" : "Add"}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAdding(false); setError(null); setNewValue(""); }}
+              className="rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button
+          onClick={() => setAdding(true)}
+          className="mt-2 flex items-center gap-1 text-xs text-primary hover:underline"
+        >
+          <Plus className="h-3 w-3" /> Add channel
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ── Contact Detail Panel ──────────────────────────────────────────────────────
 
 function ContactDetail({
@@ -531,12 +696,14 @@ function ContactDetail({
   messagingLoading,
   onEdit,
   onDelete,
+  onChannelsChanged,
 }: {
   contact: Contact;
   onMessage: () => void;
   messagingLoading: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onChannelsChanged: (channels: ContactChannel[]) => void;
 }) {
   const channel = primaryChannel(contact);
   const voice = voiceChannel(contact);
@@ -601,32 +768,38 @@ function ContactDetail({
         <CardHeader>
           <CardTitle>Contact info</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-          <div>
-            <p className="text-xs font-medium uppercase text-muted-foreground">Phone</p>
-            <p className="mt-0.5">{voice?.channel_value ?? channel?.channel_value ?? "—"}</p>
+        <CardContent className="space-y-4 text-sm">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p className="text-xs font-medium uppercase text-muted-foreground">Stage</p>
+              <p className="mt-0.5 capitalize">{contact.lifecycle_stage}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase text-muted-foreground">Consent</p>
+              <p className="mt-0.5">{label(contact.consent_status)}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase text-muted-foreground">Source</p>
+              <p className="mt-0.5">{contact.source ?? "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase text-muted-foreground">Added</p>
+              <p className="mt-0.5">
+                {new Date(contact.created_at).toLocaleDateString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })}
+              </p>
+            </div>
           </div>
           <div>
-            <p className="text-xs font-medium uppercase text-muted-foreground">Stage</p>
-            <p className="mt-0.5 capitalize">{contact.lifecycle_stage}</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium uppercase text-muted-foreground">Consent</p>
-            <p className="mt-0.5">{label(contact.consent_status)}</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium uppercase text-muted-foreground">Source</p>
-            <p className="mt-0.5">{contact.source ?? "—"}</p>
-          </div>
-          <div className="sm:col-span-2">
-            <p className="text-xs font-medium uppercase text-muted-foreground">Added</p>
-            <p className="mt-0.5">
-              {new Date(contact.created_at).toLocaleDateString("en-IN", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              })}
-            </p>
+            <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Channels</p>
+            <ChannelsPanel
+              contactId={contact.id}
+              channels={contact.channels}
+              onChanged={onChannelsChanged}
+            />
           </div>
         </CardContent>
       </Card>
@@ -863,6 +1036,11 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
             messagingLoading={startingConv}
             onEdit={() => setEditContact(selected)}
             onDelete={() => setDeleteContact(selected)}
+            onChannelsChanged={(channels) =>
+              setContacts((prev) =>
+                prev.map((c) => (c.id === selected.id ? { ...c, channels } : c)),
+              )
+            }
           />
         ) : (
           <Card>
