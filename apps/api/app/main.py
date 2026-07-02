@@ -28,6 +28,7 @@ from app.api.routes import (
     members,
     numbers,
     organizations,
+    platform_admin,
     reports,
     superadmin,
     tags,
@@ -171,4 +172,5 @@ app.include_router(tags.router, prefix="/v1")
 app.include_router(dashboard.router, prefix="/v1")
 app.include_router(reports.router, prefix="/v1")
 app.include_router(audit_logs.router, prefix="/v1")
-app.include_router(superadmin.router)  # no /v1 prefix — internal routes
+app.include_router(superadmin.router)     # no /v1 prefix — internal routes
+app.include_router(platform_admin.router) # no /v1 prefix — internal routes

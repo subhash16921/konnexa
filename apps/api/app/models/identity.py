@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -78,6 +78,48 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     organization: Mapped[Organization] = relationship(back_populates="memberships")
     user: Mapped[User] = relationship(back_populates="memberships")
+
+
+class PlatformUser(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Konnexa-internal staff (sales, admins). Completely separate from tenant users."""
+
+    __tablename__ = "platform_users"
+    __table_args__ = (
+        CheckConstraint(
+            "platform_role IN ('platform_admin', 'sales')",
+            name="ck_platform_users_role",
+        ),
+    )
+
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    platform_role: Mapped[str] = mapped_column(String(40), nullable=False, default="sales")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+    audit_logs: Mapped[list[PlatformAuditLog]] = relationship(back_populates="actor")
+
+
+class PlatformAuditLog(UUIDPrimaryKeyMixin, Base):
+    """Immutable log of every action taken by platform staff. Never deleted."""
+
+    __tablename__ = "platform_audit_logs"
+
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("platform_users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    action: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    resource_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        nullable=False, default=lambda: datetime.now(UTC)
+    )
+
+    actor: Mapped[PlatformUser | None] = relationship(back_populates="audit_logs")
 
 
 class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):

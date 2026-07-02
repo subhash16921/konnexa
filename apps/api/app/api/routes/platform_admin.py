@@ -1,0 +1,394 @@
+"""Platform admin API — for Konnexa internal staff (sales team, admins).
+
+Authentication uses a separate identity plane (platform_users table) with typed JWTs.
+Platform tokens carry token_type="platform" and are rejected by all customer routes.
+
+Roles:
+  platform_admin — full access: list/create/update orgs, manage platform users
+  sales          — restricted: create org only
+
+Every mutating action writes to platform_audit_logs.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import jwt
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.security import (
+    create_platform_token,
+    decode_platform_token,
+    hash_platform_password,
+    verify_password,
+)
+from app.db.session import get_db
+from app.models.identity import (
+    Membership,
+    Organization,
+    PlatformAuditLog,
+    PlatformUser,
+    User,
+)
+from app.schemas.auth import OrgRead
+from app.services import twilio_provisioning
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/internal/platform", tags=["platform-admin"])
+
+
+# ── Auth dependency ────────────────────────────────────────────────────────────
+
+
+def _extract_platform_token(authorization: str | None = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required"
+        )
+    return authorization[7:]
+
+
+def get_current_platform_user(
+    token: str = Depends(_extract_platform_token),
+    db: Session = Depends(get_db),
+) -> PlatformUser:
+    import uuid
+
+    try:
+        payload = decode_platform_token(token)
+        user_id = payload["sub"]
+    except (jwt.PyJWTError, KeyError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired platform token",
+        ) from exc
+
+    user = db.get(PlatformUser, uuid.UUID(user_id))
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Platform user not found or inactive",
+        )
+    return user
+
+
+def require_admin(current: PlatformUser = Depends(get_current_platform_user)) -> PlatformUser:
+    if current.platform_role != "platform_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="platform_admin role required"
+        )
+    return current
+
+
+def require_sales_or_admin(
+    current: PlatformUser = Depends(get_current_platform_user),
+) -> PlatformUser:
+    if current.platform_role not in ("platform_admin", "sales"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="platform_admin or sales role required",
+        )
+    return current
+
+
+# ── Audit helper ───────────────────────────────────────────────────────────────
+
+
+def _audit(
+    db: Session,
+    actor: PlatformUser,
+    action: str,
+    request: Request,
+    resource_type: str | None = None,
+    resource_id: str | None = None,
+    meta: dict | None = None,
+) -> None:
+    forwarded = request.headers.get("X-Forwarded-For")
+    client_host = request.client.host if request.client else None
+    ip = forwarded.split(",")[0].strip() if forwarded else client_host
+    log_entry = PlatformAuditLog(
+        actor_id=actor.id,
+        actor_email=actor.email,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        meta=meta,
+        ip_address=ip,
+    )
+    db.add(log_entry)
+
+
+# ── Schemas ────────────────────────────────────────────────────────────────────
+
+
+class PlatformLoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class PlatformTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    platform_role: str
+
+
+class PlatformUserRead(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    platform_role: str
+    is_active: bool
+
+    model_config = {"from_attributes": True}
+
+
+class CreatePlatformUserRequest(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=180)
+    password: str = Field(min_length=10)
+    platform_role: str = Field(default="sales", pattern=r"^(platform_admin|sales)$")
+
+
+class CreateOrgRequest(BaseModel):
+    org_name: str = Field(min_length=1, max_length=180)
+    org_slug: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")
+    owner_full_name: str = Field(min_length=1, max_length=180)
+    owner_email: EmailStr
+    owner_password: str = Field(min_length=8)
+    seat_limit: int = Field(default=10, ge=1, le=1000)
+    timezone: str = Field(default="Asia/Kolkata", max_length=80)
+
+
+class OrgWithOwner(BaseModel):
+    org: OrgRead
+    owner_email: str
+    owner_user_id: str
+
+    model_config = {"from_attributes": True}
+
+
+class OrgSummary(BaseModel):
+    id: str
+    name: str
+    slug: str
+    is_active: bool
+    twilio_status: str
+    seat_limit: int
+    member_count: int = 0
+
+    model_config = {"from_attributes": True}
+
+
+class UpdateOrgRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=180)
+    is_active: bool | None = None
+    seat_limit: int | None = Field(default=None, ge=1, le=1000)
+    timezone: str | None = Field(default=None, max_length=80)
+
+
+# ── Platform auth ──────────────────────────────────────────────────────────────
+
+
+@router.post("/login", response_model=PlatformTokenResponse)
+def platform_login(
+    payload: PlatformLoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> PlatformTokenResponse:
+    """Login for Konnexa internal staff. Returns a typed 4-hour platform JWT."""
+    user = db.scalar(select(PlatformUser).where(PlatformUser.email == payload.email))
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account inactive")
+
+    from datetime import UTC, datetime
+    user.last_login_at = datetime.now(UTC)
+    _audit(db, user, "login", request)
+    db.commit()
+
+    token = create_platform_token(user_id=str(user.id), role=user.platform_role, email=user.email)
+    return PlatformTokenResponse(access_token=token, platform_role=user.platform_role)
+
+
+@router.get("/me", response_model=PlatformUserRead)
+def platform_me(current: PlatformUser = Depends(get_current_platform_user)) -> PlatformUser:
+    return current
+
+
+# ── Platform user management (platform_admin only) ─────────────────────────────
+
+
+@router.get("/users", response_model=list[PlatformUserRead])
+def list_platform_users(
+    current: PlatformUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[PlatformUser]:
+    return list(db.scalars(select(PlatformUser).order_by(PlatformUser.created_at)))
+
+
+@router.post("/users", response_model=PlatformUserRead, status_code=201)
+def create_platform_user(
+    payload: CreatePlatformUserRequest,
+    request: Request,
+    current: PlatformUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> PlatformUser:
+    """Create a new platform staff member. Only platform_admins can do this."""
+    existing = db.scalar(select(PlatformUser).where(PlatformUser.email == payload.email))
+    if existing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+
+    new_user = PlatformUser(
+        email=payload.email,
+        full_name=payload.full_name,
+        password_hash=hash_platform_password(payload.password),
+        platform_role=payload.platform_role,
+    )
+    db.add(new_user)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
+        ) from exc
+
+    _audit(db, current, "create_platform_user", request,
+           resource_type="platform_user", resource_id=str(new_user.id),
+           meta={"email": payload.email, "role": payload.platform_role})
+    db.commit()
+    db.refresh(new_user)
+    return new_user
+
+
+# ── Org management ─────────────────────────────────────────────────────────────
+
+
+@router.get("/orgs", response_model=list[OrgSummary])
+def list_orgs(
+    current: PlatformUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[OrgSummary]:
+    """List all tenant organisations. platform_admin only."""
+    rows = db.execute(
+        select(Organization, func.count(Membership.id).label("member_count"))
+        .outerjoin(Membership, Membership.organization_id == Organization.id)
+        .group_by(Organization.id)
+        .order_by(Organization.created_at.desc())
+    ).all()
+    return [
+        OrgSummary(
+            id=str(org.id),
+            name=org.name,
+            slug=org.slug,
+            is_active=org.is_active,
+            twilio_status=org.twilio_status,
+            seat_limit=org.seat_limit,
+            member_count=count,
+        )
+        for org, count in rows
+    ]
+
+
+@router.post("/orgs", response_model=OrgWithOwner, status_code=201)
+def create_org(
+    payload: CreateOrgRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    current: PlatformUser = Depends(require_sales_or_admin),
+    db: Session = Depends(get_db),
+) -> OrgWithOwner:
+    """Create a new tenant organisation. Available to sales and platform_admin roles."""
+    from app.core.security import hash_password
+
+    existing_user = db.scalar(select(User).where(User.email == payload.owner_email))
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Owner email already registered"
+        )
+
+    org = Organization(
+        name=payload.org_name,
+        slug=payload.org_slug,
+        seat_limit=payload.seat_limit,
+        timezone=payload.timezone,
+    )
+    user = User(
+        email=payload.owner_email,
+        full_name=payload.owner_full_name,
+        password_hash=hash_password(payload.owner_password),
+    )
+    db.add(org)
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Org slug already taken"
+        ) from exc
+
+    membership = Membership(
+        organization_id=org.id, user_id=user.id, role="owner", billing_access=True
+    )
+    db.add(membership)
+
+    if twilio_provisioning.is_configured():
+        org.twilio_status = "provisioning"
+        background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
+
+    _audit(db, current, "create_org", request,
+           resource_type="organization", resource_id=str(org.id),
+           meta={"org_name": payload.org_name, "org_slug": payload.org_slug,
+                 "owner_email": payload.owner_email})
+
+    db.commit()
+    db.refresh(org)
+
+    return OrgWithOwner(
+        org=OrgRead.model_validate(org),
+        owner_email=user.email,
+        owner_user_id=str(user.id),
+    )
+
+
+@router.patch("/orgs/{org_id}", response_model=OrgRead)
+def update_org(
+    org_id: str,
+    payload: UpdateOrgRequest,
+    request: Request,
+    current: PlatformUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Organization:
+    """Toggle org active status, update seat_limit, name, or timezone. platform_admin only."""
+    import uuid as _uuid
+    try:
+        uid = _uuid.UUID(org_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid org ID"
+        ) from exc
+
+    org = db.get(Organization, uid)
+    if not org:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org not found")
+
+    changes: dict = {}
+    for field in ("name", "is_active", "seat_limit", "timezone"):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(org, field, val)
+            changes[field] = val
+
+    _audit(db, current, "update_org", request,
+           resource_type="organization", resource_id=org_id, meta=changes)
+    db.commit()
+    db.refresh(org)
+    return org
