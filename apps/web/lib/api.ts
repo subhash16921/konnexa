@@ -58,6 +58,7 @@ export interface Call {
   disposition: string | null;
   notes: string | null;
   contact_name: string | null;
+  agent_user_id: string | null;
 }
 
 export interface Message {
@@ -266,6 +267,10 @@ export function getConversations() {
 
 export function getCalls(limit = 50) {
   return apiFetch<Call[]>(`/calls?limit=${limit}`, false);
+}
+
+export function getActiveCalls() {
+  return apiFetch<Call[]>(`/calls?status=in-progress&limit=20`, false);
 }
 
 export function getConversation(id: string) {

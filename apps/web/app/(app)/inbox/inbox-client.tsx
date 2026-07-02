@@ -441,6 +441,14 @@ export function InboxClient({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialConversations[0]?.id ?? null,
   );
+  // Track last-seen last_message_at per conversation to detect new messages
+  const [seenAt, setSeenAt] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      initialConversations
+        .filter((c) => c.last_message_at)
+        .map((c) => [c.id, c.last_message_at!]),
+    ),
+  );
   const [messages, setMessages] = useState<Message[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [draft, setDraft] = useState("");
@@ -636,7 +644,12 @@ export function InboxClient({
                   return (
                     <button
                       key={conv.id}
-                      onClick={() => setSelectedId(conv.id)}
+                      onClick={() => {
+                        setSelectedId(conv.id);
+                        if (conv.last_message_at) {
+                          setSeenAt((prev) => ({ ...prev, [conv.id]: conv.last_message_at! }));
+                        }
+                      }}
                       aria-pressed={isSelected}
                       aria-label={name}
                       className={cn(
@@ -652,10 +665,15 @@ export function InboxClient({
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-1">
-                          <span className="truncate text-sm font-medium">{name}</span>
-                          <span className="shrink-0 text-[11px] text-muted-foreground">
-                            {conv.last_message_at ? formatDate(conv.last_message_at) : ""}
-                          </span>
+                          <span className={cn("truncate text-sm", !isSelected && conv.last_message_at && conv.last_message_at > (seenAt[conv.id] ?? "") ? "font-semibold" : "font-medium")}>{name}</span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {!isSelected && conv.last_message_at && conv.last_message_at > (seenAt[conv.id] ?? "") && (
+                              <span className="h-2 w-2 rounded-full bg-blue-500" aria-label="Unread" />
+                            )}
+                            <span className="text-[11px] text-muted-foreground">
+                              {conv.last_message_at ? formatDate(conv.last_message_at) : ""}
+                            </span>
+                          </div>
                         </div>
                         <div className="mt-1.5 flex gap-1.5">
                           <Badge tone={conv.status === "open" ? "cyan" : "slate"}>
