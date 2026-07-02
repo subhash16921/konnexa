@@ -199,7 +199,7 @@ def _make_user(db, email="agent@test.com"):
 
     from .conftest import TEST_ORG_ID
 
-    user = User(email=email, full_name="Test Agent", hashed_password="x")
+    user = User(email=email, full_name="Test Agent", password_hash="x")
     db.add(user)
     db.flush()
     db.add(Membership(organization_id=TEST_ORG_ID, user_id=user.id, role="staff"))
