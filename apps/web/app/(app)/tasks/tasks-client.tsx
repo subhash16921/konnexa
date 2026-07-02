@@ -36,14 +36,23 @@ function priorityOrder(p: string): number {
   return p === "high" ? 0 : 1;
 }
 
-function toLocalDatetime(iso: string | null): string {
+function toLocalDate(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    `T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  );
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function toLocalTime(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function combineDatetime(date: string, time: string): string | null {
+  if (!date) return null;
+  return new Date(`${date}T${time || "00:00"}`).toISOString();
 }
 
 // ── types ──────────────────────────────────────────────────────────────────
@@ -233,7 +242,8 @@ function TaskModal({
   const isEdit = !!task;
   const [title, setTitle] = useState(task?.title ?? "");
   const [priority, setPriority] = useState(task?.priority ?? "normal");
-  const [dueAt, setDueAt] = useState(toLocalDatetime(task?.due_at ?? null));
+  const [dueDate, setDueDate] = useState(toLocalDate(task?.due_at ?? null));
+  const [dueTime, setDueTime] = useState(toLocalTime(task?.due_at ?? null));
   const [assignedTo, setAssignedTo] = useState(task?.assigned_to_user_id ?? "");
   const [contactId, setContactId] = useState(task?.contact_id ?? "");
   const [saving, setSaving] = useState(false);
@@ -251,7 +261,7 @@ function TaskModal({
       const body: Record<string, unknown> = {
         title: title.trim(),
         priority,
-        due_at: dueAt ? new Date(dueAt).toISOString() : null,
+        due_at: combineDatetime(dueDate, dueTime),
         assigned_to_user_id: assignedTo || null,
         contact_id: contactId || null,
       };
@@ -311,13 +321,20 @@ function TaskModal({
                 <option value="high">High</option>
               </select>
             </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium">Due date</label>
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium">Due date</label>
               <input
-                type="datetime-local"
+                type="date"
                 className={inp}
-                value={dueAt}
-                onChange={(e) => setDueAt(e.target.value)}
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+              <input
+                type="time"
+                className={inp}
+                value={dueTime}
+                onChange={(e) => setDueTime(e.target.value)}
+                placeholder="Time (optional)"
               />
             </div>
           </div>
