@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.routes.audit_logs import write_audit_log
 from app.db.session import get_db
 from app.models.identity import Membership, User
 from app.schemas.auth import MemberRead, MemberUpdate
@@ -77,8 +78,21 @@ def update_member(
                 detail="Cannot change role of the only owner",
             )
 
+    prev_status = target.status
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(target, field, value)
+
+    actor_user, _ = current
+    extra = {"prev_status": prev_status} if payload.status and payload.status != prev_status else {}
+    write_audit_log(
+        db,
+        organization_id=caller.organization_id,
+        actor_user_id=actor_user.id,
+        action="member.updated",
+        target_type="membership",
+        target_id=target.id,
+        payload={**payload.model_dump(exclude_unset=True), **extra},
+    )
     db.commit()
     db.refresh(target)
 

@@ -253,6 +253,7 @@ function TaskModal({
 }) {
   const isEdit = !!task;
   const [title, setTitle] = useState(task?.title ?? "");
+  const [status, setStatus] = useState(task?.status ?? "open");
   const [priority, setPriority] = useState(task?.priority ?? "normal");
   const [dueDate, setDueDate] = useState(toLocalDate(task?.due_at ?? null));
   const [dueTime, setDueTime] = useState(toLocalTime(task?.due_at ?? null));
@@ -276,6 +277,7 @@ function TaskModal({
         due_at: combineDatetime(dueDate, dueTime),
         assigned_to_user_id: assignedTo || null,
         contact_id: contactId || null,
+        ...(isEdit ? { status } : {}),
       };
       const url = isEdit ? `/api/tasks/${task!.id}` : "/api/tasks";
       const method = isEdit ? "PATCH" : "POST";
@@ -321,7 +323,22 @@ function TaskModal({
               autoFocus
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className={`grid gap-3 ${isEdit ? "grid-cols-3" : "grid-cols-2"}`}>
+            {isEdit && (
+              <div>
+                <label className="mb-1.5 block text-sm font-medium">Status</label>
+                <select
+                  className={sel}
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  <option value="open">Open</option>
+                  <option value="in_progress">In progress</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            )}
             <div>
               <label className="mb-1.5 block text-sm font-medium">Priority</label>
               <select

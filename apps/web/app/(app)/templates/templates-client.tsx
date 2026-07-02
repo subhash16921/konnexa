@@ -163,6 +163,13 @@ function TemplateModal({
               Provider template name <span className="font-normal text-muted-foreground">(optional)</span>
             </label>
             <input className={inp} value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="appointment_reminder_v2" />
+            {kind === "whatsapp" && (
+              <p className="mt-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
+                WhatsApp templates require Twilio approval before sending. Submit your template name
+                in the Twilio Console (Messaging → Content Templates) and wait for approval.
+                Status will update automatically once approved.
+              </p>
+            )}
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">

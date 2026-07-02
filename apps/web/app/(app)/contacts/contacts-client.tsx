@@ -1386,6 +1386,8 @@ export function ContactsClient({
   const [bulkSelected, setBulkSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [showBulkTagPicker, setShowBulkTagPicker] = useState(false);
+  const [bulkTagging, setBulkTagging] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [editContact, setEditContact] = useState<Contact | null>(null);
@@ -1510,6 +1512,29 @@ export function ContactsClient({
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = `contacts-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
+  }
+
+  async function handleBulkTag(tagId: string) {
+    setBulkTagging(true);
+    const ids = [...bulkSelected];
+    const results = await Promise.allSettled(
+      ids.map((id) =>
+        fetch(`/api/contacts/${id}/tags`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tag_id: tagId }),
+        }),
+      ),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    setBulkTagging(false);
+    setShowBulkTagPicker(false);
+    if (ok > 0) {
+      toast.success(`Tag applied to ${ok} contact${ok !== 1 ? "s" : ""}`);
+      void refreshContacts();
+    } else {
+      toast.error("Failed to apply tag");
+    }
   }
 
   async function handleBulkDelete() {
@@ -1654,11 +1679,43 @@ export function ContactsClient({
             ) : (
               <>
                 {bulkSelected.size > 0 && (
-                  <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
+                  <div className="relative flex items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
                     <span className="text-xs font-medium">
                       {bulkSelected.size} selected
                     </span>
                     <div className="flex gap-2">
+                      <div className="relative">
+                        <button
+                          onClick={() => setShowBulkTagPicker((v) => !v)}
+                          disabled={bulkTagging}
+                          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                        >
+                          <TagIcon className="h-3 w-3" /> Tag
+                        </button>
+                        {showBulkTagPicker && (
+                          <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-lg border bg-background shadow-lg">
+                            {tags.length === 0 ? (
+                              <p className="px-3 py-2 text-xs text-muted-foreground">No tags yet</p>
+                            ) : (
+                              <div className="max-h-48 overflow-y-auto py-1">
+                                {tags.map((t) => (
+                                  <button
+                                    key={t.id}
+                                    onClick={() => void handleBulkTag(t.id)}
+                                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted"
+                                  >
+                                    <span
+                                      className="h-2 w-2 rounded-full"
+                                      style={{ background: t.color ?? "#94a3b8" }}
+                                    />
+                                    {t.name}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                       <button
                         onClick={() => setShowBulkDeleteConfirm(true)}
                         className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
@@ -1666,7 +1723,7 @@ export function ContactsClient({
                         <Trash2 className="h-3 w-3" /> Delete
                       </button>
                       <button
-                        onClick={() => setBulkSelected(new Set())}
+                        onClick={() => { setBulkSelected(new Set()); setShowBulkTagPicker(false); }}
                         className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
                       >
                         Clear

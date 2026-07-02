@@ -189,6 +189,21 @@ def update_conversation(
     )
     if not conversation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+
+    if payload.assigned_to_user_id is not None:
+        valid = db.scalar(
+            select(Membership).where(
+                Membership.user_id == payload.assigned_to_user_id,
+                Membership.organization_id == organization_id,
+                Membership.status == "active",
+            )
+        )
+        if not valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Assignee is not an active member of this organisation",
+            )
+
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(conversation, field, value)
     db.commit()
