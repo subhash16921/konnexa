@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Bell,
   Check,
+  ClipboardList,
   Copy,
   Loader2,
   MessageSquare,
@@ -77,6 +78,16 @@ interface DispositionCode {
   sort_order: number;
 }
 
+interface AuditEntry {
+  id: string;
+  actor_email: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
 interface PhoneNumberEntry {
   phone_number: string;
   channel_types: string[];
@@ -106,6 +117,9 @@ export default function SettingsPage() {
   const [copied, setCopied] = useState(false);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState<StaffMember | null>(null);
+
+  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
 
   const [phoneNumbers, setPhoneNumbers] = useState<PhoneNumberList | null>(null);
   const [newPhone, setNewPhone] = useState("");
@@ -156,6 +170,16 @@ export default function SettingsPage() {
       if (numsRes.ok) setPhoneNumbers(await numsRes.json());
     } catch {
       // silently fail — empty state shown
+    }
+  }
+
+  async function loadAuditLogs() {
+    setAuditLoading(true);
+    try {
+      const res = await fetch("/api/audit-logs?limit=50");
+      if (res.ok) setAuditLogs(await res.json());
+    } catch { /* ignore */ } finally {
+      setAuditLoading(false);
     }
   }
 
@@ -668,6 +692,52 @@ export default function SettingsPage() {
                   {addingCode ? "Adding…" : "Add code"}
                 </Button>
               </form>
+            </CardContent>
+          </Card>
+
+          {/* Audit log */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ClipboardList className="h-4 w-4 text-primary" />
+                  <CardTitle>Audit log</CardTitle>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void loadAuditLogs()} disabled={auditLoading}>
+                  {auditLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Load"}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {auditLogs.length === 0 && !auditLoading && (
+                <p className="text-sm text-muted-foreground">
+                  Click Load to view the last 50 actions in your organisation.
+                </p>
+              )}
+              {auditLogs.length > 0 && (
+                <div className="divide-y rounded-lg border text-sm">
+                  {auditLogs.map((entry) => (
+                    <div key={entry.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-medium text-primary">{entry.action}</span>
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                            {entry.target_type}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {entry.actor_email ?? "system"}
+                        </p>
+                      </div>
+                      <time className="shrink-0 text-xs text-muted-foreground" dateTime={entry.created_at}>
+                        {new Date(entry.created_at).toLocaleString("en-IN", {
+                          month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+                        })}
+                      </time>
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
