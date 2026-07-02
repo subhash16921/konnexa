@@ -1,0 +1,22 @@
+{
+  "routes": [
+    { "route": "/features", "rewrite": "/features.html" },
+    { "route": "/pricing",  "rewrite": "/pricing.html"  },
+    { "route": "/about",    "rewrite": "/about.html"    },
+    { "route": "/contact",  "rewrite": "/contact.html"  },
+    { "route": "/privacy",  "rewrite": "/privacy.html"  },
+    { "route": "/terms",    "rewrite": "/terms.html"    }
+  ],
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": ["/assets/*", "/*.html", "/*.ico"]
+  },
+  "responseOverrides": {
+    "404": { "rewrite": "/index.html", "statusCode": 200 }
+  },
+  "globalHeaders": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options":        "DENY",
+    "Referrer-Policy":        "strict-origin-when-cross-origin"
+  }
+}
