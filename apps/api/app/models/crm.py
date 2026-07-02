@@ -33,6 +33,7 @@ class Contact(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     channels: Mapped[list[ContactChannel]] = relationship(back_populates="contact")
+    tags: Mapped[list[Tag]] = relationship(secondary="contact_tags", lazy="selectin")
 
 
 class ContactChannel(UUIDPrimaryKeyMixin, TimestampMixin, Base):

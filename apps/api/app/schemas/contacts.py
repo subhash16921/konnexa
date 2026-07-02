@@ -5,6 +5,7 @@ import uuid
 from pydantic import BaseModel, Field
 
 from app.schemas.common import Timestamped
+from app.schemas.tags import TagRead
 
 
 class ContactChannelRead(Timestamped):
@@ -54,3 +55,4 @@ class ContactRead(Timestamped):
     source: str | None = None
     consent_status: str
     channels: list[ContactChannelRead] = Field(default_factory=list)
+    tags: list[TagRead] = Field(default_factory=list)

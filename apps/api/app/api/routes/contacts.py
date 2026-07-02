@@ -13,7 +13,7 @@ from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.calls import Call
-from app.models.crm import Contact, ContactChannel, Task
+from app.models.crm import Contact, ContactChannel, ContactTag, Tag, Task
 from app.models.messaging import Conversation
 from app.schemas.calls import CallRead
 from app.schemas.common import decode_cursor
@@ -26,6 +26,7 @@ from app.schemas.contacts import (
     ContactUpdate,
 )
 from app.schemas.conversations import ConversationRead
+from app.schemas.tags import ContactTagAdd, TagRead
 from app.schemas.tasks import TaskRead
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
@@ -62,13 +63,14 @@ def list_contacts(
     lifecycle_stage: str | None = Query(default=None),
     consent_status: str | None = Query(default=None),
     source: str | None = Query(default=None),
+    tag_id: uuid.UUID | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    has_filters = any([q, lifecycle_stage, consent_status, source])
+    has_filters = any([q, lifecycle_stage, consent_status, source, tag_id])
     use_cache = not has_filters and after is None and limit == _DEFAULT_LIMIT
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
@@ -105,6 +107,11 @@ def list_contacts(
         stmt = stmt.where(Contact.consent_status == consent_status)
     if source:
         stmt = stmt.where(Contact.source == source)
+    if tag_id:
+        stmt = stmt.join(
+            ContactTag,
+            and_(ContactTag.contact_id == Contact.id, ContactTag.tag_id == tag_id),
+        )
 
     if after:
         try:
@@ -470,5 +477,60 @@ def delete_contact_channel(
     if not channel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
     db.delete(channel)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+
+
+# ── Contact tag management ─────────────────────────────────────────────────────
+
+
+@router.post("/{contact_id}/tags", response_model=list[TagRead], status_code=201)
+def add_contact_tag(
+    contact_id: uuid.UUID,
+    payload: ContactTagAdd,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> list[Tag]:
+    _assert_contact(contact_id, organization_id, db)
+    tag = db.scalar(
+        select(Tag).where(Tag.id == payload.tag_id, Tag.organization_id == organization_id)
+    )
+    if not tag:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not found")
+    already = db.scalar(
+        select(ContactTag).where(
+            ContactTag.contact_id == contact_id, ContactTag.tag_id == payload.tag_id
+        )
+    )
+    if not already:
+        db.add(ContactTag(contact_id=contact_id, tag_id=payload.tag_id))
+        db.commit()
+        cache_bust(r, _CACHE_KEY.format(organization_id))
+    return list(
+        db.scalars(
+            select(Tag)
+            .join(ContactTag, ContactTag.tag_id == Tag.id)
+            .where(ContactTag.contact_id == contact_id)
+            .order_by(Tag.name.asc())
+        )
+    )
+
+
+@router.delete("/{contact_id}/tags/{tag_id}", status_code=204)
+def remove_contact_tag(
+    contact_id: uuid.UUID,
+    tag_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    _assert_contact(contact_id, organization_id, db)
+    ct = db.scalar(
+        select(ContactTag).where(ContactTag.contact_id == contact_id, ContactTag.tag_id == tag_id)
+    )
+    if not ct:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not on contact")
+    db.delete(ct)
     db.commit()
     cache_bust(r, _CACHE_KEY.format(organization_id))

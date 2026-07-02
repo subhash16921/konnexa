@@ -4,6 +4,15 @@ const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replac
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+export interface Tag {
+  id: string;
+  organization_id: string;
+  name: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Contact {
   id: string;
   organization_id: string;
@@ -16,6 +25,7 @@ export interface Contact {
   created_at: string;
   updated_at: string;
   channels: ContactChannel[];
+  tags: Tag[];
 }
 
 export interface ContactChannel {
@@ -278,6 +288,10 @@ async function apiFetch<T>(path: string, revalidate: number | false = 30): Promi
 
 export function getContacts() {
   return apiFetch<Contact[]>("/contacts");
+}
+
+export function getTags() {
+  return apiFetch<Tag[]>("/tags");
 }
 
 export function getContact(id: string) {

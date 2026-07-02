@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   ClipboardList,
+  Download,
   FilePlus2,
   Filter,
   MessageSquareText,
@@ -12,11 +13,12 @@ import {
   Plus,
   Search,
   Star,
+  Tag as TagIcon,
   Trash2,
   X,
 } from "lucide-react";
 
-import type { Call, Contact, ContactChannel, Conversation, Task } from "@/lib/api";
+import type { Call, Contact, ContactChannel, Conversation, Tag, Task } from "@/lib/api";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +36,38 @@ const LIFECYCLE_TONES: Record<string, "cyan" | "emerald" | "slate"> = {
   patient: "emerald",
   inactive: "slate",
 };
+
+const TAG_TONE_MAP: Record<string, "slate" | "cyan" | "emerald" | "rose" | "orange"> = {
+  slate: "slate",
+  cyan: "cyan",
+  emerald: "emerald",
+  rose: "rose",
+  orange: "orange",
+};
+
+function TagChip({
+  tag,
+  onRemove,
+}: {
+  tag: Tag;
+  onRemove?: (id: string) => void;
+}) {
+  const tone = TAG_TONE_MAP[tag.color] ?? "slate";
+  return (
+    <Badge tone={tone} className="gap-1">
+      {tag.name}
+      {onRemove && (
+        <button
+          onClick={(e) => { e.stopPropagation(); onRemove(tag.id); }}
+          aria-label={`Remove tag ${tag.name}`}
+          className="ml-0.5 rounded-full opacity-70 hover:opacity-100"
+        >
+          <X className="h-2.5 w-2.5" />
+        </button>
+      )}
+    </Badge>
+  );
+}
 
 const LIFECYCLE_OPTIONS = ["lead", "customer", "inactive"];
 const CONSENT_OPTIONS = ["unknown", "opted_in", "opted_out"];
@@ -121,15 +155,23 @@ interface Filters {
   lifecycle_stage: string;
   consent_status: string;
   source: string;
+  tag_id: string;
 }
 
-const EMPTY_FILTERS: Filters = { lifecycle_stage: "", consent_status: "", source: "" };
+const EMPTY_FILTERS: Filters = {
+  lifecycle_stage: "",
+  consent_status: "",
+  source: "",
+  tag_id: "",
+};
 
 function FilterBar({
   filters,
+  tags,
   onChange,
 }: {
   filters: Filters;
+  tags: Tag[];
   onChange: (f: Filters) => void;
 }) {
   const hasActive = Object.values(filters).some(Boolean);
@@ -158,6 +200,19 @@ function FilterBar({
           <option key={o} value={o}>{label(o)}</option>
         ))}
       </select>
+      {tags.length > 0 && (
+        <select
+          aria-label="Filter by tag"
+          value={filters.tag_id}
+          onChange={(e) => onChange({ ...filters, tag_id: e.target.value })}
+          className="h-8 rounded-md border bg-background px-2 text-xs"
+        >
+          <option value="">All tags</option>
+          {tags.map((t) => (
+            <option key={t.id} value={t.id}>{t.name}</option>
+          ))}
+        </select>
+      )}
       {hasActive && (
         <button
           onClick={() => onChange(EMPTY_FILTERS)}
@@ -525,6 +580,80 @@ function HistoryPanel({ contactId }: { contactId: string }) {
   );
 }
 
+// ── Tag selector ──────────────────────────────────────────────────────────────
+
+function TagSelector({
+  contactId,
+  contactTags,
+  allTags,
+  onChanged,
+}: {
+  contactId: string;
+  contactTags: Tag[];
+  allTags: Tag[];
+  onChanged: (tags: Tag[]) => void;
+}) {
+  const appliedIds = new Set(contactTags.map((t) => t.id));
+  const available = allTags.filter((t) => !appliedIds.has(t.id));
+  const [adding, setAdding] = useState(false);
+
+  async function handleAdd(tag: Tag) {
+    const res = await fetch(`/api/contacts/${contactId}/tags`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tag_id: tag.id }),
+    });
+    if (res.ok) onChanged(await res.json());
+    setAdding(false);
+  }
+
+  async function handleRemove(tagId: string) {
+    const res = await fetch(`/api/contacts/${contactId}/tags/${tagId}`, { method: "DELETE" });
+    if (res.ok) onChanged(contactTags.filter((t) => t.id !== tagId));
+  }
+
+  return (
+    <div>
+      <div className="flex flex-wrap gap-1.5">
+        {contactTags.map((t) => (
+          <TagChip key={t.id} tag={t} onRemove={(id) => void handleRemove(id)} />
+        ))}
+        {available.length > 0 && (
+          adding ? (
+            <div className="flex flex-wrap gap-1 rounded-md border bg-background p-2">
+              {available.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => void handleAdd(t)}
+                  className="rounded-full border px-2 py-0.5 text-xs hover:bg-muted"
+                >
+                  {t.name}
+                </button>
+              ))}
+              <button
+                onClick={() => setAdding(false)}
+                className="rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setAdding(true)}
+              className="flex items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <Plus className="h-3 w-3" /> Add tag
+            </button>
+          )
+        )}
+        {contactTags.length === 0 && !adding && available.length === 0 && (
+          <p className="text-xs text-muted-foreground">No tags — create some in Settings.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Channels panel ────────────────────────────────────────────────────────────
 
 const CHANNEL_TYPES = ["voice", "sms", "whatsapp"] as const;
@@ -692,18 +821,22 @@ function ChannelsPanel({
 
 function ContactDetail({
   contact,
+  allTags,
   onMessage,
   messagingLoading,
   onEdit,
   onDelete,
   onChannelsChanged,
+  onTagsChanged,
 }: {
   contact: Contact;
+  allTags: Tag[];
   onMessage: () => void;
   messagingLoading: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onChannelsChanged: (channels: ContactChannel[]) => void;
+  onTagsChanged: (tags: Tag[]) => void;
 }) {
   const channel = primaryChannel(contact);
   const voice = voiceChannel(contact);
@@ -801,6 +934,15 @@ function ContactDetail({
               onChanged={onChannelsChanged}
             />
           </div>
+          <div>
+            <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Tags</p>
+            <TagSelector
+              contactId={contact.id}
+              contactTags={contact.tags}
+              allTags={allTags}
+              onChanged={onTagsChanged}
+            />
+          </div>
         </CardContent>
       </Card>
 
@@ -811,17 +953,27 @@ function ContactDetail({
 
 // ── Client shell ──────────────────────────────────────────────────────────────
 
-export function ContactsClient({ initialContacts }: { initialContacts: Contact[] }) {
+export function ContactsClient({
+  initialContacts,
+  initialTags,
+}: {
+  initialContacts: Contact[];
+  initialTags: Tag[];
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
+  const [tags, setTags] = useState<Tag[]>(initialTags);
   const [loadingList, setLoadingList] = useState(false);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(
     searchParams.get("select"),
   );
+  const [bulkSelected, setBulkSelected] = useState<Set<string>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
   const [editContact, setEditContact] = useState<Contact | null>(null);
   const [deleteContact, setDeleteContact] = useState<Contact | null>(null);
@@ -838,9 +990,15 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
       if (filters.lifecycle_stage) params.set("lifecycle_stage", filters.lifecycle_stage);
       if (filters.consent_status) params.set("consent_status", filters.consent_status);
       if (filters.source) params.set("source", filters.source);
+      if (filters.tag_id) params.set("tag_id", filters.tag_id);
 
       // Only fetch if something changed from defaults, otherwise use initial data
-      const hasAny = search || filters.lifecycle_stage || filters.consent_status || filters.source;
+      const hasAny =
+        search ||
+        filters.lifecycle_stage ||
+        filters.consent_status ||
+        filters.source ||
+        filters.tag_id;
       if (!hasAny) {
         setContacts(initialContacts);
         return;
@@ -906,6 +1064,46 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
     }
   }
 
+  function exportContactsCSV() {
+    const rows = contacts.map((c) => {
+      const voice = c.channels.find((ch) => ch.channel_type === "voice");
+      const wa = c.channels.find((ch) => ch.channel_type === "whatsapp");
+      const tagNames = c.tags.map((t) => t.name).join("; ");
+      return [
+        `"${c.display_name.replace(/"/g, '""')}"`,
+        voice?.channel_value ?? "",
+        wa?.channel_value ?? "",
+        c.lifecycle_stage,
+        c.consent_status,
+        `"${tagNames}"`,
+        new Date(c.created_at).toISOString().slice(0, 10),
+      ].join(",");
+    });
+    const csv = ["Name,Phone,WhatsApp,Stage,Consent,Tags,Added", ...rows].join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = `contacts-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+  }
+
+  async function handleBulkDelete() {
+    setBulkDeleting(true);
+    try {
+      await Promise.all(
+        [...bulkSelected].map((id) => fetch(`/api/contacts/${id}`, { method: "DELETE" })),
+      );
+      setContacts((prev) => prev.filter((c) => !bulkSelected.has(c.id)));
+      if (selectedId && bulkSelected.has(selectedId)) setSelectedId(null);
+      setBulkSelected(new Set());
+      setShowBulkDeleteConfirm(false);
+      toast.success(`${bulkSelected.size} contact${bulkSelected.size !== 1 ? "s" : ""} deleted`);
+    } catch {
+      toast.error("Some deletes failed");
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
+
   async function handleMessage() {
     if (!selectedId) return;
     setStartingConv(true);
@@ -951,11 +1149,25 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
         busy={deleting}
       />
 
+      <ConfirmModal
+        open={showBulkDeleteConfirm}
+        heading={`Delete ${bulkSelected.size} contact${bulkSelected.size !== 1 ? "s" : ""}?`}
+        body="These contacts will be archived and removed from all lists."
+        onCancel={() => setShowBulkDeleteConfirm(false)}
+        onConfirm={handleBulkDelete}
+        busy={bulkDeleting}
+      />
+
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-normal">Contacts</h1>
-        <Button onClick={() => setShowNewModal(true)}>
-          <FilePlus2 className="h-4 w-4" /> Add contact
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={exportContactsCSV} title="Export as CSV">
+            <Download className="h-4 w-4" /> Export CSV
+          </Button>
+          <Button onClick={() => setShowNewModal(true)}>
+            <FilePlus2 className="h-4 w-4" /> Add contact
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[340px_1fr]">
@@ -973,7 +1185,7 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
           </div>
 
           {/* Filters */}
-          <FilterBar filters={filters} onChange={setFilters} />
+          <FilterBar filters={filters} tags={tags} onChange={setFilters} />
 
           {/* Contact list */}
           <Card className="overflow-hidden">
@@ -999,35 +1211,90 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
                 )}
               </div>
             ) : (
-              <div role="list" className="divide-y">
+              <>
+                {bulkSelected.size > 0 && (
+                  <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
+                    <span className="text-xs font-medium">
+                      {bulkSelected.size} selected
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setShowBulkDeleteConfirm(true)}
+                        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                      <button
+                        onClick={() => setBulkSelected(new Set())}
+                        className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div role="list" className="divide-y">
                 {contacts.map((contact) => {
                   const ch = primaryChannel(contact);
                   const tone = LIFECYCLE_TONES[contact.lifecycle_stage] ?? "slate";
+                  const isChecked = bulkSelected.has(contact.id);
                   return (
-                    <button
+                    <div
                       key={contact.id}
-                      aria-pressed={selectedId === contact.id}
-                      aria-label={contact.display_name}
-                      onClick={() => setSelectedId(contact.id)}
                       className={cn(
-                        "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted",
+                        "flex w-full items-center gap-2 px-3 py-3 text-left transition-colors hover:bg-muted",
                         selectedId === contact.id && "bg-muted",
+                        isChecked && "bg-blue-50 dark:bg-blue-950/20",
                       )}
                     >
-                      <div aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                        {initials(contact.display_name)}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{contact.display_name}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {ch?.channel_value ?? "No channel"}
-                        </p>
-                      </div>
-                      <Badge tone={tone}>{contact.lifecycle_stage}</Badge>
-                    </button>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          setBulkSelected((prev) => {
+                            const next = new Set(prev);
+                            next.has(contact.id) ? next.delete(contact.id) : next.add(contact.id);
+                            return next;
+                          });
+                        }}
+                        className="cursor-pointer"
+                        aria-label={`Select ${contact.display_name}`}
+                      />
+                      <button
+                        aria-pressed={selectedId === contact.id}
+                        aria-label={contact.display_name}
+                        onClick={() => setSelectedId(contact.id)}
+                        className="flex min-w-0 flex-1 items-center gap-3"
+                      >
+                        <div aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                          {initials(contact.display_name)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{contact.display_name}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {ch?.channel_value ?? "No channel"}
+                          </p>
+                          {contact.tags.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {contact.tags.slice(0, 2).map((t) => (
+                                <TagChip key={t.id} tag={t} />
+                              ))}
+                              {contact.tags.length > 2 && (
+                                <span className="text-[10px] text-muted-foreground">
+                                  +{contact.tags.length - 2}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <Badge tone={tone}>{contact.lifecycle_stage}</Badge>
+                      </button>
+                    </div>
                   );
                 })}
-              </div>
+                </div>
+              </>
             )}
           </Card>
         </div>
@@ -1042,6 +1309,12 @@ export function ContactsClient({ initialContacts }: { initialContacts: Contact[]
             onChannelsChanged={(channels) =>
               setContacts((prev) =>
                 prev.map((c) => (c.id === selected.id ? { ...c, channels } : c)),
+              )
+            }
+            allTags={tags}
+            onTagsChanged={(newTags) =>
+              setContacts((prev) =>
+                prev.map((c) => (c.id === selected.id ? { ...c, tags: newTags } : c)),
               )
             }
           />
