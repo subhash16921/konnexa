@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart2,
   Bell,
   ClipboardList,
   FileText,
@@ -14,7 +15,7 @@ import {
   Phone,
   Search,
   Settings,
-  UsersRound
+  UsersRound,
 } from "lucide-react";
 
 import { Softphone } from "@/components/softphone";
@@ -32,6 +33,7 @@ const nav = [
   { href: "/templates", label: "Templates", icon: FileText },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
   { href: "/dialler/dashboard", label: "Dialler", icon: PhoneCall },
+  { href: "/reports", label: "Reports", icon: BarChart2 },
   { href: "/settings", label: "Settings", icon: Settings }
 ] as const;
 

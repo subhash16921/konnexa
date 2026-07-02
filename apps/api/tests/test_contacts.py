@@ -78,3 +78,42 @@ def test_wrong_org_does_not_see_contact(client):
     r = client.get("/v1/contacts", headers={"X-Organization-Id": other_org})
     assert r.status_code == 200
     assert r.json() == []
+
+
+def test_list_contacts_search_by_phone(client):
+    """?q= should match on ContactChannel.channel_value (phone/WhatsApp number)."""
+    client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS)
+    client.post("/v1/contacts", json={"display_name": "Ravi Kumar"}, headers=ORG_HEADERS)
+    r = client.get("/v1/contacts?q=%2B9198", headers=ORG_HEADERS)
+    assert r.status_code == 200
+    data = r.json()
+    assert len(data) == 1
+    assert data[0]["display_name"] == "Asha Menon"
+
+
+def test_list_contacts_search_no_match(client):
+    client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS)
+    r = client.get("/v1/contacts?q=XXXXNOTFOUND", headers=ORG_HEADERS)
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_patch_contact(client):
+    created = client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS).json()
+    r = client.patch(
+        f"/v1/contacts/{created['id']}",
+        json={"display_name": "Asha Pillai", "lifecycle_stage": "active"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["display_name"] == "Asha Pillai"
+    assert data["lifecycle_stage"] == "active"
+
+
+def test_delete_contact(client):
+    created = client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS).json()
+    r = client.delete(f"/v1/contacts/{created['id']}", headers=ORG_HEADERS)
+    assert r.status_code == 204
+    get_r = client.get(f"/v1/contacts/{created['id']}", headers=ORG_HEADERS)
+    assert get_r.status_code == 404

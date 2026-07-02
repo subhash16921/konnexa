@@ -164,3 +164,104 @@ def test_list_messages_returns_created(client):
 def test_list_messages_wrong_conversation_not_found(client):
     r = client.get(f"/v1/conversations/{uuid.uuid4()}/messages", headers=ORG_HEADERS)
     assert r.status_code == 404
+
+
+# ── PATCH /v1/conversations/{id} ───────────────────────────────────────────────
+
+
+def _make_conv(client):
+    contact = client.post("/v1/contacts", json={"display_name": "Bot"}, headers=ORG_HEADERS).json()
+    return client.post(
+        "/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS
+    ).json()
+
+
+def test_patch_conversation_status(client):
+    conv = _make_conv(client)
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}", json={"status": "resolved"}, headers=ORG_HEADERS
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "resolved"
+
+
+def test_patch_conversation_priority(client):
+    conv = _make_conv(client)
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}", json={"priority": "urgent"}, headers=ORG_HEADERS
+    )
+    assert r.status_code == 200
+    assert r.json()["priority"] == "urgent"
+
+
+def _make_user(db, email="agent@test.com"):
+    from app.models.identity import Membership, User
+
+    from .conftest import TEST_ORG_ID
+
+    user = User(email=email, full_name="Test Agent", password_hash="x")
+    db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=TEST_ORG_ID, user_id=user.id, role="staff"))
+    db.commit()
+    return user
+
+
+def test_patch_conversation_assigned_to(client, db):
+    user = _make_user(db)
+    conv = _make_conv(client)
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}",
+        json={"assigned_to_user_id": str(user.id)},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json()["assigned_to_user_id"] == str(user.id)
+
+
+def test_patch_conversation_clear_assigned_to(client, db):
+    user = _make_user(db, email="agent2@test.com")
+    conv = _make_conv(client)
+    client.patch(
+        f"/v1/conversations/{conv['id']}",
+        json={"assigned_to_user_id": str(user.id)},
+        headers=ORG_HEADERS,
+    )
+    r = client.patch(
+        f"/v1/conversations/{conv['id']}",
+        json={"assigned_to_user_id": None},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json()["assigned_to_user_id"] is None
+
+
+def test_patch_conversation_not_found(client):
+    r = client.patch(
+        f"/v1/conversations/{uuid.uuid4()}",
+        json={"status": "resolved"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 404
+
+
+# ── GET /v1/conversations with filters ────────────────────────────────────────
+
+
+def test_list_conversations_filter_by_status(client):
+    contact = client.post("/v1/contacts", json={"display_name": "X"}, headers=ORG_HEADERS).json()
+    conv = client.post(
+        "/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS
+    ).json()
+    client.patch(
+        f"/v1/conversations/{conv['id']}", json={"status": "resolved"}, headers=ORG_HEADERS
+    )
+    client.post("/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS)
+
+    open_r = client.get("/v1/conversations?status=open", headers=ORG_HEADERS)
+    assert open_r.status_code == 200
+    assert all(c["status"] == "open" for c in open_r.json())
+
+    resolved_r = client.get("/v1/conversations?status=resolved", headers=ORG_HEADERS)
+    assert resolved_r.status_code == 200
+    assert all(c["status"] == "resolved" for c in resolved_r.json())

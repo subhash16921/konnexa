@@ -28,6 +28,7 @@ from app.api.routes import (
     members,
     numbers,
     organizations,
+    reports,
     tasks,
     templates,
     voice,
@@ -166,3 +167,4 @@ app.include_router(voice.router, prefix="/v1")
 app.include_router(webhooks.router, prefix="/v1")
 app.include_router(organizations.router, prefix="/v1")
 app.include_router(dashboard.router, prefix="/v1")
+app.include_router(reports.router, prefix="/v1")

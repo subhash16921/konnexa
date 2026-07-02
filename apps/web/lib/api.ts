@@ -216,6 +216,29 @@ export interface CampaignStats {
   exhausted: number;
 }
 
+export interface DayCount {
+  date: string;
+  count: number;
+}
+
+export interface ReportsSummary {
+  period_days: number;
+  total_conversations: number;
+  conversations_open: number;
+  conversations_resolved: number;
+  conversations_by_day: DayCount[];
+  total_calls: number;
+  calls_completed: number;
+  calls_missed: number;
+  calls_inbound: number;
+  calls_outbound: number;
+  tasks_open: number;
+  tasks_completed: number;
+  tasks_high_priority: number;
+  messages_sent: number;
+  messages_received: number;
+}
+
 export interface Appointment {
   id: string;
   organization_id: string;
@@ -315,6 +338,10 @@ export function getDNCList(orgId: string) {
 
 export function getAppointments() {
   return apiFetch<Appointment[]>("/appointments");
+}
+
+export function getReports(days = 30) {
+  return apiFetch<ReportsSummary>(`/reports/summary?days=${days}`, false);
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
