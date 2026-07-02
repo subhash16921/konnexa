@@ -99,6 +99,7 @@ def get_conversation(
         select(Conversation).where(
             Conversation.id == conversation_id,
             Conversation.organization_id == organization_id,
+            Conversation.deleted_at.is_(None),
         )
     )
     if not conversation:
@@ -213,6 +214,35 @@ def update_conversation(
     return conversation
 
 
+@router.delete("/{conversation_id}", status_code=204)
+def delete_conversation(
+    conversation_id: uuid.UUID,
+    current: tuple = Depends(get_current_user),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    _, membership = current
+    if membership.role not in ("owner", "admin", "supervisor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only supervisors and above can archive conversations",
+        )
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+            Conversation.deleted_at.is_(None),
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    conversation.deleted_at = datetime.now(UTC)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    _publish_conv(r, organization_id)
+
+
 @router.get("", response_model=list[ConversationRead])
 def list_conversations(
     conv_status: str | None = Query(default=None, alias="status"),
@@ -234,7 +264,10 @@ def list_conversations(
     stmt = (
         select(Conversation, Contact.display_name)
         .join(Contact, Contact.id == Conversation.contact_id, isouter=True)
-        .where(Conversation.organization_id == organization_id)
+        .where(
+            Conversation.organization_id == organization_id,
+            Conversation.deleted_at.is_(None),
+        )
         .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
         .limit(limit)
     )

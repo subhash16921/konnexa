@@ -8,11 +8,24 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.routes.audit_logs import write_audit_log
+from app.core.permissions import ROLE_HIERARCHY
 from app.db.session import get_db
 from app.models.identity import Membership, User
 from app.schemas.auth import MemberRead, MemberUpdate
 
 router = APIRouter(prefix="/members", tags=["members"])
+
+
+def _member_read(m: Membership, u: User) -> MemberRead:
+    return MemberRead(
+        id=str(m.id),
+        user_id=str(u.id),
+        email=u.email,
+        full_name=u.full_name,
+        role=m.role,
+        status=m.status,
+        billing_access=m.billing_access,
+    )
 
 
 @router.get("", response_model=list[MemberRead])
@@ -27,17 +40,7 @@ def list_members(
         .where(Membership.organization_id == membership.organization_id)
         .order_by(Membership.created_at)
     ).all()
-    return [
-        MemberRead(
-            id=str(m.id),
-            user_id=str(u.id),
-            email=u.email,
-            full_name=u.full_name,
-            role=m.role,
-            status=m.status,
-        )
-        for m, u in rows
-    ]
+    return [_member_read(m, u) for m, u in rows]
 
 
 @router.patch("/{member_id}", response_model=MemberRead)
@@ -47,7 +50,8 @@ def update_member(
     current: tuple = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> MemberRead:
-    _, caller = current
+    actor_user, caller = current
+
     if caller.role not in ("owner", "admin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -62,6 +66,28 @@ def update_member(
     )
     if not target:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
+
+    # Anti-escalation: admins cannot grant owner or billing_access
+    if caller.role == "admin":
+        if payload.role == "owner":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the owner can promote another member to owner",
+            )
+        if payload.billing_access is True:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the owner can grant billing access",
+            )
+
+    # Admins cannot touch other admins or higher ranks
+    caller_rank = ROLE_HIERARCHY.get(caller.role, 0)
+    target_rank = ROLE_HIERARCHY.get(target.role, 0)
+    if caller.role == "admin" and target_rank >= caller_rank:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admins cannot modify other admins or higher roles",
+        )
 
     # Prevent demoting the only owner
     if payload.role and payload.role != "owner" and target.role == "owner":
@@ -78,12 +104,21 @@ def update_member(
                 detail="Cannot change role of the only owner",
             )
 
+    prev_role = target.role
     prev_status = target.status
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(target, field, value)
 
-    actor_user, _ = current
-    extra = {"prev_status": prev_status} if payload.status and payload.status != prev_status else {}
+    # Owner always retains billing access
+    if target.role == "owner":
+        target.billing_access = True
+
+    extra: dict = {}
+    if payload.status and payload.status != prev_status:
+        extra["prev_status"] = prev_status
+    if payload.role and payload.role != prev_role:
+        extra["prev_role"] = prev_role
+
     write_audit_log(
         db,
         organization_id=caller.organization_id,
@@ -97,11 +132,4 @@ def update_member(
     db.refresh(target)
 
     user = db.get(User, target.user_id)
-    return MemberRead(
-        id=str(target.id),
-        user_id=str(target.user_id),
-        email=user.email if user else "",
-        full_name=user.full_name if user else "",
-        role=target.role,
-        status=target.status,
-    )
+    return _member_read(target, user)  # type: ignore[arg-type]

@@ -67,6 +67,7 @@ interface StaffMember {
   full_name: string;
   role: string;
   status?: string;
+  billing_access?: boolean;
 }
 
 interface DispositionCode {
@@ -110,7 +111,9 @@ export default function SettingsPage() {
   const [invites, setInvites] = useState<Invite[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"staff" | "admin">("staff");
+  const [inviteRole, setInviteRole] = useState<"agent" | "supervisor" | "admin" | "viewer">("agent");
+  const [currentUserRole, setCurrentUserRole] = useState<string>("agent");
+  const [currentUserId, setCurrentUserId] = useState<string>("");
   const [inviting, setInviting] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -160,14 +163,20 @@ export default function SettingsPage() {
 
   async function loadData() {
     try {
-      const [invRes, membRes, numsRes] = await Promise.all([
+      const [invRes, membRes, numsRes, meRes] = await Promise.all([
         fetch("/api/invites"),
         fetch("/api/staff"),
         fetch("/api/numbers"),
+        fetch("/api/auth/me"),
       ]);
       if (invRes.ok) setInvites(await invRes.json());
       if (membRes.ok) setStaff(await membRes.json());
       if (numsRes.ok) setPhoneNumbers(await numsRes.json());
+      if (meRes.ok) {
+        const me = await meRes.json();
+        setCurrentUserRole(me.role ?? "agent");
+        setCurrentUserId(me.user_id ?? "");
+      }
     } catch {
       // silently fail — empty state shown
     }
@@ -512,9 +521,46 @@ export default function SettingsPage() {
                         <p className="truncate text-xs text-muted-foreground">{member.email}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Badge tone={member.role === "admin" ? "cyan" : "slate"}>
+                        <Badge
+                          tone={
+                            member.role === "owner"
+                              ? "emerald"
+                              : member.role === "admin"
+                                ? "cyan"
+                                : member.role === "supervisor"
+                                  ? "orange"
+                                  : member.role === "viewer"
+                                    ? "slate"
+                                    : "slate"
+                          }
+                        >
                           {member.role}
                         </Badge>
+                        {member.billing_access && member.role !== "owner" && (
+                          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                            billing
+                          </span>
+                        )}
+                        {currentUserRole === "owner" && member.role !== "owner" && (
+                          <button
+                            onClick={async () => {
+                              await fetch(`/api/staff/${member.id}`, {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  billing_access: !member.billing_access,
+                                }),
+                              });
+                              void loadData();
+                            }}
+                            title={
+                              member.billing_access ? "Revoke billing access" : "Grant billing access"
+                            }
+                            className="text-xs text-muted-foreground hover:text-amber-600"
+                          >
+                            {member.billing_access ? "Revoke billing" : "Grant billing"}
+                          </button>
+                        )}
                         {member.status === "inactive" ? (
                           <Badge tone="slate">inactive</Badge>
                         ) : (
@@ -572,11 +618,11 @@ export default function SettingsPage() {
               )}
 
               <form onSubmit={(e) => void handleInvite(e)} className="space-y-3 rounded-lg border bg-muted/30 p-4">
-                <p className="text-sm font-medium">Invite a staff member</p>
+                <p className="text-sm font-medium">Invite a team member</p>
                 <div className="flex gap-2">
                   <Input
                     type="email"
-                    placeholder="staff@example.com"
+                    placeholder="colleague@example.com"
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
                     required
@@ -584,11 +630,17 @@ export default function SettingsPage() {
                   />
                   <select
                     value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value as "staff" | "admin")}
+                    onChange={(e) =>
+                      setInviteRole(
+                        e.target.value as "agent" | "supervisor" | "admin" | "viewer",
+                      )
+                    }
                     className="rounded-md border bg-background px-3 text-sm"
                   >
-                    <option value="staff">Staff</option>
-                    <option value="admin">Admin</option>
+                    <option value="agent">Agent</option>
+                    <option value="supervisor">Supervisor</option>
+                    {currentUserRole === "owner" && <option value="admin">Admin</option>}
+                    <option value="viewer">Viewer (read-only)</option>
                   </select>
                 </div>
                 {inviteError && (

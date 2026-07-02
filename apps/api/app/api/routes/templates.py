@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import redis as redis_lib
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -29,7 +30,7 @@ def get_template(
     db: Session = Depends(get_db),
 ) -> Template:
     template = db.get(Template, template_id)
-    if not template or template.organization_id != organization_id:
+    if not template or template.organization_id != organization_id or template.deleted_at:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
     return template
 
@@ -50,7 +51,7 @@ def list_templates(
 
     stmt = (
         select(Template)
-        .where(Template.organization_id == organization_id)
+        .where(Template.organization_id == organization_id, Template.deleted_at.is_(None))
         .order_by(Template.kind.asc(), Template.name.asc(), Template.id.asc())
         .limit(limit)
     )
@@ -107,7 +108,7 @@ def update_template(
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Template:
     template = db.get(Template, template_id)
-    if not template or template.organization_id != organization_id:
+    if not template or template.organization_id != organization_id or template.deleted_at:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(template, field, value)
@@ -125,8 +126,9 @@ def delete_template(
     r: redis_lib.Redis = Depends(get_redis),
 ) -> None:
     template = db.get(Template, template_id)
-    if not template or template.organization_id != organization_id:
+    if not template or template.organization_id != organization_id or template.deleted_at:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found")
-    db.delete(template)
+    # Soft delete — 30-day archive window before permanent removal
+    template.deleted_at = datetime.now(UTC)
     db.commit()
     cache_bust(r, _CACHE_KEY.format(organization_id))

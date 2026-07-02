@@ -36,7 +36,7 @@ def register(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
-    """Create a new organization with the first admin user.
+    """Create a new organization with the first user as owner.
 
     Twilio subaccount provisioning is kicked off asynchronously (it calls an
     external API) so registration returns immediately. The org starts in
@@ -62,12 +62,15 @@ def register(
             status_code=status.HTTP_409_CONFLICT, detail="Org slug already taken"
         ) from exc
 
-    membership = Membership(organization_id=org.id, user_id=user.id, role="admin")
+    # First user is always the org owner with full billing access
+    membership = Membership(
+        organization_id=org.id, user_id=user.id, role="owner", billing_access=True
+    )
     db.add(membership)
     _schedule_provisioning(background_tasks, org)
     db.commit()
 
-    token = create_access_token(user_id=str(user.id), org_id=str(org.id), role="admin")
+    token = create_access_token(user_id=str(user.id), org_id=str(org.id), role="owner")
     return TokenResponse(access_token=token)
 
 
@@ -123,6 +126,7 @@ def me(current: tuple = Depends(get_current_user)) -> MeResponse:
         full_name=user.full_name,
         organization_id=str(membership.organization_id),
         role=membership.role,
+        billing_access=membership.billing_access,
     )
 
 
@@ -138,7 +142,7 @@ def retry_provision_twilio(
     Twilio credentials become available. Idempotent — a no-op if already active.
     """
     user, membership = current
-    if membership.role != "admin":
+    if membership.role not in ("owner", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
 
     org = db.get(Organization, membership.organization_id)

@@ -6,12 +6,15 @@ from app.api.deps import get_current_user
 from app.models.identity import Membership, User
 
 ROLE_HIERARCHY: dict[str, int] = {
-    "owner": 4,
-    "admin": 3,
-    "supervisor": 2,
-    "agent": 1,
-    "staff": 1,
+    "owner": 5,
+    "admin": 4,
+    "supervisor": 3,
+    "agent": 2,
+    "viewer": 1,
 }
+
+# Roles that can be assigned via invite (owner is never sent via invite)
+INVITABLE_ROLES = frozenset({"admin", "supervisor", "agent", "viewer"})
 
 
 def require_role(*roles: str):

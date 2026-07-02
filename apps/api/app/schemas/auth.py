@@ -31,11 +31,12 @@ class MeResponse(BaseModel):
     full_name: str
     organization_id: str
     role: str
+    billing_access: bool = False
 
 
 class InviteCreate(BaseModel):
     email: EmailStr
-    role: str = Field(default="staff", pattern=r"^(admin|staff)$")
+    role: str = Field(default="agent", pattern=r"^(admin|supervisor|agent|viewer)$")
 
 
 class InviteRead(BaseModel):
@@ -50,7 +51,7 @@ class InviteRead(BaseModel):
 
 
 class InviteDetails(BaseModel):
-    """Public details returned when a staff member opens their invite link."""
+    """Public details returned when a member opens their invite link."""
 
     invite_id: uuid.UUID
     org_name: str
@@ -71,11 +72,13 @@ class MemberRead(BaseModel):
     full_name: str
     role: str
     status: str
+    billing_access: bool = False
 
 
 class MemberUpdate(BaseModel):
-    role: str | None = Field(default=None, pattern=r"^(admin|staff)$")
+    role: str | None = Field(default=None, pattern=r"^(admin|supervisor|agent|viewer)$")
     status: str | None = Field(default=None, pattern=r"^(active|inactive)$")
+    billing_access: bool | None = None
 
 
 class OrgRead(BaseModel):
