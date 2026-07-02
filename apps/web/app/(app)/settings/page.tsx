@@ -3,9 +3,13 @@
 import { useEffect, useState } from "react";
 import {
   Bell,
+  Check,
   Copy,
   Loader2,
+  MessageSquare,
+  Mic,
   Phone,
+  Plus,
   Save,
   Trash2,
   UserMinus,
@@ -73,6 +77,18 @@ interface DispositionCode {
   sort_order: number;
 }
 
+interface PhoneNumberEntry {
+  phone_number: string;
+  channel_types: string[];
+  status: string;
+}
+
+interface PhoneNumberList {
+  items: PhoneNumberEntry[];
+  sms_webhook: string;
+  voice_webhook: string;
+}
+
 export default function SettingsPage() {
   const [org, setOrg] = useState<OrgData | null>(null);
   const [orgName, setOrgName] = useState("");
@@ -90,6 +106,19 @@ export default function SettingsPage() {
   const [copied, setCopied] = useState(false);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState<StaffMember | null>(null);
+
+  const [phoneNumbers, setPhoneNumbers] = useState<PhoneNumberList | null>(null);
+  const [newPhone, setNewPhone] = useState("");
+  const [newPhoneChannels, setNewPhoneChannels] = useState<Record<string, boolean>>({
+    sms: true,
+    voice: true,
+    whatsapp: false,
+  });
+  const [assigningPhone, setAssigningPhone] = useState(false);
+  const [assignPhoneError, setAssignPhoneError] = useState<string | null>(null);
+  const [confirmRemovePhone, setConfirmRemovePhone] = useState<string | null>(null);
+  const [removingPhone, setRemovingPhone] = useState(false);
+  const [copiedWebhook, setCopiedWebhook] = useState<string | null>(null);
 
   const [codes, setCodes] = useState<DispositionCode[]>([]);
   const [newCode, setNewCode] = useState("");
@@ -117,12 +146,14 @@ export default function SettingsPage() {
 
   async function loadData() {
     try {
-      const [invRes, membRes] = await Promise.all([
+      const [invRes, membRes, numsRes] = await Promise.all([
         fetch("/api/invites"),
         fetch("/api/staff"),
+        fetch("/api/numbers"),
       ]);
       if (invRes.ok) setInvites(await invRes.json());
       if (membRes.ok) setStaff(await membRes.json());
+      if (numsRes.ok) setPhoneNumbers(await numsRes.json());
     } catch {
       // silently fail — empty state shown
     }
@@ -285,6 +316,74 @@ export default function SettingsPage() {
     navigator.clipboard.writeText(inviteLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  function copyWebhook(url: string) {
+    void navigator.clipboard.writeText(url);
+    setCopiedWebhook(url);
+    setTimeout(() => setCopiedWebhook(null), 2000);
+  }
+
+  async function handleAssignPhone(e: React.FormEvent) {
+    e.preventDefault();
+    setAssignPhoneError(null);
+    const channels = Object.entries(newPhoneChannels)
+      .filter(([, v]) => v)
+      .map(([k]) => k);
+    if (!channels.length) {
+      setAssignPhoneError("Select at least one channel type");
+      return;
+    }
+    setAssigningPhone(true);
+    try {
+      const res = await fetch("/api/numbers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone_number: newPhone.trim(), channel_types: channels }),
+      });
+      if (!res.ok) {
+        const d = await res.json() as { detail?: string };
+        setAssignPhoneError(d.detail ?? "Failed to assign number");
+        return;
+      }
+      setNewPhone("");
+      setNewPhoneChannels({ sms: true, voice: true, whatsapp: false });
+      const numsRes = await fetch("/api/numbers");
+      if (numsRes.ok) setPhoneNumbers(await numsRes.json());
+      toast.success("Number assigned");
+    } catch {
+      setAssignPhoneError("Could not connect to server");
+    } finally {
+      setAssigningPhone(false);
+    }
+  }
+
+  async function handleRemovePhone() {
+    if (!confirmRemovePhone) return;
+    setRemovingPhone(true);
+    try {
+      const res = await fetch(`/api/numbers/${encodeURIComponent(confirmRemovePhone)}`, {
+        method: "DELETE",
+      });
+      if (res.ok || res.status === 204) {
+        setPhoneNumbers((prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.filter((n) => n.phone_number !== confirmRemovePhone),
+              }
+            : prev,
+        );
+        toast.success("Number removed");
+      } else {
+        toast.error("Failed to remove number");
+      }
+    } catch {
+      toast.error("Could not connect to server");
+    } finally {
+      setRemovingPhone(false);
+      setConfirmRemovePhone(null);
+    }
   }
 
   const pendingInvites = invites.filter((i) => !i.accepted_at);
@@ -575,6 +674,143 @@ export default function SettingsPage() {
 
         {/* Right column */}
         <div className="space-y-4">
+          {/* Phone numbers */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Phone className="h-4 w-4 text-primary" />
+                <CardTitle>Phone numbers</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* Assigned numbers list */}
+              {phoneNumbers && phoneNumbers.items.length > 0 ? (
+                <div className="divide-y rounded-lg border">
+                  {phoneNumbers.items.map((num) => (
+                    <div key={num.phone_number} className="px-3 py-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-sm font-medium">{num.phone_number}</p>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {num.channel_types.includes("sms") && (
+                              <span className="inline-flex items-center gap-1 rounded-full border bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950/30 dark:text-blue-400">
+                                <MessageSquare className="h-3 w-3" /> SMS
+                              </span>
+                            )}
+                            {num.channel_types.includes("voice") && (
+                              <span className="inline-flex items-center gap-1 rounded-full border bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-950/30 dark:text-violet-400">
+                                <Mic className="h-3 w-3" /> Voice
+                              </span>
+                            )}
+                            {num.channel_types.includes("whatsapp") && (
+                              <span className="inline-flex items-center gap-1 rounded-full border bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
+                                <Phone className="h-3 w-3" /> WhatsApp
+                              </span>
+                            )}
+                            {num.status === "inactive" && (
+                              <span className="rounded-full border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                inactive
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {num.status !== "inactive" && (
+                          <button
+                            onClick={() => setConfirmRemovePhone(num.phone_number)}
+                            className="mt-0.5 shrink-0 text-muted-foreground hover:text-rose-600"
+                            aria-label={`Remove ${num.phone_number}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No numbers assigned yet. Add one below.
+                </p>
+              )}
+
+              {/* Webhook URLs */}
+              {phoneNumbers && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium uppercase text-muted-foreground">
+                    Twilio webhook URLs
+                  </p>
+                  {[
+                    { label: "SMS / WhatsApp", url: phoneNumbers.sms_webhook },
+                    { label: "Voice", url: phoneNumbers.voice_webhook },
+                  ].map(({ label, url }) => (
+                    <div key={label} className="rounded-lg border bg-muted/30 p-2">
+                      <p className="mb-1 text-xs text-muted-foreground">{label}</p>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 truncate text-xs">{url}</code>
+                        <button
+                          onClick={() => copyWebhook(url)}
+                          className="shrink-0 text-muted-foreground hover:text-foreground"
+                          aria-label="Copy webhook URL"
+                        >
+                          {copiedWebhook === url ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Assign form */}
+              <form
+                onSubmit={(e) => void handleAssignPhone(e)}
+                className="space-y-3 rounded-lg border bg-muted/30 p-4"
+              >
+                <p className="text-sm font-medium">Assign a number</p>
+                <Input
+                  placeholder="+16168982171"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  required
+                  pattern="^\+[1-9]\d{4,18}$"
+                  title="E.164 format, e.g. +16168982171"
+                  className="font-mono text-sm"
+                />
+                <div className="flex flex-wrap gap-3 text-sm">
+                  {(["sms", "voice", "whatsapp"] as const).map((ch) => (
+                    <label key={ch} className="flex items-center gap-1.5 capitalize">
+                      <input
+                        type="checkbox"
+                        checked={newPhoneChannels[ch]}
+                        onChange={(e) =>
+                          setNewPhoneChannels((prev) => ({ ...prev, [ch]: e.target.checked }))
+                        }
+                        className="h-4 w-4 rounded border-gray-300"
+                      />
+                      {ch}
+                    </label>
+                  ))}
+                </div>
+                {assignPhoneError && (
+                  <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                    {assignPhoneError}
+                  </p>
+                )}
+                <Button type="submit" size="sm" disabled={assigningPhone}>
+                  {assigningPhone ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  {assigningPhone ? "Assigning…" : "Assign number"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -604,6 +840,23 @@ export default function SettingsPage() {
           </Card>
         </div>
       </div>
+
+      <ConfirmModal
+        open={!!confirmRemovePhone}
+        heading="Remove phone number?"
+        body={
+          confirmRemovePhone ? (
+            <>
+              <span className="font-mono font-medium text-foreground">{confirmRemovePhone}</span>
+              {" "}will stop receiving calls and messages immediately. You can re-assign it later.
+            </>
+          ) : null
+        }
+        confirmLabel="Remove"
+        onCancel={() => setConfirmRemovePhone(null)}
+        onConfirm={() => void handleRemovePhone()}
+        busy={removingPhone}
+      />
 
       <ConfirmModal
         open={!!confirmDeactivate}
