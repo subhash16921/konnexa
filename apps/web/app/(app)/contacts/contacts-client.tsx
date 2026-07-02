@@ -15,6 +15,7 @@ import {
   Star,
   Tag as TagIcon,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 
@@ -972,6 +973,396 @@ function ContactDetail({
   );
 }
 
+// ── CSV import ────────────────────────────────────────────────────────────────
+
+type CsvFieldKey =
+  | "display_name"
+  | "phone_number"
+  | "whatsapp_number"
+  | "source"
+  | "lifecycle_stage"
+  | "consent_status";
+
+const CSV_FIELDS: { key: CsvFieldKey; label: string }[] = [
+  { key: "display_name", label: "Name *" },
+  { key: "phone_number", label: "Phone" },
+  { key: "whatsapp_number", label: "WhatsApp" },
+  { key: "source", label: "Source" },
+  { key: "lifecycle_stage", label: "Lifecycle stage" },
+  { key: "consent_status", label: "Consent status" },
+];
+
+type ImportStep = "upload" | "map" | "importing" | "done";
+type ImportResult = {
+  index: number;
+  name: string;
+  status: "ok" | "duplicate" | "error";
+  error?: string;
+};
+
+function parseCSV(text: string): string[][] {
+  const rows: string[][] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const cells: string[] = [];
+    let field = "";
+    let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { field += '"'; i++; }
+        else inQ = !inQ;
+      } else if (ch === "," && !inQ) {
+        cells.push(field.trim()); field = "";
+      } else {
+        field += ch;
+      }
+    }
+    cells.push(field.trim());
+    rows.push(cells);
+  }
+  return rows;
+}
+
+function csvAutoDetect(header: string): CsvFieldKey | "" {
+  const h = header.toLowerCase().replace(/[^a-z\s]/g, "").trim();
+  if (["name", "full name", "contact name", "fullname", "display name"].includes(h)) return "display_name";
+  if (["phone", "mobile", "phone number", "telephone", "cell", "mobile number"].includes(h)) return "phone_number";
+  if (["whatsapp", "wa", "whatsapp number", "wa number"].includes(h)) return "whatsapp_number";
+  if (["source", "lead source"].includes(h)) return "source";
+  if (["stage", "lifecycle", "lifecycle stage", "status"].includes(h)) return "lifecycle_stage";
+  if (["consent", "consent status"].includes(h)) return "consent_status";
+  return "";
+}
+
+function downloadImportTemplate() {
+  const csv = [
+    "Name,Phone,WhatsApp,Source,Lifecycle Stage,Consent Status",
+    'Jane Smith,+919876543210,,referral,lead,opted_in',
+    'John Doe,,+447700900000,website,customer,opted_in',
+  ].join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "contacts-import-template.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function ContactImportModal({
+  onClose,
+  onImported,
+}: {
+  onClose: () => void;
+  onImported: () => void;
+}) {
+  const [step, setStep] = useState<ImportStep>("upload");
+  const [csvRows, setCsvRows] = useState<string[][]>([]);
+  const [mapping, setMapping] = useState<Partial<Record<CsvFieldKey, number>>>({});
+  const [progress, setProgress] = useState(0);
+  const [results, setResults] = useState<ImportResult[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const headers = csvRows[0] ?? [];
+  const dataRows = csvRows.slice(1);
+
+  function loadFile(file: File) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      const rows = parseCSV(text);
+      if (rows.length < 2) {
+        toast.error("CSV must have a header row and at least one data row");
+        return;
+      }
+      const auto: Partial<Record<CsvFieldKey, number>> = {};
+      rows[0].forEach((h, i) => {
+        const f = csvAutoDetect(h);
+        if (f) auto[f] = i;
+      });
+      setCsvRows(rows);
+      setMapping(auto);
+      setStep("map");
+    };
+    reader.readAsText(file);
+  }
+
+  async function runImport() {
+    if (mapping.display_name === undefined) {
+      toast.error("Map the Name column before importing");
+      return;
+    }
+    setStep("importing");
+    setProgress(0);
+    const all: ImportResult[] = [];
+    const BATCH = 5;
+    for (let i = 0; i < dataRows.length; i += BATCH) {
+      const batch = dataRows.slice(i, i + BATCH);
+      const batchRes = await Promise.all(
+        batch.map(async (row, bi): Promise<ImportResult> => {
+          const idx = i + bi;
+          const name = (mapping.display_name !== undefined ? row[mapping.display_name] ?? "" : "").trim();
+          if (!name) return { index: idx, name: "(empty)", status: "error", error: "Name required" };
+          const body: Record<string, string> = { display_name: name };
+          const add = (k: CsvFieldKey, col: number | undefined) => {
+            if (col !== undefined && row[col]?.trim()) body[k] = row[col].trim();
+          };
+          add("phone_number", mapping.phone_number);
+          add("whatsapp_number", mapping.whatsapp_number);
+          add("source", mapping.source);
+          add("lifecycle_stage", mapping.lifecycle_stage);
+          add("consent_status", mapping.consent_status);
+          try {
+            const res = await fetch("/api/contacts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            });
+            if (res.status === 409) return { index: idx, name, status: "duplicate" };
+            if (!res.ok) {
+              const d = await res.json().catch(() => ({})) as { detail?: string };
+              return { index: idx, name, status: "error", error: d.detail ?? `Error ${res.status}` };
+            }
+            return { index: idx, name, status: "ok" };
+          } catch {
+            return { index: idx, name, status: "error", error: "Network error" };
+          }
+        })
+      );
+      all.push(...batchRes);
+      setProgress(all.length);
+    }
+    setResults(all);
+    setStep("done");
+    onImported();
+  }
+
+  function downloadErrors() {
+    const errs = results.filter((r) => r.status === "error");
+    const csv = ["Row,Name,Error", ...errs.map((r) => `${r.index + 2},"${r.name}","${r.error ?? ""}"`)] .join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "import-errors.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const okCount = results.filter((r) => r.status === "ok").length;
+  const dupCount = results.filter((r) => r.status === "duplicate").length;
+  const errCount = results.filter((r) => r.status === "error").length;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div
+        className="flex w-full max-w-2xl flex-col rounded-xl border bg-background shadow-xl"
+        style={{ maxHeight: "90vh" }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b px-5 py-4">
+          <h2 className="text-base font-semibold">
+            {step === "upload" && "Import contacts from CSV"}
+            {step === "map" && `Map columns — ${dataRows.length} row${dataRows.length !== 1 ? "s" : ""} detected`}
+            {step === "importing" && `Importing… ${progress} / ${dataRows.length}`}
+            {step === "done" && "Import complete"}
+          </h2>
+          <button onClick={onClose} aria-label="Close" className="text-muted-foreground hover:text-foreground">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5">
+          {step === "upload" && (
+            <div className="space-y-4">
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  const f = e.dataTransfer.files[0];
+                  if (f?.name.endsWith(".csv")) loadFile(f);
+                  else toast.error("Please drop a .csv file");
+                }}
+                onClick={() => fileRef.current?.click()}
+                className={cn(
+                  "flex cursor-pointer flex-col items-center gap-3 rounded-lg border-2 border-dashed py-12 text-center transition-colors",
+                  dragging
+                    ? "border-primary bg-primary/5"
+                    : "border-muted-foreground/25 hover:border-primary/50",
+                )}
+              >
+                <Upload className="h-8 w-8 text-muted-foreground/50" />
+                <div>
+                  <p className="text-sm font-medium">Drop a CSV file here, or click to browse</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    UTF-8, comma-separated, with a header row
+                  </p>
+                </div>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) loadFile(f); }}
+                />
+              </div>
+              <div className="rounded-lg border bg-muted/30 p-4 text-sm">
+                <p className="font-medium">Expected columns</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Name (required) · Phone · WhatsApp · Source · Lifecycle Stage · Consent Status
+                </p>
+                <button
+                  onClick={downloadImportTemplate}
+                  className="mt-2 flex items-center gap-1.5 text-xs text-primary hover:underline"
+                >
+                  <Download className="h-3.5 w-3.5" /> Download template CSV
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === "map" && (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {CSV_FIELDS.map(({ key, label }) => (
+                  <label key={key} className="space-y-1.5 text-sm">
+                    <span className="font-medium text-muted-foreground">{label}</span>
+                    <select
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                      value={mapping[key] ?? ""}
+                      onChange={(e) =>
+                        setMapping((prev) => ({
+                          ...prev,
+                          [key]: e.target.value === "" ? undefined : Number(e.target.value),
+                        }))
+                      }
+                    >
+                      <option value="">— skip —</option>
+                      {headers.map((h, i) => (
+                        <option key={i} value={i}>{h || `Column ${i + 1}`}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">
+                  Preview (first 3 rows)
+                </p>
+                <div className="overflow-x-auto rounded-lg border text-xs">
+                  <table className="w-full min-w-max">
+                    <thead className="bg-muted/50">
+                      <tr>
+                        {headers.map((h, i) => (
+                          <th key={i} className="px-3 py-2 text-left font-medium">
+                            {h || `Col ${i + 1}`}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {dataRows.slice(0, 3).map((row, ri) => (
+                        <tr key={ri}>
+                          {row.map((cell, ci) => (
+                            <td key={ci} className="px-3 py-2 text-muted-foreground">
+                              {cell || "—"}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === "importing" && (
+            <div className="space-y-4 py-6">
+              <div>
+                <div className="mb-1.5 flex justify-between text-xs text-muted-foreground">
+                  <span>Importing contacts…</span>
+                  <span>{progress} / {dataRows.length}</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    style={{
+                      width: `${dataRows.length === 0 ? 0 : Math.round((progress / dataRows.length) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <p className="text-center text-sm text-muted-foreground">
+                Please wait — do not close this window
+              </p>
+            </div>
+          )}
+
+          {step === "done" && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <div className="rounded-lg border bg-emerald-50 p-4 dark:bg-emerald-950/30">
+                  <p className="text-2xl font-bold text-emerald-600">{okCount}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Imported</p>
+                </div>
+                <div className="rounded-lg border bg-orange-50 p-4 dark:bg-orange-950/30">
+                  <p className="text-2xl font-bold text-orange-500">{dupCount}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Duplicates skipped</p>
+                </div>
+                <div className="rounded-lg border bg-rose-50 p-4 dark:bg-rose-950/30">
+                  <p className="text-2xl font-bold text-rose-600">{errCount}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Errors</p>
+                </div>
+              </div>
+              {errCount > 0 && (
+                <button
+                  onClick={downloadErrors}
+                  className="flex items-center gap-1.5 text-sm text-primary hover:underline"
+                >
+                  <Download className="h-4 w-4" /> Download error report ({errCount} rows)
+                </button>
+              )}
+              {okCount > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {okCount} new contact{okCount !== 1 ? "s" : ""} added to your organisation.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="border-t px-5 py-4">
+          <div className="flex justify-end gap-2">
+            {step === "done" && <Button onClick={onClose}>Close</Button>}
+            {step === "map" && (
+              <>
+                <Button variant="outline" onClick={() => setStep("upload")}>Back</Button>
+                <Button
+                  onClick={() => void runImport()}
+                  disabled={mapping.display_name === undefined}
+                >
+                  Import {dataRows.length} contact{dataRows.length !== 1 ? "s" : ""}
+                </Button>
+              </>
+            )}
+            {step === "upload" && (
+              <Button variant="outline" onClick={onClose}>Cancel</Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Client shell ──────────────────────────────────────────────────────────────
 
 export function ContactsClient({
@@ -996,6 +1387,7 @@ export function ContactsClient({
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [editContact, setEditContact] = useState<Contact | null>(null);
   const [deleteContact, setDeleteContact] = useState<Contact | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -1037,7 +1429,20 @@ export function ContactsClient({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, filters]);
 
-  const noModalOpen = !showNewModal && !editContact && !deleteContact;
+  const noModalOpen = !showNewModal && !showImportModal && !editContact && !deleteContact;
+
+  async function refreshContacts() {
+    const params = new URLSearchParams();
+    if (search) params.set("q", search);
+    if (filters.lifecycle_stage) params.set("lifecycle_stage", filters.lifecycle_stage);
+    if (filters.consent_status) params.set("consent_status", filters.consent_status);
+    if (filters.source) params.set("source", filters.source);
+    if (filters.tag_id) params.set("tag_id", filters.tag_id);
+    try {
+      const res = await fetch(`/api/contacts?${params}`);
+      if (res.ok) setContacts(await res.json());
+    } catch { /* ignore */ }
+  }
 
   useKeyboard(
     {
@@ -1153,6 +1558,12 @@ export function ContactsClient({
       {showNewModal && (
         <NewContactModal onClose={() => setShowNewModal(false)} onCreated={handleCreated} />
       )}
+      {showImportModal && (
+        <ContactImportModal
+          onClose={() => setShowImportModal(false)}
+          onImported={() => void refreshContacts()}
+        />
+      )}
       {editContact && (
         <EditContactModal
           contact={editContact}
@@ -1190,6 +1601,9 @@ export function ContactsClient({
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={exportContactsCSV} title="Export as CSV">
             <Download className="h-4 w-4" /> Export CSV
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
+            <Upload className="h-4 w-4" /> Import CSV
           </Button>
           <Button onClick={() => setShowNewModal(true)}>
             <FilePlus2 className="h-4 w-4" /> Add contact
