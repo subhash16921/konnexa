@@ -1,4 +1,4 @@
-Global contact search """Add assigned_to_user_id to conversations for agent assignment
+"""Add assigned_to_user_id to conversations for agent assignment
 
 Revision ID: 202607010004
 Revises: 202607010003
