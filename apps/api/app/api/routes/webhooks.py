@@ -239,6 +239,13 @@ async def twilio_messaging(request: Request) -> Response:
         conv.last_message_at = datetime.now(UTC)
         db.commit()
 
+    try:
+        import json as _json
+
+        get_redis().publish(f"org:{org_id}:conversations", _json.dumps({"type": "update"}))
+    except Exception:  # noqa: BLE001
+        pass
+
     return Response(status_code=204)
 
 

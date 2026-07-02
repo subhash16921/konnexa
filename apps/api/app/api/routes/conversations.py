@@ -1,19 +1,23 @@
 from __future__ import annotations
 
+import asyncio
+import json as _json
 import logging
 import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_organization_id
+from app.api.deps import get_current_user, get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
-from app.core.redis import get_redis
+from app.core.redis import get_async_redis, get_redis
 from app.db.session import get_db
 from app.models.crm import Contact, ContactChannel, Note
+from app.models.identity import Membership, User
 from app.models.messaging import ChannelAccount, Conversation, Message
 from app.schemas.common import decode_cursor
 from app.schemas.conversations import (
@@ -31,6 +35,58 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
 _CACHE_KEY = "cache:convos:{}"
+CONV_CH = "org:{}:conversations"
+
+
+def _publish_conv(r: redis_lib.Redis, org_id) -> None:
+    """Push a conversation-updated signal to the org's Redis pub/sub channel. Best-effort."""
+    try:
+        r.publish(CONV_CH.format(org_id), _json.dumps({"type": "update"}))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@router.get("/stream")
+async def conversations_stream(
+    request: Request,
+    current: tuple[User, Membership] = Depends(get_current_user),
+) -> StreamingResponse:
+    """SSE stream: emits an event whenever the org's conversation list changes."""
+    _, membership = current
+    channel = CONV_CH.format(membership.organization_id)
+
+    async def event_generator():
+        async_r = get_async_redis()
+        pubsub = async_r.pubsub()
+        await pubsub.subscribe(channel)
+        last_keepalive = asyncio.get_event_loop().time()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                now = asyncio.get_event_loop().time()
+                if message and message.get("type") == "message":
+                    yield f"data: {message['data']}\n\n"
+                    last_keepalive = now
+                elif now - last_keepalive >= 15:
+                    yield ": keepalive\n\n"
+                    last_keepalive = now
+                await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await pubsub.unsubscribe(channel)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @router.get("/{conversation_id}", response_model=ConversationRead)
@@ -138,6 +194,7 @@ def update_conversation(
     db.commit()
     db.refresh(conversation)
     cache_bust(r, _CACHE_KEY.format(organization_id))
+    _publish_conv(r, organization_id)
     return conversation
 
 
@@ -272,6 +329,7 @@ def create_message(
     db.refresh(message)
     # Bust conversations cache — last_message_at just changed
     cache_bust(r, _CACHE_KEY.format(organization_id))
+    _publish_conv(r, organization_id)
     return message
 
 
