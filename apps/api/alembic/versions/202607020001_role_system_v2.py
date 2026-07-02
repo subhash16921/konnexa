@@ -47,8 +47,6 @@ def upgrade() -> None:
         "ALTER TABLE invites ADD CONSTRAINT ck_invites_role"
         " CHECK (role IN ('admin', 'supervisor', 'agent', 'viewer'))"
     )
-    # Migrate legacy 'staff' invite rows to 'agent'
-    op.execute("UPDATE invites SET role = 'agent' WHERE role = 'staff'")
 
     # ── conversations ──────────────────────────────────────────────────────
     op.add_column(

@@ -15,7 +15,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.db.base  # noqa: F401 — registers all SQLAlchemy models so FK metadata is complete
 from app.api.routes import (
-    appointments,
     audit_logs,
     auth,
     calls,
@@ -155,7 +154,6 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(auth.router, prefix="/v1")
-app.include_router(appointments.router, prefix="/v1")
 app.include_router(invites.router, prefix="/v1")
 app.include_router(members.router, prefix="/v1")
 app.include_router(numbers.router, prefix="/v1")
