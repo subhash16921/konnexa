@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_organization_id
+from app.db.session import get_db
+from app.models.calls import Call
+from app.models.crm import Task
+from app.models.messaging import Conversation, Message
+
+router = APIRouter(prefix="/reports", tags=["reports"])
+
+
+class DayCount(BaseModel):
+    date: str
+    count: int
+
+
+class ReportsSummary(BaseModel):
+    period_days: int
+    # Conversation volume
+    total_conversations: int
+    conversations_open: int
+    conversations_resolved: int
+    conversations_by_day: list[DayCount]
+    # Call stats
+    total_calls: int
+    calls_completed: int
+    calls_missed: int
+    calls_inbound: int
+    calls_outbound: int
+    # Task stats
+    tasks_open: int
+    tasks_completed: int
+    tasks_high_priority: int
+    # Message volume
+    messages_sent: int
+    messages_received: int
+
+
+@router.get("/summary", response_model=ReportsSummary)
+def get_summary(
+    days: int = 30,
+    organization_id=Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> ReportsSummary:
+    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
+
+    # ── Conversations ──────────────────────────────────────────────────────────
+    total_convos = db.scalar(
+        select(func.count()).where(
+            Conversation.organization_id == organization_id,
+            Conversation.created_at >= since,
+        )
+    ) or 0
+
+    open_convos = db.scalar(
+        select(func.count()).where(
+            Conversation.organization_id == organization_id,
+            Conversation.status == "open",
+        )
+    ) or 0
+
+    resolved_convos = db.scalar(
+        select(func.count()).where(
+            Conversation.organization_id == organization_id,
+            Conversation.status == "resolved",
+        )
+    ) or 0
+
+    # Group by calendar date (cast to date in UTC)
+    day_rows = db.execute(
+        select(
+            func.date(Conversation.created_at).label("d"),
+            func.count().label("n"),
+        )
+        .where(
+            Conversation.organization_id == organization_id,
+            Conversation.created_at >= since,
+        )
+        .group_by(func.date(Conversation.created_at))
+        .order_by(func.date(Conversation.created_at))
+    ).all()
+
+    # Fill in zeroes for days with no conversations
+    day_map: dict[date, int] = {r.d: r.n for r in day_rows}
+    conversations_by_day: list[DayCount] = []
+    for i in range(days):
+        d = (datetime.now(UTC) - timedelta(days=days - 1 - i)).date()
+        conversations_by_day.append(DayCount(date=str(d), count=day_map.get(d, 0)))
+
+    # ── Calls ──────────────────────────────────────────────────────────────────
+    total_calls = db.scalar(
+        select(func.count()).where(
+            Call.organization_id == organization_id,
+            Call.started_at >= since,
+        )
+    ) or 0
+
+    calls_completed = db.scalar(
+        select(func.count()).where(
+            Call.organization_id == organization_id,
+            Call.started_at >= since,
+            Call.status == "completed",
+        )
+    ) or 0
+
+    calls_missed = db.scalar(
+        select(func.count()).where(
+            Call.organization_id == organization_id,
+            Call.started_at >= since,
+            Call.status.in_(["no-answer", "missed", "busy"]),
+        )
+    ) or 0
+
+    calls_inbound = db.scalar(
+        select(func.count()).where(
+            Call.organization_id == organization_id,
+            Call.started_at >= since,
+            Call.direction == "inbound",
+        )
+    ) or 0
+
+    calls_outbound = db.scalar(
+        select(func.count()).where(
+            Call.organization_id == organization_id,
+            Call.started_at >= since,
+            Call.direction == "outbound",
+        )
+    ) or 0
+
+    # ── Tasks ──────────────────────────────────────────────────────────────────
+    tasks_open = db.scalar(
+        select(func.count()).where(
+            Task.organization_id == organization_id,
+            Task.status.in_(["open", "in_progress"]),
+        )
+    ) or 0
+
+    tasks_completed = db.scalar(
+        select(func.count()).where(
+            Task.organization_id == organization_id,
+            Task.status == "completed",
+            Task.completed_at >= since,
+        )
+    ) or 0
+
+    tasks_high_priority = db.scalar(
+        select(func.count()).where(
+            Task.organization_id == organization_id,
+            Task.priority == "high",
+            Task.status.in_(["open", "in_progress"]),
+        )
+    ) or 0
+
+    # ── Messages ───────────────────────────────────────────────────────────────
+    messages_sent = db.scalar(
+        select(func.count()).where(
+            Message.organization_id == organization_id,
+            Message.created_at >= since,
+            Message.direction == "outbound",
+        )
+    ) or 0
+
+    messages_received = db.scalar(
+        select(func.count()).where(
+            Message.organization_id == organization_id,
+            Message.created_at >= since,
+            Message.direction == "inbound",
+        )
+    ) or 0
+
+    return ReportsSummary(
+        period_days=days,
+        total_conversations=total_convos,
+        conversations_open=open_convos,
+        conversations_resolved=resolved_convos,
+        conversations_by_day=conversations_by_day,
+        total_calls=total_calls,
+        calls_completed=calls_completed,
+        calls_missed=calls_missed,
+        calls_inbound=calls_inbound,
+        calls_outbound=calls_outbound,
+        tasks_open=tasks_open,
+        tasks_completed=tasks_completed,
+        tasks_high_priority=tasks_high_priority,
+        messages_sent=messages_sent,
+        messages_received=messages_received,
+    )
