@@ -83,9 +83,7 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "invites"
     __table_args__ = (
-        CheckConstraint(
-            "role IN ('admin', 'supervisor', 'agent', 'viewer')", name="role"
-        ),
+        CheckConstraint("role IN ('admin', 'supervisor', 'agent', 'viewer')", name="role"),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
