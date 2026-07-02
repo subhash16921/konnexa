@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CopyPlus, Eye, FileText, Pencil, Trash2, X } from "lucide-react";
+import { CopyPlus, Eye, FileText, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmModal } from "@/components/confirm-modal";
@@ -252,6 +252,7 @@ function SkeletonCard() {
 
 export function TemplatesClient({ initialTemplates }: { initialTemplates: Template[] }) {
   const [templates, setTemplates] = useState<Template[]>(initialTemplates);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [editTemplate, setEditTemplate] = useState<Template | null>(null);
   const [previewTemplate, setPreviewTemplate] = useState<Template | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Template | null>(null);
@@ -283,6 +284,16 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
     toast.success("Template created");
   }
 
+  async function refreshTemplates() {
+    setLoadingTemplates(true);
+    try {
+      const res = await fetch("/api/templates");
+      if (res.ok) setTemplates(await res.json());
+    } finally {
+      setLoadingTemplates(false);
+    }
+  }
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -307,7 +318,11 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
         action={{ label: "New template", icon: CopyPlus, onClick: () => setNewTemplateOpen(true) }}
       />
 
-      {templates.length === 0 ? (
+      {loadingTemplates ? (
+        <div className="grid gap-4 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
+        </div>
+      ) : templates.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
             <FileText className="h-8 w-8 text-muted-foreground/40" />
@@ -318,8 +333,19 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
-          {templates.map((template) => (
+        <>
+          <div className="mb-3 flex justify-end">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void refreshTemplates()}
+              aria-label="Refresh templates"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </Button>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {templates.map((template) => (
             <Card key={template.id} className="flex flex-col">
               <CardHeader>
                 <div className="flex min-w-0 items-start justify-between gap-2">
@@ -368,8 +394,9 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
                 </div>
               </CardContent>
             </Card>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
 
       {(newTemplateOpen || editTemplate) && (

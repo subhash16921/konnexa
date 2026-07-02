@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import type { Call } from "@/lib/api";
+import { toast } from "sonner";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -268,7 +269,12 @@ function NotesCell({
       if (res.ok) {
         onSaved(call.id, disposition || null, notes || null);
         setEditing(false);
+        toast.success("Disposition saved");
+      } else {
+        toast.error("Failed to save disposition");
       }
+    } catch {
+      toast.error("Could not reach server");
     } finally {
       setSaving(false);
     }

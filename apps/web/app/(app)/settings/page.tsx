@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bell,
   Copy,
@@ -12,6 +12,7 @@ import {
   UserPlus,
   Webhook,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -51,20 +52,6 @@ interface DispositionCode {
   sort_order: number;
 }
 
-function Toast({ msg, ok }: { msg: string; ok: boolean }) {
-  return (
-    <div
-      className={`fixed bottom-4 right-4 z-50 rounded-md border px-4 py-2.5 text-sm shadow-md ${
-        ok
-          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-          : "border-rose-200 bg-rose-50 text-rose-800"
-      }`}
-    >
-      {msg}
-    </div>
-  );
-}
-
 export default function SettingsPage() {
   const [org, setOrg] = useState<OrgData | null>(null);
   const [orgName, setOrgName] = useState("");
@@ -88,15 +75,6 @@ export default function SettingsPage() {
   const [newTriggersDnc, setNewTriggersDnc] = useState(false);
   const [addingCode, setAddingCode] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
-
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  function showToast(msg: string, ok: boolean) {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ msg, ok });
-    toastTimer.current = setTimeout(() => setToast(null), 3000);
-  }
 
   useEffect(() => {
     fetch("/api/organizations/me")
@@ -148,15 +126,15 @@ export default function SettingsPage() {
       });
       if (!res.ok) {
         const d = await res.json();
-        showToast(d.detail ?? "Failed to save organisation", false);
+        toast.error(d.detail ?? "Failed to save organisation");
         return;
       }
       const updated: OrgData = await res.json();
       setOrg(updated);
       setOrgEditing(false);
-      showToast("Organisation saved", true);
+      toast.success("Organisation saved");
     } catch {
-      showToast("Could not connect to server", false);
+      toast.error("Could not connect to server");
     } finally {
       setOrgSaving(false);
     }
@@ -177,15 +155,15 @@ export default function SettingsPage() {
         body: JSON.stringify({ status: "inactive" }),
       });
       if (!res.ok) {
-        showToast("Failed to deactivate member", false);
+        toast.error("Failed to deactivate member");
         return;
       }
       setStaff((prev) =>
         prev.map((m) => (m.id === memberId ? { ...m, status: "inactive" } : m))
       );
-      showToast("Member deactivated", true);
+      toast.success("Member deactivated");
     } catch {
-      showToast("Could not connect to server", false);
+      toast.error("Could not connect to server");
     } finally {
       setDeactivating(null);
     }
@@ -215,6 +193,7 @@ export default function SettingsPage() {
       setNewLabel("");
       setNewTriggersDnc(false);
       await loadCodes();
+      toast.success("Disposition code added");
     } catch {
       setCodeError("Could not connect to server");
     } finally {
@@ -223,8 +202,19 @@ export default function SettingsPage() {
   }
 
   async function handleDeleteCode(codeId: string) {
-    await fetch(`/api/organizations/me/disposition-codes/${codeId}`, { method: "DELETE" });
-    setCodes((prev) => prev.filter((c) => c.id !== codeId));
+    try {
+      const res = await fetch(`/api/organizations/me/disposition-codes/${codeId}`, {
+        method: "DELETE",
+      });
+      if (res.ok || res.status === 204) {
+        setCodes((prev) => prev.filter((c) => c.id !== codeId));
+        toast.success("Code deleted");
+      } else {
+        toast.error("Failed to delete disposition code");
+      }
+    } catch {
+      toast.error("Could not connect to server");
+    }
   }
 
   async function handleInvite(e: React.FormEvent) {
@@ -255,8 +245,17 @@ export default function SettingsPage() {
   }
 
   async function handleRevoke(id: string) {
-    await fetch(`/api/invites/${id}`, { method: "DELETE" });
-    loadData();
+    try {
+      const res = await fetch(`/api/invites/${id}`, { method: "DELETE" });
+      if (res.ok || res.status === 204) {
+        loadData();
+        toast.success("Invite revoked");
+      } else {
+        toast.error("Failed to revoke invite");
+      }
+    } catch {
+      toast.error("Could not connect to server");
+    }
   }
 
   function copyLink() {
@@ -274,8 +273,6 @@ export default function SettingsPage() {
         title="Settings"
         description="Organisation details, staff management, webhooks, and call configuration."
       />
-
-      {toast && <Toast msg={toast.msg} ok={toast.ok} />}
 
       <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
         <div className="space-y-5">
@@ -556,14 +553,10 @@ export default function SettingsPage() {
                 <CardTitle>Webhooks</CardTitle>
               </div>
             </CardHeader>
-            <CardContent className="space-y-2">
-              {["WhatsApp — Meta Cloud API", "Appointment sync — PMS", "View event log"].map(
-                (row) => (
-                  <Button key={row} variant="outline" className="w-full justify-start">
-                    {row}
-                  </Button>
-                )
-              )}
+            <CardContent>
+              <p className="text-sm text-muted-foreground">
+                Webhook configuration coming soon — WhatsApp, appointment sync, and event log.
+              </p>
             </CardContent>
           </Card>
 
@@ -574,12 +567,10 @@ export default function SettingsPage() {
                 <CardTitle>Notifications</CardTitle>
               </div>
             </CardHeader>
-            <CardContent className="space-y-2">
-              {["New message alerts", "Task due reminders", "No-show triggers"].map((row) => (
-                <Button key={row} variant="outline" className="w-full justify-start">
-                  {row}
-                </Button>
-              ))}
+            <CardContent>
+              <p className="text-sm text-muted-foreground">
+                Notification rules coming soon — new message alerts, task reminders, and trigger workflows.
+              </p>
             </CardContent>
           </Card>
         </div>

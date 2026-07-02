@@ -121,7 +121,14 @@ export async function DashboardSections() {
         ))}
       </div>
 
-      <Suspense fallback={null}>
+      <Suspense fallback={
+        <Card className="mt-5">
+          <CardContent className="flex items-center gap-3 py-4">
+            <div className="h-4 w-4 animate-pulse rounded-full bg-muted" />
+            <div className="h-3 w-32 animate-pulse rounded bg-muted" />
+          </CardContent>
+        </Card>
+      }>
         <ActiveCallsCard />
       </Suspense>
 
@@ -198,7 +205,7 @@ export async function DashboardSections() {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{task.title}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {task.contact_id ? `Contact ${task.contact_id.slice(0, 8)}…` : "No contact"}
+                        {task.contact_id ? "Contact linked" : "No contact"}
                       </p>
                     </div>
                     <Badge tone={task.priority === "high" ? "rose" : "slate"}>

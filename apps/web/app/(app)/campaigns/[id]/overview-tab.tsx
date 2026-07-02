@@ -8,7 +8,14 @@ import type { Campaign } from "@/lib/api";
 
 async function StatsBar({ campaignId }: { campaignId: string }) {
   const stats = await getCampaignStats(campaignId).catch(() => null);
-  if (!stats || stats.total === 0) return null;
+  if (!stats) return null;
+  if (stats.total === 0) {
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">
+        No recipients yet — upload contacts to see delivery stats.
+      </p>
+    );
+  }
 
   const pct = (n: number) => (stats.total > 0 ? Math.round((n / stats.total) * 100) : 0);
   const connected = stats.connected;
