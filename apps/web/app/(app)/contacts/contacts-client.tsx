@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   ClipboardList,
@@ -813,12 +813,15 @@ function ContactDetail({
 
 export function ContactsClient({ initialContacts }: { initialContacts: Contact[] }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
   const [loadingList, setLoadingList] = useState(false);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    searchParams.get("select"),
+  );
   const [showNewModal, setShowNewModal] = useState(false);
   const [editContact, setEditContact] = useState<Contact | null>(null);
   const [deleteContact, setDeleteContact] = useState<Contact | null>(null);

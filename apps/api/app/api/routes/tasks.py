@@ -135,8 +135,11 @@ def update_task(
     task = db.get(Task, task_id)
     if not task or task.organization_id != organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    for field, value in updates.items():
         setattr(task, field, value)
+    if "status" in updates:
+        task.completed_at = datetime.now(UTC) if updates["status"] == "completed" else None
     db.commit()
     db.refresh(task)
     cache_bust(r, _CACHE_KEY.format(organization_id))
