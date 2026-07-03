@@ -1,0 +1,195 @@
+import { cookies } from "next/headers";
+import Link from "next/link";
+
+interface OrgSummary {
+  id: string;
+  name: string;
+  slug: string;
+  is_active: boolean;
+  twilio_status: string;
+  seat_limit: number;
+  member_count: number;
+}
+
+async function fetchOrgs(): Promise<OrgSummary[]> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("platform_token")?.value;
+  if (!token) return [];
+
+  const API_BASE = (process.env.API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+  try {
+    const res = await fetch(`${API_BASE}/internal/platform/orgs`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    return (await res.json()) as OrgSummary[];
+  } catch {
+    return [];
+  }
+}
+
+function TwilioStatus({ status }: { status: string }) {
+  const map: Record<string, { label: string; color: string }> = {
+    active:        { label: "Active",        color: "#10b981" },
+    provisioning:  { label: "Provisioning",  color: "#f59e0b" },
+    failed:        { label: "Failed",        color: "#ef4444" },
+    unprovisioned: { label: "Unprovisioned", color: "#6b7280" },
+  };
+  const { label, color } = map[status] ?? { label: status, color: "#6b7280" };
+  return (
+    <span style={{ color, fontSize: 12, fontWeight: 500 }}>
+      <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: color, marginRight: 5, verticalAlign: "middle" }} />
+      {label}
+    </span>
+  );
+}
+
+export default async function OrgsPage() {
+  const orgs = await fetchOrgs();
+
+  return (
+    <div className="pa-page">
+      <div className="pa-page-header">
+        <div>
+          <h1 className="pa-page-title">Organisations</h1>
+          <p className="pa-page-sub">{orgs.length} client{orgs.length !== 1 ? "s" : ""} provisioned</p>
+        </div>
+        <Link href="/platform-admin/orgs/new" className="pa-btn-primary">
+          New client
+        </Link>
+      </div>
+
+      {orgs.length === 0 ? (
+        <div className="pa-empty">
+          <p>No organisations yet.</p>
+          <Link href="/platform-admin/orgs/new" className="pa-btn-primary">
+            Create the first one
+          </Link>
+        </div>
+      ) : (
+        <div className="pa-table-wrap">
+          <table className="pa-table">
+            <thead>
+              <tr>
+                <th>Organisation</th>
+                <th>Slug</th>
+                <th>Members</th>
+                <th>Seat limit</th>
+                <th>Twilio</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orgs.map((org) => (
+                <tr key={org.id}>
+                  <td className="pa-td-name">{org.name}</td>
+                  <td className="pa-td-mono">{org.slug}</td>
+                  <td className="pa-td-num">{org.member_count}</td>
+                  <td className="pa-td-num">{org.seat_limit}</td>
+                  <td><TwilioStatus status={org.twilio_status} /></td>
+                  <td>
+                    <span className={`pa-pill ${org.is_active ? "pa-pill-active" : "pa-pill-inactive"}`}>
+                      {org.is_active ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <style>{`
+        .pa-page { max-width: 920px; }
+        .pa-page-header {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          margin-bottom: 28px;
+          gap: 16px;
+        }
+        .pa-page-title {
+          font-size: 22px;
+          font-weight: 600;
+          color: #f1f2f6;
+          margin: 0 0 4px;
+        }
+        .pa-page-sub {
+          font-size: 13px;
+          color: #6b7280;
+          margin: 0;
+        }
+        .pa-btn-primary {
+          display: inline-block;
+          background: #4f72f8;
+          color: #fff;
+          border: none;
+          border-radius: 7px;
+          padding: 9px 16px;
+          font-size: 13px;
+          font-weight: 500;
+          cursor: pointer;
+          text-decoration: none;
+          white-space: nowrap;
+          transition: background 0.15s;
+        }
+        .pa-btn-primary:hover { background: #3d5ee0; }
+        .pa-empty {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 16px;
+          padding: 60px 0;
+          color: #6b7280;
+          font-size: 14px;
+        }
+        .pa-table-wrap {
+          overflow-x: auto;
+          border: 1px solid #1c2038;
+          border-radius: 10px;
+        }
+        .pa-table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 13px;
+        }
+        .pa-table thead tr {
+          border-bottom: 1px solid #1c2038;
+        }
+        .pa-table th {
+          text-align: left;
+          padding: 11px 16px;
+          font-size: 11px;
+          font-weight: 500;
+          color: #6b7280;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+          white-space: nowrap;
+          background: #0d0f1a;
+        }
+        .pa-table td {
+          padding: 13px 16px;
+          color: #d1d5db;
+          border-bottom: 1px solid #141720;
+          vertical-align: middle;
+        }
+        .pa-table tbody tr:last-child td { border-bottom: none; }
+        .pa-table tbody tr:hover td { background: #141720; }
+        .pa-td-name { color: #f1f2f6; font-weight: 450; }
+        .pa-td-mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #9ca3af; }
+        .pa-td-num { font-variant-numeric: tabular-nums; color: #9ca3af; }
+        .pa-pill {
+          display: inline-block;
+          padding: 2px 8px;
+          border-radius: 20px;
+          font-size: 11px;
+          font-weight: 500;
+          letter-spacing: 0.02em;
+        }
+        .pa-pill-active { background: rgba(16,185,129,0.12); color: #10b981; }
+        .pa-pill-inactive { background: rgba(107,114,128,0.15); color: #6b7280; }
+      `}</style>
+    </div>
+  );
+}

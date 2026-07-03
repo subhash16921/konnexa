@@ -42,11 +42,24 @@ jobs:
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
           RG="rg-konnexa-${ENV_LABEL}"
-          # Read the Postgres admin password from Key Vault (never stored in GitHub)
+          KV="kv-konnexa-${ENV_LABEL}"
+
+          # Read secrets from Key Vault (never stored in GitHub)
           PG_PWD=$(az keyvault secret show \
-            --vault-name "kv-konnexa-${ENV_LABEL}" \
+            --vault-name "$KV" \
             --name postgres-admin-password \
             --query value -o tsv)
+          GITHUB_PAT=$(az keyvault secret show \
+            --vault-name "$KV" \
+            --name github-pat \
+            --query value -o tsv)
+
+          # Map env label to the git branch the SWA watches
+          case "$ENV_LABEL" in
+            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN="getkonnexa.com" ;;
+            svt) WEBSITE_BRANCH="SVT";  WEBSITE_DOMAIN="" ;;
+            *)   WEBSITE_BRANCH="DEV";  WEBSITE_DOMAIN="" ;;
+          esac
 
           # Preserve the currently-running app images. The Bicep apiImage/webImage
           # params default to a placeholder; without this, an infra-only deploy
@@ -71,4 +84,9 @@ jobs:
             --name "konnexa-infra-$(date -u +%Y%m%d-%H%M%S)" \
             --resource-group "$RG" \
             --template-file main.compiled.json \
-            --parameters environmentSuffix=$ENV_LABEL appName=konnexa pgAdminPassword="$PG_PWD" $IMG_PARAMS
+            --parameters environmentSuffix=$ENV_LABEL appName=konnexa \
+              pgAdminPassword="$PG_PWD" \
+              githubToken="$GITHUB_PAT" \
+              websiteBranch="$WEBSITE_BRANCH" \
+              websiteCustomDomain="$WEBSITE_DOMAIN" \
+              $IMG_PARAMS

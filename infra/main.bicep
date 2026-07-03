@@ -81,6 +81,19 @@ param webCustomDomain string = ''
 @description('Custom domain for the API container app, e.g. api.getkonnexa.com. Leave empty to use the default *.azurecontainerapps.io FQDN.')
 param apiCustomDomain string = ''
 
+@description('GitHub repo URL for the website SWA (monorepo). e.g. https://github.com/subhash16921/konnexa')
+param websiteRepoUrl string = 'https://github.com/subhash16921/konnexa'
+
+@description('Branch the website SWA watches. Matches the environment branch (DEV/SVT/main).')
+param websiteBranch string
+
+@secure()
+@description('GitHub PAT for the SWA deployment. Passed from Key Vault via parameters.<env>.bicepparam.')
+param githubToken string
+
+@description('Custom domain for the marketing website. Set only for PRD (getkonnexa.com). Leave empty for dev/svt.')
+param websiteCustomDomain string = ''
+
 var defaultTags = {
   environment: environmentSuffix
   project: appName
@@ -226,6 +239,19 @@ module containerApps 'modules/containerApps.bicep' = {
   }
 }
 
+module website 'modules/website.bicep' = {
+  name: 'website-${appName}-${environmentSuffix}'
+  params: {
+    location: 'eastasia' // SWA not available in centralindia
+    swaName: 'swa-${appName}-website-${environmentSuffix}'
+    repositoryUrl: websiteRepoUrl
+    branch: websiteBranch
+    githubToken: githubToken
+    customDomain: websiteCustomDomain
+    tags: defaultTags
+  }
+}
+
 module alerts 'modules/alerts.bicep' = {
   name: 'alerts-${appName}-${environmentSuffix}'
   params: {
@@ -248,3 +274,4 @@ output acrName string = acr.outputs.registryName
 output apiUrl string = containerApps.outputs.apiUrl
 output webUrl string = containerApps.outputs.webUrl
 output caeName string = containerApps.outputs.caeName
+output websiteUrl string = website.outputs.defaultHostname

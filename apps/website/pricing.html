@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pricing — Konnexa</title>
+  <meta name="description" content="Simple, transparent pricing for every business size. Start with Starter and scale to Enterprise.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <style>
+    .pricing-hero { padding: 80px 0 0; text-align: center; }
+    .pricing-hero h1 { margin-bottom: 16px; }
+    .pricing-hero p { font-size: 1.05rem; max-width: 520px; margin: 0 auto; }
+    .pricing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: start; }
+    .compare-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 48px; }
+    .compare-table th, .compare-table td { padding: 14px 20px; text-align: left; border-bottom: 1px solid var(--border); }
+    .compare-table th { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--surface); }
+    .compare-table th:first-child { border-radius: var(--radius) 0 0 0; }
+    .compare-table th:last-child { border-radius: 0 var(--radius) 0 0; }
+    .compare-table td { color: var(--text); }
+    .compare-table td:not(:first-child) { text-align: center; }
+    .compare-table tr:hover td { background: rgba(14,196,208,0.03); }
+    .compare-table .category td { color: var(--accent); font-weight: 600; font-size: 12px; letter-spacing: 0.04em; background: rgba(14,196,208,0.04); border-bottom: none; }
+    .compare-check { color: var(--green); font-weight: 700; }
+    .compare-no    { color: var(--muted); }
+    .enterprise-row { background: rgba(14,196,208,0.04) !important; }
+  </style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="container">
+    <div class="nav-inner">
+      <a href="/index.html" class="nav-logo"><div class="nav-logo-mark">K</div>Konnexa</a>
+      <div class="nav-links">
+        <a href="/features.html">Features</a>
+        <a href="/pricing.html" class="active">Pricing</a>
+        <a href="/about.html">About</a>
+        <a href="/contact.html">Contact</a>
+      </div>
+      <div class="nav-cta">
+        <a href="https://app.getkonnexa.com/login" class="btn btn-ghost">Sign in</a>
+        <a href="/contact.html" class="btn btn-primary">Book a demo</a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<section class="pricing-hero">
+  <div class="container">
+    <div class="eyebrow" style="justify-content:center">Transparent pricing</div>
+    <h1>Straightforward plans,<br>no surprises</h1>
+    <p>All plans include unlimited messages on your channel quota. Usage charges (calls, SMS) are billed at cost pass-through.</p>
+
+    <div class="toggle-wrap" style="margin-top:36px">
+      <span class="toggle-label active" id="monthly-label">Monthly</span>
+      <div class="toggle" id="billing-toggle" onclick="toggleBilling()"></div>
+      <span class="toggle-label" id="annual-label">Annual <span class="annual-save">Save 20%</span></span>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="padding-top:0">
+  <div class="container">
+    <div class="pricing-grid">
+
+      <!-- Starter -->
+      <div class="pricing-card">
+        <div class="pricing-tier">Starter</div>
+        <div class="pricing-name">For small teams getting started</div>
+        <div class="pricing-price">
+          <span class="amount" data-monthly="$49" data-annual="$39">$49</span>
+          <span class="period">/ month</span>
+        </div>
+        <p class="pricing-desc">Up to 5 agents &nbsp;·&nbsp; 2 channels</p>
+        <a href="/contact.html" class="btn btn-outline pricing-cta">Get started</a>
+        <div class="pricing-divider"></div>
+        <ul class="pricing-features">
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>WhatsApp Business</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>SMS (2-way)</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Shared inbox</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Basic analytics</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Up to 5 team members</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Email support</li>
+          <li style="color:var(--muted)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M4 4l6 6M10 4l-6 6" stroke="#64748B" stroke-width="2" stroke-linecap="round"/></svg>Voice calling</li>
+          <li style="color:var(--muted)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M4 4l6 6M10 4l-6 6" stroke="#64748B" stroke-width="2" stroke-linecap="round"/></svg>Bulk campaigns</li>
+        </ul>
+      </div>
+
+      <!-- Professional (featured) -->
+      <div class="pricing-card featured">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="pricing-tier" style="color:var(--accent)">Professional</div>
+          <span class="badge badge-cyan" style="font-size:10px">Most popular</span>
+        </div>
+        <div class="pricing-name">For growing teams across all channels</div>
+        <div class="pricing-price">
+          <span class="amount" data-monthly="$149" data-annual="$119">$149</span>
+          <span class="period">/ month</span>
+        </div>
+        <p class="pricing-desc">Up to 25 agents &nbsp;·&nbsp; All channels</p>
+        <a href="/contact.html" class="btn btn-primary pricing-cta">Get started</a>
+        <div class="pricing-divider"></div>
+        <ul class="pricing-features">
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Everything in Starter</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Voice — PSTN + WebRTC softphone</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Bulk campaigns</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>CRM — contacts, tasks, notes</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Advanced analytics & reports</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Up to 25 team members</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Priority support</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Dedicated onboarding</li>
+        </ul>
+      </div>
+
+      <!-- Enterprise -->
+      <div class="pricing-card">
+        <div class="pricing-tier">Enterprise</div>
+        <div class="pricing-name">For large teams with custom needs</div>
+        <div class="pricing-price" style="margin-bottom:4px">
+          <span class="amount" style="font-size:2rem">Custom</span>
+        </div>
+        <p class="pricing-desc">Unlimited agents &nbsp;·&nbsp; Custom SLA</p>
+        <a href="/contact.html" class="btn btn-outline pricing-cta">Talk to us</a>
+        <div class="pricing-divider"></div>
+        <ul class="pricing-features">
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Everything in Professional</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Unlimited agents</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Custom SLA &amp; uptime guarantee</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Dedicated account manager</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>API access &amp; webhooks</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Custom integrations</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>24/7 priority support</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Security &amp; compliance review</li>
+        </ul>
+      </div>
+    </div>
+
+    <p style="text-align:center;font-size:13px;color:var(--muted);margin-top:24px">
+      All prices in USD. Voice call and SMS usage billed at Twilio cost pass-through — no markup. <a href="/contact.html" style="color:var(--accent)">Contact us</a> for custom volume discounts.
+    </p>
+
+    <!-- FAQ -->
+    <div style="max-width:720px;margin:80px auto 0">
+      <div class="eyebrow" style="justify-content:center;margin-bottom:32px">Common questions</div>
+
+      <div class="faq-item open">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          What are the usage charges?
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="faq-a"><p>Platform fees cover seats and platform access. Voice calls and SMS messages are billed at Twilio's published rates — we pass through the cost with no markup. WhatsApp conversation fees are billed by Meta per the WhatsApp Business API pricing.</p></div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          Can I change plans later?
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="faq-a"><p>Yes. You can upgrade or downgrade at any time. Upgrades take effect immediately; downgrades apply at the next billing cycle. No lock-in periods.</p></div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          How does onboarding work?
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="faq-a"><p>After signing up, our team schedules a 1-hour onboarding call. We connect your channels (WhatsApp number, phone number, SIM), configure your team accounts, and walk you through the inbox. Most clients are live the same day.</p></div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          Is there a free trial?
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="faq-a"><p>We offer a 14-day free pilot on the Professional plan. <a href="/contact.html" style="color:var(--accent)">Book a demo</a> to get started — no credit card required for the trial period.</p></div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="toggleFaq(this)">
+          Do you support Indian phone numbers?
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="faq-a"><p>Yes. We support phone numbers from 100+ countries including India, UAE, Singapore, UK, and US. Contact us if you have a specific number requirement.</p></div>
+      </div>
+    </div>
+
+    <!-- CTA -->
+    <div class="cta-section" style="margin-top:80px">
+      <h2>Not sure which plan fits?</h2>
+      <p>Talk to our team — we'll recommend the right plan based on your team size and channels.</p>
+      <div class="ctas">
+        <a href="/contact.html" class="btn btn-primary btn-lg">Book a demo</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a href="/index.html" class="nav-logo"><div class="nav-logo-mark">K</div>Konnexa</a>
+        <p>Multi-channel communications platform for modern business teams.</p>
+      </div>
+      <div class="footer-col"><h4>Product</h4><a href="/features.html">Features</a><a href="/pricing.html">Pricing</a><a href="/contact.html">Book a demo</a></div>
+      <div class="footer-col"><h4>Company</h4><a href="/about.html">About us</a><a href="/contact.html">Contact</a></div>
+      <div class="footer-col"><h4>Legal</h4><a href="/privacy.html">Privacy policy</a><a href="/terms.html">Terms of service</a></div>
+    </div>
+    <hr class="divider" style="margin-bottom:24px">
+    <div class="footer-bottom">
+      <span>© 2026 Konnexa. All rights reserved.</span>
+      <div class="footer-legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></div>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // Billing toggle
+  let isAnnual = false;
+  function toggleBilling() {
+    isAnnual = !isAnnual;
+    const toggle = document.getElementById('billing-toggle');
+    const mLabel = document.getElementById('monthly-label');
+    const aLabel = document.getElementById('annual-label');
+    toggle.classList.toggle('annual', isAnnual);
+    mLabel.classList.toggle('active', !isAnnual);
+    aLabel.classList.toggle('active', isAnnual);
+    document.querySelectorAll('.amount').forEach(el => {
+      el.textContent = isAnnual ? el.dataset.annual : el.dataset.monthly;
+    });
+  }
+
+  // FAQ accordion
+  function toggleFaq(btn) {
+    const item = btn.closest('.faq-item');
+    const isOpen = item.classList.contains('open');
+    document.querySelectorAll('.faq-item').forEach(i => i.classList.remove('open'));
+    if (!isOpen) item.classList.add('open');
+  }
+</script>
+</body>
+</html>
