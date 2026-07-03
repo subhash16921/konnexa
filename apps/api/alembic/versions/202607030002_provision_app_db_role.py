@@ -1,11 +1,14 @@
 """Provision the API runtime identity as a non-admin Entra Postgres user.
 
 Runs only in Azure deployments (skipped when AZURE_POSTGRES_HOST is not set).
-The migration job authenticates as the pgadmin managed identity, which is the
-Postgres Entra Admin — only the Entra Admin can call pgaadauth_create_principal.
+The migration job authenticates as the pgadmin managed identity (Postgres Entra
+Admin). pgaadauth_create_principal is only available in the 'postgres' system
+database, so a separate psycopg connection is opened there using the current
+identity's Entra token; GRANT statements then run on the 'konnexa' database
+via the standard Alembic connection.
 
-Idempotent: checks pg_roles before creating, and GRANT/ALTER DEFAULT PRIVILEGES
-are safe to re-run on an existing role.
+Idempotent: checks pg_roles before creating; GRANT / ALTER DEFAULT PRIVILEGES
+are safe to re-run.
 """
 
 from __future__ import annotations
@@ -21,6 +24,31 @@ down_revision = "202607030001"
 branch_labels = None
 depends_on = None
 
+_PG_TOKEN_SCOPE = "https://ossrdbms-aad.database.windows.net/.default"
+
+
+def _register_entra_principal(pg_host: str, pgadmin_user: str, app_identity: str) -> None:
+    """Connect to the 'postgres' system database as the pgadmin identity and
+    call pgaadauth_create_principal, which is not available in other databases."""
+    import psycopg
+    from azure.identity import DefaultAzureCredential
+
+    token = DefaultAzureCredential().get_token(_PG_TOKEN_SCOPE).token
+    with psycopg.connect(
+        host=pg_host,
+        dbname="postgres",
+        user=pgadmin_user,
+        password=token,
+        sslmode="require",
+        autocommit=True,
+    ) as admin_conn:
+        with admin_conn.cursor() as cur:
+            cur.execute(
+                "SELECT pgaadauth_create_principal(%s, false, false)",
+                [app_identity],
+            )
+    print(f"Created Postgres Entra principal: {app_identity}")
+
 
 def upgrade() -> None:
     if not os.environ.get("AZURE_POSTGRES_HOST"):
@@ -31,6 +59,9 @@ def upgrade() -> None:
         print("AZURE_APP_IDENTITY_NAME not set — skipping app identity provisioning")
         return
 
+    pg_host = os.environ["AZURE_POSTGRES_HOST"]
+    pgadmin_user = os.environ["AZURE_POSTGRES_USER"]  # pgadmin identity name
+
     conn = op.get_bind()
 
     existing = conn.execute(
@@ -39,17 +70,11 @@ def upgrade() -> None:
     ).fetchone()
 
     if not existing:
-        # Requires the caller to be the Postgres Entra Admin (pgadmin identity).
-        # Creates a cluster-level role mapped to the Entra managed identity.
-        conn.execute(
-            sa.text("SELECT pgaadauth_create_principal(:name, false, false)"),
-            {"name": app_identity},
-        )
-        print(f"Created Postgres Entra principal: {app_identity}")
+        _register_entra_principal(pg_host, pgadmin_user, app_identity)
     else:
         print(f"Postgres role already exists: {app_identity} — skipping create")
 
-    # DML grants (idempotent — safe to re-run).
+    # DML grants run on the 'konnexa' database via the Alembic connection.
     conn.execute(sa.text(f'GRANT CONNECT ON DATABASE konnexa TO "{app_identity}"'))
     conn.execute(sa.text(f'GRANT USAGE ON SCHEMA public TO "{app_identity}"'))
     conn.execute(
