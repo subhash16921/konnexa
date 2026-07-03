@@ -149,14 +149,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           identity: identityId
         }
         {
-          // Retained so active revisions referencing this slot don't break during
-          // the rollover. No new revision env var points to it — safe to remove
-          // in a future PR once all referencing revisions have been replaced.
-          name: 'servicebus-connection-string'
-          keyVaultUrl: '${keyVaultUri}secrets/servicebus-connection-string'
-          identity: identityId
-        }
-        {
           // App Insights connection string is not sensitive enough to require Key Vault
           name: 'appinsights-connection-string'
           value: appInsightsConnectionString
