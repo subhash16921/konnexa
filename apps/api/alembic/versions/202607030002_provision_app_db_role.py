@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "202607030002"
@@ -53,12 +54,11 @@ def upgrade() -> None:
     conn.execute(sa.text(f'GRANT USAGE ON SCHEMA public TO "{app_identity}"'))
     conn.execute(
         sa.text(
-            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{app_identity}"'
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public"
+            f' TO "{app_identity}"'
         )
     )
-    conn.execute(
-        sa.text(f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{app_identity}"')
-    )
+    conn.execute(sa.text(f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{app_identity}"'))
     # Default privileges cover tables and functions created by future migrations
     # (the pgadmin identity that runs Alembic is the object creator).
     conn.execute(
