@@ -13,6 +13,7 @@ Every mutating action writes to platform_audit_logs.
 from __future__ import annotations
 
 import logging
+from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
@@ -140,7 +141,7 @@ class PlatformTokenResponse(BaseModel):
 
 
 class PlatformUserRead(BaseModel):
-    id: str
+    id: UUID
     email: str
     full_name: str
     platform_role: str
