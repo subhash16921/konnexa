@@ -120,20 +120,11 @@ jobs:
           RG=${{ inputs.resource-group }}
           SUFFIX="d$(date -u +%Y%m%d-%H%M%S)"
 
-          # Inject SMTP password from Key Vault as a Container App secret
-          ENV_LABEL=$(echo "$RG" | sed 's/rg-konnexa-//')
-          KV="kv-konnexa-${ENV_LABEL}"
-          SMTP_PWD=$(az keyvault secret show --vault-name "$KV" --name zoho-smtp-password \
-            --query value -o tsv 2>/dev/null || echo "")
-          if [ -n "$SMTP_PWD" ]; then
-            az containerapp secret set --name "$APP" -g "$RG" \
-              --secrets "smtp-password=${SMTP_PWD}" -o none
-          fi
-
           # Create new revision — in Multiple mode traffic stays on old revision
+          # smtp-password is a KV-linked secret declared in Bicep (containerApps.bicep),
+          # so SMTP_PASSWORD is already in the env template; no per-revision injection needed.
           az containerapp update --name "$APP" -g "$RG" \
-            --image "$IMAGE" --revision-suffix "$SUFFIX" \
-            --set-env-vars "SMTP_PASSWORD=secretref:smtp-password" -o none
+            --image "$IMAGE" --revision-suffix "$SUFFIX" -o none
           NEW_REV="${APP}--${SUFFIX}"
           echo "New revision: $NEW_REV (old revision still serving 100% traffic)"
 
