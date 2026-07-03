@@ -4,8 +4,6 @@ param appIdentityPrincipalId string
 param logAnalyticsWorkspaceId string
 @description('Enable purge protection (irreversible). Set true for SVT/PRD; leave false for DEV so the env stays tear-down-able.')
 param enablePurgeProtection bool = false
-@description('Soft-delete retention in days. 90 for PRD (compliance), 30 for SVT, 7 for DEV.')
-param softDeleteRetentionInDays int = 7
 param tags object = {}
 
 resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
@@ -17,7 +15,6 @@ resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
     tenantId: tenant().tenantId
     enableRbacAuthorization: true
     enableSoftDelete: true
-    softDeleteRetentionInDays: softDeleteRetentionInDays
     enablePurgeProtection: enablePurgeProtection ? true : null
     enabledForDeployment: false
     enabledForTemplateDeployment: false
