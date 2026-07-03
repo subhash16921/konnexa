@@ -239,9 +239,7 @@ def bootstrap_platform_admin(
     if not expected or x_internal_key != expected:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid key")
 
-    existing = db.scalar(
-        select(PlatformUser).where(PlatformUser.platform_role == "platform_admin")
-    )
+    existing = db.scalar(select(PlatformUser).where(PlatformUser.platform_role == "platform_admin"))
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
