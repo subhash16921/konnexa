@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
+import OrgApprovalActions from "./OrgApprovalActions";
 
 interface OrgSummary {
   id: string;
@@ -7,6 +8,7 @@ interface OrgSummary {
   slug: string;
   is_active: boolean;
   twilio_status: string;
+  approval_status: string;
   seat_limit: number;
   member_count: number;
 }
@@ -39,7 +41,17 @@ function TwilioStatus({ status }: { status: string }) {
   const { label, color } = map[status] ?? { label: status, color: "#6b7280" };
   return (
     <span style={{ color, fontSize: 12, fontWeight: 500 }}>
-      <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: color, marginRight: 5, verticalAlign: "middle" }} />
+      <span
+        style={{
+          display: "inline-block",
+          width: 6,
+          height: 6,
+          borderRadius: "50%",
+          background: color,
+          marginRight: 5,
+          verticalAlign: "middle",
+        }}
+      />
       {label}
     </span>
   );
@@ -47,61 +59,131 @@ function TwilioStatus({ status }: { status: string }) {
 
 export default async function OrgsPage() {
   const orgs = await fetchOrgs();
+  const pending = orgs.filter((o) => o.approval_status === "pending");
+  const rest = orgs.filter((o) => o.approval_status !== "pending");
 
   return (
     <div className="pa-page">
       <div className="pa-page-header">
         <div>
           <h1 className="pa-page-title">Organisations</h1>
-          <p className="pa-page-sub">{orgs.length} client{orgs.length !== 1 ? "s" : ""} provisioned</p>
+          <p className="pa-page-sub">
+            {orgs.length} client{orgs.length !== 1 ? "s" : ""}
+            {pending.length > 0 && (
+              <span className="pa-pending-badge">{pending.length} pending approval</span>
+            )}
+          </p>
         </div>
         <Link href="/platform-admin/orgs/new" className="pa-btn-primary">
           New client
         </Link>
       </div>
 
-      {orgs.length === 0 ? (
+      {/* Pending approvals queue */}
+      {pending.length > 0 && (
+        <div className="pa-pending-section">
+          <div className="pa-section-label">
+            <span className="pa-dot-amber" />
+            Pending approval
+          </div>
+          <div className="pa-table-wrap">
+            <table className="pa-table">
+              <thead>
+                <tr>
+                  <th>Organisation</th>
+                  <th>Slug</th>
+                  <th>Members</th>
+                  <th>Seat limit</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pending.map((org) => (
+                  <tr key={org.id}>
+                    <td className="pa-td-name">{org.name}</td>
+                    <td className="pa-td-mono">{org.slug}</td>
+                    <td className="pa-td-num">{org.member_count}</td>
+                    <td className="pa-td-num">{org.seat_limit}</td>
+                    <td>
+                      <OrgApprovalActions orgId={org.id} orgName={org.name} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* All other orgs */}
+      {rest.length === 0 && pending.length === 0 ? (
         <div className="pa-empty">
           <p>No organisations yet.</p>
           <Link href="/platform-admin/orgs/new" className="pa-btn-primary">
             Create the first one
           </Link>
         </div>
-      ) : (
-        <div className="pa-table-wrap">
-          <table className="pa-table">
-            <thead>
-              <tr>
-                <th>Organisation</th>
-                <th>Slug</th>
-                <th>Members</th>
-                <th>Seat limit</th>
-                <th>Twilio</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orgs.map((org) => (
-                <tr key={org.id}>
-                  <td className="pa-td-name">{org.name}</td>
-                  <td className="pa-td-mono">{org.slug}</td>
-                  <td className="pa-td-num">{org.member_count}</td>
-                  <td className="pa-td-num">{org.seat_limit}</td>
-                  <td><TwilioStatus status={org.twilio_status} /></td>
-                  <td>
-                    <span className={`pa-pill ${org.is_active ? "pa-pill-active" : "pa-pill-inactive"}`}>
-                      {org.is_active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
+      ) : rest.length > 0 ? (
+        <div style={{ marginTop: pending.length > 0 ? 32 : 0 }}>
+          {pending.length > 0 && (
+            <div className="pa-section-label" style={{ marginBottom: 10 }}>
+              <span className="pa-dot-green" />
+              All organisations
+            </div>
+          )}
+          <div className="pa-table-wrap">
+            <table className="pa-table">
+              <thead>
+                <tr>
+                  <th>Organisation</th>
+                  <th>Slug</th>
+                  <th>Members</th>
+                  <th>Seat limit</th>
+                  <th>Twilio</th>
+                  <th>Status</th>
+                  <th>Approval</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rest.map((org) => (
+                  <tr key={org.id}>
+                    <td className="pa-td-name">{org.name}</td>
+                    <td className="pa-td-mono">{org.slug}</td>
+                    <td className="pa-td-num">{org.member_count}</td>
+                    <td className="pa-td-num">{org.seat_limit}</td>
+                    <td>
+                      <TwilioStatus status={org.twilio_status} />
+                    </td>
+                    <td>
+                      <span
+                        className={`pa-pill ${org.is_active ? "pa-pill-active" : "pa-pill-inactive"}`}
+                      >
+                        {org.is_active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={`pa-pill ${
+                          org.approval_status === "approved"
+                            ? "pa-pill-active"
+                            : org.approval_status === "rejected"
+                              ? "pa-pill-rejected"
+                              : "pa-pill-pending"
+                        }`}
+                      >
+                        {org.approval_status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      )}
+      ) : null}
 
       <style>{`
-        .pa-page { max-width: 920px; }
+        .pa-page { max-width: 960px; }
         .pa-page-header {
           display: flex;
           align-items: flex-start;
@@ -119,6 +201,40 @@ export default async function OrgsPage() {
           font-size: 13px;
           color: #6b7280;
           margin: 0;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        .pa-pending-badge {
+          display: inline-block;
+          background: rgba(245,158,11,0.15);
+          color: #f59e0b;
+          padding: 2px 8px;
+          border-radius: 20px;
+          font-size: 11px;
+          font-weight: 500;
+        }
+        .pa-pending-section {
+          margin-bottom: 8px;
+        }
+        .pa-section-label {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          font-size: 11px;
+          font-weight: 500;
+          text-transform: uppercase;
+          letter-spacing: 0.06em;
+          color: #6b7280;
+          margin-bottom: 10px;
+        }
+        .pa-dot-amber {
+          width: 7px; height: 7px; border-radius: 50%;
+          background: #f59e0b; flex-shrink: 0;
+        }
+        .pa-dot-green {
+          width: 7px; height: 7px; border-radius: 50%;
+          background: #10b981; flex-shrink: 0;
         }
         .pa-btn-primary {
           display: inline-block;
@@ -154,9 +270,7 @@ export default async function OrgsPage() {
           border-collapse: collapse;
           font-size: 13px;
         }
-        .pa-table thead tr {
-          border-bottom: 1px solid #1c2038;
-        }
+        .pa-table thead tr { border-bottom: 1px solid #1c2038; }
         .pa-table th {
           text-align: left;
           padding: 11px 16px;
@@ -187,8 +301,10 @@ export default async function OrgsPage() {
           font-weight: 500;
           letter-spacing: 0.02em;
         }
-        .pa-pill-active { background: rgba(16,185,129,0.12); color: #10b981; }
+        .pa-pill-active   { background: rgba(16,185,129,0.12); color: #10b981; }
         .pa-pill-inactive { background: rgba(107,114,128,0.15); color: #6b7280; }
+        .pa-pill-pending  { background: rgba(245,158,11,0.12); color: #f59e0b; }
+        .pa-pill-rejected { background: rgba(239,68,68,0.12); color: #ef4444; }
       `}</style>
     </div>
   );

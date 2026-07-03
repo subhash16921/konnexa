@@ -1,0 +1,56 @@
+name: Schedule — Stop DEV/SVT Postgres (off-hours)
+
+# 8 PM IST = 14:30 UTC, weekdays only
+on:
+  schedule:
+    - cron: '30 14 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      environments:
+        description: 'Environments to stop (comma-separated: dev,svt)'
+        required: false
+        default: 'dev,svt'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  stop-postgres:
+    strategy:
+      matrix:
+        env: [dev, svt]
+      fail-fast: false
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.env == 'dev' && 'DEV' || 'SVT' }}
+    steps:
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Stop Postgres
+        run: |
+          ENV="${{ matrix.env }}"
+          RG="rg-konnexa-${ENV}"
+          SERVER="psql-konnexa-${ENV}"
+          STATUS=$(az postgres flexible-server show -n "$SERVER" -g "$RG" \
+            --query "state" -o tsv 2>/dev/null || echo "NotFound")
+          if [ "$STATUS" = "Ready" ]; then
+            echo "Stopping $SERVER..."
+            az postgres flexible-server stop -n "$SERVER" -g "$RG"
+            echo "Stopped."
+          else
+            echo "Server is '$STATUS' — skipping."
+          fi
+
+      - name: Scale Container Apps to 0
+        run: |
+          ENV="${{ matrix.env }}"
+          RG="rg-konnexa-${ENV}"
+          for APP in konnexa-api konnexa-web; do
+            az containerapp update -n "$APP" -g "$RG" \
+              --min-replicas 0 --max-replicas 1 2>/dev/null || true
+          done
+          echo "Container Apps scaled to min=0."

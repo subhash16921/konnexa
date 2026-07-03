@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     twilio_from_number: str | None = None  # Twilio number used as outbound caller ID
     twilio_validate_webhooks: bool = False  # enable in production
 
+    # SendGrid — org approval email notifications
+    sendgrid_api_key: str | None = None
+    approval_notification_email: str = "subhash1692@gmail.com"
+    platform_admin_url: str = "https://app.getkonnexa.com/platform-admin"
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -36,6 +36,7 @@ from app.models.identity import (
     User,
 )
 from app.schemas.auth import OrgRead
+from app.services import email as email_service
 from app.services import twilio_provisioning
 
 log = logging.getLogger(__name__)
@@ -179,6 +180,7 @@ class OrgSummary(BaseModel):
     slug: str
     is_active: bool
     twilio_status: str
+    approval_status: str
     seat_limit: int
     member_count: int = 0
 
@@ -297,6 +299,7 @@ def list_orgs(
             slug=org.slug,
             is_active=org.is_active,
             twilio_status=org.twilio_status,
+            approval_status=org.approval_status,
             seat_limit=org.seat_limit,
             member_count=count,
         )
@@ -347,9 +350,8 @@ def create_org(
     )
     db.add(membership)
 
-    if twilio_provisioning.is_configured():
-        org.twilio_status = "provisioning"
-        background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
+    # Org starts in "pending" — Twilio provisioning only begins after owner approval.
+    org.approval_status = "pending"
 
     _audit(
         db,
@@ -368,11 +370,133 @@ def create_org(
     db.commit()
     db.refresh(org)
 
+    background_tasks.add_task(
+        email_service.send_org_approval_request,
+        org_name=org.name,
+        org_slug=org.slug,
+        org_id=str(org.id),
+        owner_email=user.email,
+        submitted_by=current.email,
+    )
+
     return OrgWithOwner(
         org=OrgRead.model_validate(org),
         owner_email=user.email,
         owner_user_id=str(user.id),
     )
+
+
+@router.post("/orgs/{org_id}/approve", response_model=OrgRead)
+def approve_org(
+    org_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    current: PlatformUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Organization:
+    """Approve a pending org and trigger Twilio provisioning. platform_admin only."""
+    import uuid as _uuid
+
+    try:
+        uid = _uuid.UUID(org_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid org ID"
+        ) from exc
+
+    org = db.get(Organization, uid)
+    if not org:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org not found")
+    if org.approval_status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Org is already '{org.approval_status}'",
+        )
+
+    org.approval_status = "approved"
+
+    if twilio_provisioning.is_configured():
+        org.twilio_status = "provisioning"
+        background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
+
+    owner_email = ""
+    membership = db.scalar(
+        select(Membership).where(Membership.organization_id == org.id, Membership.role == "owner")
+    )
+    if membership:
+        owner = db.get(User, membership.user_id)
+        owner_email = owner.email if owner else ""
+
+    _audit(
+        db,
+        current,
+        "approve_org",
+        request,
+        resource_type="organization",
+        resource_id=org_id,
+        meta={"org_name": org.name},
+    )
+    db.commit()
+    db.refresh(org)
+
+    background_tasks.add_task(
+        email_service.send_org_approved,
+        org_name=org.name,
+        owner_email=owner_email,
+    )
+    return org
+
+
+@router.post("/orgs/{org_id}/reject", response_model=OrgRead)
+def reject_org(
+    org_id: str,
+    request: Request,
+    current: PlatformUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Organization:
+    """Reject a pending org. platform_admin only."""
+    import uuid as _uuid
+
+    try:
+        uid = _uuid.UUID(org_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid org ID"
+        ) from exc
+
+    org = db.get(Organization, uid)
+    if not org:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org not found")
+    if org.approval_status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Org is already '{org.approval_status}'",
+        )
+
+    org.approval_status = "rejected"
+
+    owner_email = ""
+    membership = db.scalar(
+        select(Membership).where(Membership.organization_id == org.id, Membership.role == "owner")
+    )
+    if membership:
+        owner = db.get(User, membership.user_id)
+        owner_email = owner.email if owner else ""
+
+    _audit(
+        db,
+        current,
+        "reject_org",
+        request,
+        resource_type="organization",
+        resource_id=org_id,
+        meta={"org_name": org.name},
+    )
+    db.commit()
+    db.refresh(org)
+
+    email_service.send_org_rejected(org_name=org.name, owner_email=owner_email)
+    return org
 
 
 @router.patch("/orgs/{org_id}", response_model=OrgRead)
