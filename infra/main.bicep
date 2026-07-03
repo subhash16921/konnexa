@@ -149,7 +149,6 @@ module kv 'modules/keyVault.bicep' = {
     logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     // Purge protection is irreversible — keep DEV tear-down-able, protect SVT/PRD.
     enablePurgeProtection: environmentSuffix != 'dev'
-    softDeleteRetentionInDays: 7
     tags: defaultTags
   }
 }

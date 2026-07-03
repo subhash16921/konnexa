@@ -165,19 +165,21 @@ jobs:
 
           # Bicep binds the hostname with bindingType:Disabled (prerequisite for cert creation).
           # This step creates the managed cert and upgrades the binding to SniEnabled.
-          # `az containerapp ssl create` is idempotent: if the cert already exists in the
+          # `az containerapp hostname bind` is idempotent: if the cert already exists in the
           # environment it reuses it; re-running after a Bicep deploy that resets to Disabled
           # simply re-applies the SniEnabled binding using the existing cert.
+          # Cert issuance is async on Azure's side — HTTPS activates once Azure validates the
+          # CNAME and issues the certificate (typically 5-15 minutes after the command returns).
           bind_cert() {
             local app=$1 domain=$2
             echo "Binding cert for $domain on $app..."
-            az containerapp ssl create \
+            az containerapp hostname bind \
               --name "$app" -g "$RG" \
               --environment "$CAE" \
               --hostname "$domain" \
               --validation-method CNAME \
               -o none \
-              && echo "  ✅ $domain bound" \
+              && echo "  ✅ $domain cert binding initiated" \
               || echo "  ⚠️  $domain cert bind failed — check DNS propagation or try again"
           }
 
