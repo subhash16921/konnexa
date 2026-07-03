@@ -260,7 +260,9 @@ def bootstrap_platform_admin(
         db.refresh(user)
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already exists") from exc
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Email already exists"
+        ) from exc
 
     log.info("Bootstrap: first platform_admin created: %s", user.email)
     return user
