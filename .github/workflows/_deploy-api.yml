@@ -32,6 +32,32 @@ jobs:
           run_id: ${{ inputs.ci-run-id }}
           name: api-manifest
 
+      - name: Bootstrap Postgres Entra admin (first deploy)
+        run: |
+          RG=${{ inputs.resource-group }}
+          ENV_LABEL=$(echo "$RG" | sed 's/rg-konnexa-//')
+          SERVER="psql-konnexa-${ENV_LABEL}"
+          PGADMIN_NAME="id-konnexa-pgadmin-${ENV_LABEL}"
+
+          PGADMIN_OID=$(az identity show -g "$RG" -n "$PGADMIN_NAME" \
+            --query principalId -o tsv 2>/dev/null)
+          if [ -z "$PGADMIN_OID" ]; then
+            echo "pgadmin MI not found — skipping Entra admin bootstrap"; exit 0
+          fi
+
+          EXISTING=$(az postgres flexible-server ad-admin list -g "$RG" -s "$SERVER" \
+            --query "[?objectId=='$PGADMIN_OID'].objectId" -o tsv 2>/dev/null)
+          if [ -z "$EXISTING" ]; then
+            az postgres flexible-server ad-admin create \
+              -g "$RG" -s "$SERVER" \
+              --display-name "$PGADMIN_NAME" \
+              --object-id "$PGADMIN_OID" \
+              --type ServicePrincipal -o none
+            echo "Postgres Entra admin registered: $PGADMIN_NAME ($PGADMIN_OID)"
+          else
+            echo "Postgres Entra admin already registered"
+          fi
+
       - name: Run database migrations (Container Apps Job)
         run: |
           IMAGE=$(jq -r '.image' api-manifest.json)
