@@ -40,23 +40,25 @@ jobs:
           PGADMIN_NAME="id-konnexa-pgadmin-${ENV_LABEL}"
 
           PGADMIN_OID=$(az identity show -g "$RG" -n "$PGADMIN_NAME" \
-            --query principalId -o tsv 2>/dev/null)
+            --query principalId -o tsv 2>/dev/null || true)
           if [ -z "$PGADMIN_OID" ]; then
             echo "pgadmin MI not found — skipping Entra admin bootstrap"; exit 0
           fi
+          echo "pgadmin MI OID: $PGADMIN_OID"
 
-          EXISTING=$(az postgres flexible-server ad-admin list -g "$RG" -s "$SERVER" \
-            --query "[?objectId=='$PGADMIN_OID'].objectId" -o tsv 2>/dev/null)
-          if [ -z "$EXISTING" ]; then
-            az postgres flexible-server ad-admin create \
-              -g "$RG" -s "$SERVER" \
-              --display-name "$PGADMIN_NAME" \
-              --object-id "$PGADMIN_OID" \
-              --type ServicePrincipal -o none
-            echo "Postgres Entra admin registered: $PGADMIN_NAME ($PGADMIN_OID)"
-          else
-            echo "Postgres Entra admin already registered"
+          # list output: sid field holds the object-id. grep for OID to check if registered.
+          EXISTING=$(az postgres flexible-server ad-admin list \
+            -g "$RG" -s "$SERVER" -o tsv 2>/dev/null | grep -i "$PGADMIN_OID" || true)
+          if [ -n "$EXISTING" ]; then
+            echo "Postgres Entra admin already registered"; exit 0
           fi
+
+          az postgres flexible-server ad-admin create \
+            -g "$RG" -s "$SERVER" \
+            --display-name "$PGADMIN_NAME" \
+            --object-id "$PGADMIN_OID" \
+            -o none
+          echo "Postgres Entra admin registered: $PGADMIN_NAME"
 
       - name: Run database migrations (Container Apps Job)
         run: |
