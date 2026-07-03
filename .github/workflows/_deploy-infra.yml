@@ -150,3 +150,36 @@ jobs:
               webCustomDomain="$WEB_APP_DOMAIN" \
               apiCustomDomain="$API_APP_DOMAIN" \
               $IMG_PARAMS
+
+      - name: Bind custom domain certificates
+        run: |
+          ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
+          RG="rg-konnexa-${ENV_LABEL}"
+          CAE="cae-konnexa-${ENV_LABEL}"
+
+          case "$ENV_LABEL" in
+            prd) WEB_APP_DOMAIN="app.getkonnexa.com";     API_APP_DOMAIN="api.getkonnexa.com" ;;
+            svt) WEB_APP_DOMAIN="svt.app.getkonnexa.com"; API_APP_DOMAIN="svt.api.getkonnexa.com" ;;
+            *)   WEB_APP_DOMAIN="dev.app.getkonnexa.com"; API_APP_DOMAIN="dev.api.getkonnexa.com" ;;
+          esac
+
+          # Bicep binds the hostname with bindingType:Disabled (prerequisite for cert creation).
+          # This step creates the managed cert and upgrades the binding to SniEnabled.
+          # `az containerapp ssl create` is idempotent: if the cert already exists in the
+          # environment it reuses it; re-running after a Bicep deploy that resets to Disabled
+          # simply re-applies the SniEnabled binding using the existing cert.
+          bind_cert() {
+            local app=$1 domain=$2
+            echo "Binding cert for $domain on $app..."
+            az containerapp ssl create \
+              --name "$app" -g "$RG" \
+              --environment "$CAE" \
+              --hostname "$domain" \
+              --validation-method CNAME \
+              -o none \
+              && echo "  ✅ $domain bound" \
+              || echo "  ⚠️  $domain cert bind failed — check DNS propagation or try again"
+          }
+
+          bind_cert konnexa-web "$WEB_APP_DOMAIN"
+          bind_cert konnexa-api "$API_APP_DOMAIN"
