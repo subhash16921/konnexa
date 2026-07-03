@@ -64,7 +64,7 @@ def test_me_returns_user(client):
     assert r.status_code == 200
     data = r.json()
     assert data["email"] == REGISTER_PAYLOAD["email"]
-    assert data["role"] == "admin"
+    assert data["role"] == "owner"
 
 
 def test_me_rejects_bad_token(client):

@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import logging
+import urllib.parse
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.db.session import get_db
+from app.models.identity import Organization
+from app.models.messaging import ChannelAccount
+from app.services import twilio_numbers
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/numbers", tags=["numbers"])
+
+
+class AssignNumberRequest(BaseModel):
+    phone_number: str = Field(min_length=5, max_length=20, description="E.164, e.g. +16168982171")
+    channel_types: list[str] = Field(default_factory=lambda: list(twilio_numbers.DEFAULT_CHANNELS))
+
+
+class AssignNumberResponse(BaseModel):
+    phone_number: str
+    channel_types: list[str]
+    sms_webhook: str
+    voice_webhook: str
+
+
+class PhoneNumberEntry(BaseModel):
+    phone_number: str
+    channel_types: list[str]
+    status: str
+
+
+class PhoneNumberListResponse(BaseModel):
+    items: list[PhoneNumberEntry]
+    sms_webhook: str
+    voice_webhook: str
+
+
+@router.get("", response_model=PhoneNumberListResponse)
+def list_numbers(
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PhoneNumberListResponse:
+    """List all phone numbers assigned to the caller's org."""
+    _user, membership = current
+
+    rows = db.scalars(
+        select(ChannelAccount).where(
+            ChannelAccount.organization_id == membership.organization_id,
+        )
+    ).all()
+
+    # Group by phone number (provider_account_id)
+    grouped: dict[str, PhoneNumberEntry] = {}
+    for row in rows:
+        num = row.provider_account_id
+        if num not in grouped:
+            grouped[num] = PhoneNumberEntry(
+                phone_number=num,
+                channel_types=[],
+                status=row.status,
+            )
+        grouped[num].channel_types.append(row.channel_type)
+        # A number is active if any channel is active
+        if row.status == "active":
+            grouped[num].status = "active"
+
+    urls = twilio_numbers.webhook_urls()
+    return PhoneNumberListResponse(
+        items=list(grouped.values()),
+        sms_webhook=urls.sms,
+        voice_webhook=urls.voice,
+    )
+
+
+@router.post("/assign", response_model=AssignNumberResponse, status_code=201)
+def assign_number(
+    payload: AssignNumberRequest,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AssignNumberResponse:
+    """Admin-only: assign an owned Twilio number to the caller's org."""
+    _user, membership = current
+    if membership.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
+
+    org = db.get(Organization, membership.organization_id)
+    if org is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+
+    try:
+        twilio_numbers.assign_number_to_org(
+            db,
+            org=org,
+            phone_number=payload.phone_number,
+            channel_types=tuple(payload.channel_types),
+        )
+    except twilio_numbers.NumberAssignmentError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    urls = twilio_numbers.webhook_urls()
+    return AssignNumberResponse(
+        phone_number=payload.phone_number,
+        channel_types=payload.channel_types,
+        sms_webhook=urls.sms,
+        voice_webhook=urls.voice,
+    )
+
+
+@router.delete("/{phone_number}", status_code=204)
+def remove_number(
+    phone_number: str,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Admin-only: deactivate all channel accounts for this phone number."""
+    _user, membership = current
+    if membership.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
+
+    # phone_number may arrive URL-encoded (e.g. %2B44...)
+    decoded = urllib.parse.unquote(phone_number)
+
+    rows = db.scalars(
+        select(ChannelAccount).where(
+            ChannelAccount.organization_id == membership.organization_id,
+            ChannelAccount.provider_account_id == decoded,
+        )
+    ).all()
+
+    if not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Number not found")
+
+    for row in rows:
+        row.status = "inactive"
+    db.commit()
+    log.info("Deactivated number %s for org %s", decoded, membership.organization_id)

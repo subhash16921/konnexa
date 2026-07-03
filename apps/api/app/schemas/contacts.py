@@ -5,6 +5,7 @@ import uuid
 from pydantic import BaseModel, Field
 
 from app.schemas.common import Timestamped
+from app.schemas.tags import TagRead
 
 
 class ContactChannelRead(Timestamped):
@@ -25,6 +26,26 @@ class ContactCreate(BaseModel):
     whatsapp_number: str | None = Field(default=None, max_length=40)
 
 
+class ContactUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=180)
+    given_name: str | None = Field(default=None, max_length=100)
+    family_name: str | None = Field(default=None, max_length=100)
+    lifecycle_stage: str | None = None
+    source: str | None = Field(default=None, max_length=80)
+    consent_status: str | None = None
+
+
+class ContactChannelCreate(BaseModel):
+    channel_type: str = Field(pattern="^(voice|sms|whatsapp)$")
+    channel_value: str = Field(min_length=1, max_length=180)
+    is_primary: bool = False
+
+
+class ContactChannelUpdate(BaseModel):
+    channel_value: str | None = Field(default=None, min_length=1, max_length=180)
+    is_primary: bool | None = None
+
+
 class ContactRead(Timestamped):
     organization_id: uuid.UUID
     display_name: str
@@ -34,3 +55,4 @@ class ContactRead(Timestamped):
     source: str | None = None
     consent_status: str
     channels: list[ContactChannelRead] = Field(default_factory=list)
+    tags: list[TagRead] = Field(default_factory=list)

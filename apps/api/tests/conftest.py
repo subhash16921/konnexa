@@ -29,6 +29,13 @@ def engine():
     eng = create_engine(TEST_DB_URL, pool_pre_ping=True)
     Base.metadata.drop_all(eng)
     Base.metadata.create_all(eng)
+    # Webhook handlers (and other background paths) open their own session via
+    # SessionLocal() rather than the get_db dependency, so the dependency override
+    # doesn't reach them. Bind SessionLocal to the test engine so those writes land
+    # in the test schema instead of the real app database.
+    from app.db import session as _db_session
+
+    _db_session.SessionLocal.configure(bind=eng)
     yield eng
     Base.metadata.drop_all(eng)
 
@@ -39,6 +46,20 @@ def disable_rate_limiting():
     limiter.enabled = False
     yield
     limiter.enabled = True
+
+
+@pytest.fixture(autouse=True)
+def _no_live_twilio(monkeypatch):
+    """Ensure tests never trigger real Twilio provisioning.
+
+    A local .env can carry real Twilio creds; without this, register's async
+    provisioning background task would run against the non-test SessionLocal.
+    Tests that exercise provisioning mock the Twilio client directly.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "twilio_account_sid", None)
+    monkeypatch.setattr(settings, "twilio_auth_token", None)
 
 
 @pytest.fixture(autouse=True)
@@ -68,6 +89,7 @@ def org(db):
 @pytest.fixture
 def client(db, org):
     """TestClient with get_db overridden to use the test session."""
+
     def _get_db_override():
         yield db
 

@@ -33,6 +33,10 @@ class CallRead(Timestamped):
     started_at: datetime | None = None
     answered_at: datetime | None = None
     ended_at: datetime | None = None
+    disposition: str | None = None
+    notes: str | None = None
+    contact_name: str | None = None
+    agent_user_id: uuid.UUID | None = None
 
 
 class CallStatusUpdate(BaseModel):
@@ -41,4 +45,3 @@ class CallStatusUpdate(BaseModel):
     recording_url: str | None = None
     recording_sid: str | None = None
     ended_at: datetime | None = None
-

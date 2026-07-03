@@ -18,6 +18,14 @@ class TemplateCreate(BaseModel):
     variables: dict = Field(default_factory=dict)
 
 
+class TemplateUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    body: str | None = Field(default=None, min_length=1)
+    language: str | None = None
+    provider_template_name: str | None = None
+    variables: dict | None = None
+
+
 class TemplateRead(Timestamped):
     organization_id: uuid.UUID
     name: str

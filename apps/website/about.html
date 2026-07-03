@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>About Us — Konnexa</title>
+  <meta name="description" content="Konnexa is building the communications platform modern businesses actually want to use.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css">
+  <style>
+    .about-hero { padding: 80px 0; }
+    .about-hero h1 { max-width: 720px; margin-bottom: 20px; }
+    .about-hero p  { font-size: 1.1rem; max-width: 620px; line-height: 1.8; }
+    .mission-block {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+      padding: 32px 36px;
+      margin: 48px 0;
+    }
+    .mission-block p { font-size: 1.15rem; color: var(--text); line-height: 1.7; font-style: italic; }
+    .values { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .value-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 28px; }
+    .value-num { font-size: 2rem; font-weight: 800; color: var(--accent); opacity: 0.4; line-height: 1; margin-bottom: 12px; }
+    .value-card h3 { font-size: 1rem; margin-bottom: 10px; }
+    .value-card p { font-size: 13.5px; line-height: 1.7; }
+    @media (max-width: 900px) { .values { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="container">
+    <div class="nav-inner">
+      <a href="/index.html" class="nav-logo"><div class="nav-logo-mark">K</div>Konnexa</a>
+      <div class="nav-links">
+        <a href="/features.html">Features</a>
+        <a href="/pricing.html">Pricing</a>
+        <a href="/about.html" class="active">About</a>
+        <a href="/contact.html">Contact</a>
+      </div>
+      <div class="nav-cta">
+        <a href="https://app.getkonnexa.com/login" class="btn btn-ghost">Sign in</a>
+        <a href="/contact.html" class="btn btn-primary">Book a demo</a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<section class="about-hero">
+  <div class="container">
+    <div class="eyebrow">Our story</div>
+    <h1>We built the platform we<br>wished existed</h1>
+    <p>Most businesses today manage customer conversations across a pile of disconnected tools — WhatsApp on a personal phone, a separate call centre system, and SMS through yet another provider. The customer experience suffers. Agents are frustrated. Managers have no visibility.</p>
+
+    <div class="mission-block">
+      <p>"Every business deserves a single place where every customer conversation — regardless of channel — is visible, manageable, and measurable."</p>
+    </div>
+
+    <p>Konnexa is that place. We built a unified communications platform that connects Voice, WhatsApp, and SMS into one shared workspace — with a CRM, campaign tools, and analytics included. No fragmentation. No missed messages. No blind spots.</p>
+  </div>
+</section>
+
+<hr class="divider">
+
+<section class="section">
+  <div class="container">
+    <div class="section-head" style="text-align:left;margin:0 0 48px">
+      <div class="eyebrow">What we stand for</div>
+      <h2>Built on three principles</h2>
+    </div>
+    <div class="values">
+      <div class="value-card">
+        <div class="value-num">01</div>
+        <h3>Simplicity over features</h3>
+        <p>We'd rather have ten things that work perfectly than a hundred that need a manual. Every feature ships only when it's ready to be the best in its class.</p>
+      </div>
+      <div class="value-card">
+        <div class="value-num">02</div>
+        <h3>Reliability, not just uptime</h3>
+        <p>A message that fails to send or a call that drops is a broken promise to your customer. We treat reliability as a product requirement, not an infrastructure concern.</p>
+      </div>
+      <div class="value-card">
+        <div class="value-num">03</div>
+        <h3>Honesty with customers</h3>
+        <p>We'll tell you when Konnexa isn't the right fit. We'll tell you when something breaks. We'll tell you what we're building next. Transparent by default.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="divider">
+
+<!-- CTA -->
+<section class="section">
+  <div class="container">
+    <div class="cta-section">
+      <h2>Want to see it for yourself?</h2>
+      <p>Book a 30-minute demo — we'll connect your channels live on the call.</p>
+      <div class="ctas">
+        <a href="/contact.html" class="btn btn-primary btn-lg">Book a demo</a>
+        <a href="/pricing.html" class="btn btn-outline btn-lg">See pricing</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand"><a href="/index.html" class="nav-logo"><div class="nav-logo-mark">K</div>Konnexa</a><p>Multi-channel communications platform for modern business teams.</p></div>
+      <div class="footer-col"><h4>Product</h4><a href="/features.html">Features</a><a href="/pricing.html">Pricing</a><a href="/contact.html">Book a demo</a></div>
+      <div class="footer-col"><h4>Company</h4><a href="/about.html">About us</a><a href="/contact.html">Contact</a></div>
+      <div class="footer-col"><h4>Legal</h4><a href="/privacy.html">Privacy policy</a><a href="/terms.html">Terms of service</a></div>
+    </div>
+    <hr class="divider" style="margin-bottom:24px">
+    <div class="footer-bottom"><span>© 2026 Konnexa. All rights reserved.</span><div class="footer-legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></div></div>
+  </div>
+</footer>
+
+</body>
+</html>

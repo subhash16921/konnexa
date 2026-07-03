@@ -31,11 +31,12 @@ class MeResponse(BaseModel):
     full_name: str
     organization_id: str
     role: str
+    billing_access: bool = False
 
 
 class InviteCreate(BaseModel):
     email: EmailStr
-    role: str = Field(default="staff", pattern=r"^(admin|staff)$")
+    role: str = Field(default="agent", pattern=r"^(admin|supervisor|agent|viewer)$")
 
 
 class InviteRead(BaseModel):
@@ -50,7 +51,8 @@ class InviteRead(BaseModel):
 
 
 class InviteDetails(BaseModel):
-    """Public details returned when a staff member opens their invite link."""
+    """Public details returned when a member opens their invite link."""
+
     invite_id: uuid.UUID
     org_name: str
     email: str
@@ -64,9 +66,34 @@ class AcceptInviteRequest(BaseModel):
 
 
 class MemberRead(BaseModel):
-    id: str          # membership id
+    id: str  # membership id
     user_id: str
     email: str
     full_name: str
     role: str
     status: str
+    billing_access: bool = False
+
+
+class MemberUpdate(BaseModel):
+    role: str | None = Field(default=None, pattern=r"^(admin|supervisor|agent|viewer)$")
+    status: str | None = Field(default=None, pattern=r"^(active|inactive)$")
+    billing_access: bool | None = None
+
+
+class OrgRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    timezone: str
+    seat_limit: int
+    is_active: bool
+    twilio_status: str
+
+    model_config = {"from_attributes": True}
+
+
+class OrgUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    timezone: str | None = Field(default=None, max_length=80)
+    seat_limit: int | None = Field(default=None, ge=1, le=500)

@@ -2,16 +2,29 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 export function middleware(req: NextRequest) {
-  const token = req.cookies.get("token");
   const { pathname } = req.nextUrl;
 
-  // Auth pages — let through regardless
+  // ── Platform admin section (separate identity plane) ──────────────────────
+  if (pathname.startsWith("/platform-admin")) {
+    if (pathname === "/platform-admin/login") return NextResponse.next();
+
+    const platformToken = req.cookies.get("platform_token");
+    if (!platformToken) {
+      const loginUrl = req.nextUrl.clone();
+      loginUrl.pathname = "/platform-admin/login";
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
+  // ── Customer-facing app ───────────────────────────────────────────────────
   if (
     pathname.startsWith("/login") ||
     pathname.startsWith("/register") ||
     pathname.startsWith("/invite")
   ) return NextResponse.next();
 
+  const token = req.cookies.get("token");
   if (!token) {
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = "/login";

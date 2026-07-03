@@ -13,10 +13,11 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.core.config import settings
 from app.core.redis import get_redis
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, set_org_context, system_db_session
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.dialler import CampaignCall, CampaignSession
+from app.models.identity import Membership
 from app.models.messaging import ChannelAccount, Conversation, Message
 from app.models.ops import WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient
@@ -24,13 +25,12 @@ from app.schemas.webhooks import WebhookAccepted
 from app.services import twilio as twilio_svc
 from app.services.dialler import (
     ACW_KEY,
-    AgentStatus,
     STATS_KEY,
+    AgentStatus,
+    _publish,
     agent_state_set,
     dial_next,
-    _publish,
 )
-from app.services import twilio as _twilio_svc  # aliased to avoid collision
 
 log = logging.getLogger(__name__)
 
@@ -150,13 +150,21 @@ def _validate_signature(request: Request, form: dict) -> bool:
     if not settings.twilio_validate_webhooks:
         return True
     signature = request.headers.get("X-Twilio-Signature", "")
-    url = str(request.url)
-    return twilio_svc.validate_webhook_signature(url, form, signature)
+    # Container Apps terminates TLS; request.url shows the internal http:// scheme,
+    # which would break the HMAC check. Reconstruct the public URL from api_base_url.
+    base = settings.api_base_url.rstrip("/")
+    path = str(request.url.path)
+    url = base + path + (f"?{request.url.query}" if request.url.query else "")
+    # AccountSid in the payload tells us whether this is a subaccount webhook;
+    # pass it so validation uses the correct per-subaccount auth token from Key Vault.
+    account_sid = form.get("AccountSid") or None
+    return twilio_svc.validate_webhook_signature(url, form, signature, account_sid=account_sid)
 
 
 # ---------------------------------------------------------------------------
 # Twilio — inbound SMS and WhatsApp
 # ---------------------------------------------------------------------------
+
 
 @router.post("/twilio", status_code=204)
 async def twilio_messaging(request: Request) -> Response:
@@ -182,13 +190,16 @@ async def twilio_messaging(request: Request) -> Response:
     to_number = raw_to.replace("whatsapp:", "")
 
     with SessionLocal() as db:
+        # channel_accounts SELECT is unrestricted (migration 202606290003) so this
+        # lookup works without org context — it resolves which org owns the number.
         account = _lookup_channel_account(db, to_number)
         if not account:
-            log.warning(
-                "No channel account for number %s — webhook ignored", to_number)
+            log.warning("No channel account for number %s — webhook ignored", to_number)
             return Response(status_code=204)
 
         org_id = account.organization_id
+        # Set RLS context before any write to tenant-scoped tables.
+        set_org_context(db, org_id)
 
         event = _store_webhook(
             db,
@@ -228,6 +239,13 @@ async def twilio_messaging(request: Request) -> Response:
         conv.last_message_at = datetime.now(UTC)
         db.commit()
 
+    try:
+        import json as _json
+
+        get_redis().publish(f"org:{org_id}:conversations", _json.dumps({"type": "update"}))
+    except Exception:  # noqa: BLE001
+        pass
+
     return Response(status_code=204)
 
 
@@ -235,18 +253,31 @@ async def twilio_messaging(request: Request) -> Response:
 # Twilio — inbound voice call
 # ---------------------------------------------------------------------------
 
-_INBOUND_CALL_TWIML = """\
-<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Say voice="Polly.Joanna">
-    Thank you for calling. Please hold while we connect you to an agent.
-  </Say>
-  <Pause length="30"/>
-  <Say voice="Polly.Joanna">
-    We were unable to connect your call. Please try again later. Goodbye.
-  </Say>
-  <Hangup/>
-</Response>"""
+CALLS_CH = "org:{}:calls"
+
+
+def _publish_call_update(org_id, call: Call) -> None:
+    """Push a call update to the org's Redis pub/sub channel. Best-effort."""
+    try:
+        payload = {
+            "id": str(call.id),
+            "direction": call.direction,
+            "call_type": call.call_type,
+            "status": call.status,
+            "from_number": call.from_number,
+            "to_number": call.to_number,
+            "duration_seconds": call.duration_seconds,
+            "started_at": call.started_at.isoformat() if call.started_at else None,
+            "ended_at": call.ended_at.isoformat() if call.ended_at else None,
+            "twilio_call_sid": call.twilio_call_sid,
+            "disposition": call.disposition,
+            "notes": None,
+        }
+        import json as _json
+
+        get_redis().publish(CALLS_CH.format(org_id), _json.dumps(payload))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @router.post("/twilio/voice", response_class=PlainTextResponse)
@@ -264,9 +295,9 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
     call_sid: str = form.get("CallSid") or str(uuid4())
     from_number: str = form.get("From", "")
     to_number: str = form.get("To", "")
-    call_status: str = form.get("CallStatus", "ringing")
 
     with SessionLocal() as db:
+        # channel_accounts SELECT is unrestricted (migration 202606290003).
         account = _lookup_channel_account(db, to_number)
         org_id = account.organization_id if account else None
 
@@ -278,34 +309,66 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
             organization_id=org_id,
         )
         if event is None:
-            return PlainTextResponse(_INBOUND_CALL_TWIML, media_type="text/xml")
+            response = VoiceResponse()
+            response.say("We were unable to process your call. Please try again later.")
+            response.hangup()
+            return PlainTextResponse(str(response), media_type="text/xml")
 
         if org_id:
+            # Set RLS context before writing to tenant-scoped tables.
+            set_org_context(db, org_id)
             contact = _find_or_create_contact(
                 db, organization_id=org_id, channel_type="voice", channel_value=from_number
             )
-            db.add(
-                Call(
-                    organization_id=org_id,
-                    contact_id=contact.id,
-                    channel_account_id=account.id if account else None,
-                    direction="inbound",
-                    call_type="pstn",
-                    status=call_status,
-                    from_number=from_number,
-                    to_number=to_number,
-                    twilio_call_sid=call_sid,
-                    started_at=datetime.now(UTC),
-                )
+            call = Call(
+                organization_id=org_id,
+                contact_id=contact.id,
+                channel_account_id=account.id if account else None,
+                direction="inbound",
+                call_type="pstn",
+                status="ringing",
+                from_number=from_number,
+                to_number=to_number,
+                twilio_call_sid=call_sid,
+                started_at=datetime.now(UTC),
             )
+            db.add(call)
             db.commit()
+            set_org_context(db, org_id)
+            db.refresh(call)
+            _publish_call_update(org_id, call)
 
-    return PlainTextResponse(_INBOUND_CALL_TWIML, media_type="text/xml")
+            # Find an available agent to route to
+            membership = db.scalars(
+                select(Membership).where(
+                    Membership.organization_id == org_id,
+                    Membership.status == "active",
+                    Membership.availability_status == "available",
+                )
+            ).first()
+
+            response = VoiceResponse()
+            if membership:
+                action_url = f"/v1/voice/twiml/inbound/complete?org_id={org_id}"
+                dial = Dial(answer_on_bridge=True, action=action_url, method="POST")
+                dial.client(str(membership.user_id))
+                response.append(dial)
+            else:
+                response.say("All agents are currently unavailable. Please try again later.")
+                response.hangup()
+            return PlainTextResponse(str(response), media_type="text/xml")
+
+    # No matching channel account — reject gracefully
+    response = VoiceResponse()
+    response.say("This number is not in service.")
+    response.hangup()
+    return PlainTextResponse(str(response), media_type="text/xml")
 
 
 # ---------------------------------------------------------------------------
 # Twilio — status callbacks (call and message)
 # ---------------------------------------------------------------------------
+
 
 @router.post("/twilio/status", status_code=204)
 async def twilio_status_callback(request: Request) -> Response:
@@ -320,11 +383,30 @@ async def twilio_status_callback(request: Request) -> Response:
     message_sid: str | None = form.get("MessageSid")
     message_status: str | None = form.get("MessageStatus")
 
+    def _resolve_org(db, to_num: str, from_num: str) -> None:
+        """Set RLS context by looking up the org from either the To or From number.
+        channel_accounts SELECT is unrestricted (migration 202606290003)."""
+        acct = (
+            db.scalars(
+                select(ChannelAccount).where(
+                    ChannelAccount.provider_account_id == to_num,
+                    ChannelAccount.status == "active",
+                )
+            ).first()
+            or db.scalars(
+                select(ChannelAccount).where(
+                    ChannelAccount.provider_account_id == from_num,
+                    ChannelAccount.status == "active",
+                )
+            ).first()
+        )
+        if acct:
+            set_org_context(db, acct.organization_id)
+
     with SessionLocal() as db:
         if call_sid and call_status:
-            call = db.scalars(
-                select(Call).where(Call.twilio_call_sid == call_sid)
-            ).first()
+            _resolve_org(db, form.get("To", ""), form.get("From", ""))
+            call = db.scalars(select(Call).where(Call.twilio_call_sid == call_sid)).first()
             if call:
                 call.status = call_status
                 duration_raw = form.get("CallDuration")
@@ -335,9 +417,9 @@ async def twilio_status_callback(request: Request) -> Response:
                 db.commit()
 
         elif message_sid and message_status:
+            _resolve_org(db, form.get("To", ""), form.get("From", ""))
             msg = db.scalars(
-                select(Message).where(
-                    Message.provider_message_id == message_sid)
+                select(Message).where(Message.provider_message_id == message_sid)
             ).first()
             if msg:
                 msg.status = message_status
@@ -349,6 +431,7 @@ async def twilio_status_callback(request: Request) -> Response:
 # ---------------------------------------------------------------------------
 # Twilio — power dialler webhooks
 # ---------------------------------------------------------------------------
+
 
 @router.post("/twilio/dialler/twiml/{campaign_call_id}", response_class=PlainTextResponse)
 async def dialler_twiml(
@@ -370,8 +453,8 @@ async def dialler_twiml(
     dial.conference(
         conference_name,
         start_conference_on_enter=True,
-        end_conference_on_exit=True,   # contact hanging up ends the call
-        wait_url="",                   # silence while waiting for agent
+        end_conference_on_exit=True,  # contact hanging up ends the call
+        wait_url="",  # silence while waiting for agent
         muted=False,
         record="record-from-start" if settings.twilio_validate_webhooks else "do-not-record",
         status_callback=f"{base}/v1/webhooks/twilio/dialler/conference-status",
@@ -428,14 +511,17 @@ async def dialler_status_callback(request: Request) -> Response:
             return Response(status_code=204)
 
         campaign_call_id = uuid.UUID(meta["campaign_call_id"])
-        session_id       = uuid.UUID(meta["session_id"])
-        org_id           = uuid.UUID(meta["org_id"])
-        recipient_id     = uuid.UUID(meta["recipient_id"])
+        session_id = uuid.UUID(meta["session_id"])
+        org_id = uuid.UUID(meta["org_id"])
+        recipient_id = uuid.UUID(meta["recipient_id"])
+
+        # Set RLS context — org_id is known from the dialler Redis metadata.
+        set_org_context(db, org_id)
 
         campaign_call = db.get(CampaignCall, campaign_call_id)
-        session       = db.get(CampaignSession, session_id)
-        recipient     = db.get(CampaignRecipient, recipient_id)
-        campaign      = db.get(Campaign, campaign_call.campaign_id) if campaign_call else None
+        session = db.get(CampaignSession, session_id)
+        recipient = db.get(CampaignRecipient, recipient_id)
+        campaign = db.get(Campaign, campaign_call.campaign_id) if campaign_call else None
 
         if not campaign_call or not session:
             return Response(status_code=204)
@@ -450,9 +536,7 @@ async def dialler_status_callback(request: Request) -> Response:
 
         if call_status == "in-progress":
             # Create the Call record and link it
-            existing_call = db.scalar(
-                select(Call).where(Call.twilio_call_sid == call_sid)
-            )
+            existing_call = db.scalar(select(Call).where(Call.twilio_call_sid == call_sid))
             if not existing_call:
                 contact_id = recipient.contact_id if recipient else None
                 call = Call(
@@ -466,7 +550,6 @@ async def dialler_status_callback(request: Request) -> Response:
                     to_number=form.get("To"),
                     started_at=datetime.now(UTC),
                     agent_user_id=session.agent_user_id,
-                    campaign_call_id=campaign_call_id,
                     conference_sid=form.get("ConferenceSid"),
                     payload=form,
                 )
@@ -486,12 +569,16 @@ async def dialler_status_callback(request: Request) -> Response:
             )
             r.hincrby(STATS_KEY.format(session.campaign_id), "connected", 1)
 
-            _publish(r, org_id, {
-                "type":       "call_started",
-                "agent_id":   str(session.agent_user_id),
-                "call_sid":   call_sid,
-                "campaign_id": str(session.campaign_id),
-            })
+            _publish(
+                r,
+                org_id,
+                {
+                    "type": "call_started",
+                    "agent_id": str(session.agent_user_id),
+                    "call_sid": call_sid,
+                    "campaign_id": str(session.campaign_id),
+                },
+            )
 
         elif call_status in ("completed", "no-answer", "busy", "failed", "canceled"):
             # Update the Call record
@@ -506,7 +593,7 @@ async def dialler_status_callback(request: Request) -> Response:
             acw_timeout = campaign.acw_timeout_seconds if campaign else 30
 
             # Start ACW timer — expiry will trigger dial_next via worker (B9)
-            r.set(ACW_KEY.format(campaign_call_id), "1", ex=acw_timeout)
+            r.set(ACW_KEY.format(org_id, campaign_call_id), "1", ex=acw_timeout)
 
             agent_state_set(
                 r,
@@ -516,13 +603,17 @@ async def dialler_status_callback(request: Request) -> Response:
             )
 
             duration = int(form.get("CallDuration", 0) or 0)
-            _publish(r, org_id, {
-                "type":             "call_ended",
-                "agent_id":         str(session.agent_user_id),
-                "call_status":      call_status,
-                "duration_seconds": duration,
-                "campaign_id":      str(session.campaign_id),
-            })
+            _publish(
+                r,
+                org_id,
+                {
+                    "type": "call_ended",
+                    "agent_id": str(session.agent_user_id),
+                    "call_status": call_status,
+                    "duration_seconds": duration,
+                    "campaign_id": str(session.campaign_id),
+                },
+            )
 
             # Clean up the Twilio-SID lookup key now that the call is done
             r.delete(meta_key)
@@ -540,10 +631,15 @@ async def dialler_amd_callback(request: Request) -> Response:
     On human detection: no action — status callback drives normal ACW flow.
     """
     form = dict(await request.form())
-    call_sid    = form.get("CallSid", "")
+    call_sid = form.get("CallSid", "")
     answered_by = form.get("AnsweredBy", "")  # human | machine_end_beep | machine_end_silence | ...
 
-    MACHINE_OUTCOMES = {"machine_end_beep", "machine_end_silence", "machine_end_other", "machine_start"}
+    MACHINE_OUTCOMES = {
+        "machine_end_beep",
+        "machine_end_silence",
+        "machine_end_other",
+        "machine_start",
+    }
 
     if answered_by not in MACHINE_OUTCOMES:
         return Response(status_code=204)
@@ -554,12 +650,12 @@ async def dialler_amd_callback(request: Request) -> Response:
         return Response(status_code=204)
 
     campaign_call_id = uuid.UUID(meta["campaign_call_id"])
-    session_id       = uuid.UUID(meta["session_id"])
-    org_id           = uuid.UUID(meta["org_id"])
+    session_id = uuid.UUID(meta["session_id"])
+    org_id = uuid.UUID(meta["org_id"])
 
-    with SessionLocal() as db:
+    with system_db_session(org_id) as db:
         campaign_call = db.get(CampaignCall, campaign_call_id)
-        session       = db.get(CampaignSession, session_id)
+        session = db.get(CampaignSession, session_id)
 
         if not campaign_call or not session:
             return Response(status_code=204)
@@ -580,9 +676,8 @@ async def dialler_amd_callback(request: Request) -> Response:
             if call:
                 try:
                     from twilio.rest import Client
-                    client = Client(
-                        settings.twilio_account_sid, settings.twilio_auth_token
-                    )
+
+                    client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
                     # Update the call's TwiML to play voicemail then hang up
                     response = VoiceResponse()
                     response.play(campaign.voicemail_recording_url)
@@ -598,7 +693,10 @@ async def dialler_amd_callback(request: Request) -> Response:
 
         # Remove inflight guard
         from app.services.dialler import INFLIGHT_KEY
-        r.srem(INFLIGHT_KEY.format(campaign_call.campaign_id), str(campaign_call.campaign_recipient_id))
+
+        r.srem(
+            INFLIGHT_KEY.format(campaign_call.campaign_id), str(campaign_call.campaign_recipient_id)
+        )
 
         agent_state_set(r, session.agent_user_id, status=AgentStatus.idle.value)
 
@@ -618,7 +716,7 @@ async def dialler_conference_status(request: Request) -> Response:
     so it can be stored for supervisor monitoring.
     """
     form = dict(await request.form())
-    event          = form.get("StatusCallbackEvent", "")
+    event = form.get("StatusCallbackEvent", "")
     conference_sid = form.get("ConferenceSid", "")
     conference_name = form.get("FriendlyName", "")
 
@@ -633,7 +731,13 @@ async def dialler_conference_status(request: Request) -> Response:
 
     # On conference-start or first participant join, store the ConferenceSid on the Call record
     if event in ("conference-start", "participant-join"):
-        with SessionLocal() as db:
+        # Resolve org_id from the participant CallSid via the dialler Redis metadata.
+        participant_call_sid = form.get("CallSid", "")
+        r = get_redis()
+        meta = r.hgetall(f"dialler:twilio:{participant_call_sid}") if participant_call_sid else {}
+        org_id = uuid.UUID(meta["org_id"]) if meta.get("org_id") else None
+
+        with system_db_session(org_id) as db:
             campaign_call = db.get(CampaignCall, campaign_call_id)
             if campaign_call and campaign_call.call_id:
                 call = db.get(Call, campaign_call.call_id)
@@ -648,12 +752,12 @@ async def dialler_conference_status(request: Request) -> Response:
 # Generic webhook fallback (non-Twilio providers)
 # ---------------------------------------------------------------------------
 
+
 @router.post("/{provider}", response_model=WebhookAccepted, status_code=202)
 async def receive_webhook(provider: str, request: Request) -> WebhookAccepted:
     payload = await request.json()
     provider_event_id = str(
-        payload.get("id") or payload.get(
-            "event_id") or payload.get("message_id") or uuid4()
+        payload.get("id") or payload.get("event_id") or payload.get("message_id") or uuid4()
     )
     event_type = str(payload.get("type") or payload.get("event") or "unknown")
 
@@ -666,6 +770,18 @@ async def receive_webhook(provider: str, request: Request) -> WebhookAccepted:
             raw_payload=payload,
         )
         db.add(event)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Duplicate delivery (same provider + provider_event_id) — idempotent:
+            # return the id of the already-stored event instead of failing.
+            db.rollback()
+            existing = db.scalars(
+                select(WebhookEvent).where(
+                    WebhookEvent.provider == provider,
+                    WebhookEvent.provider_event_id == provider_event_id,
+                )
+            ).first()
+            return WebhookAccepted(id=str(existing.id))
         db.refresh(event)
         return WebhookAccepted(id=str(event.id))

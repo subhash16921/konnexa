@@ -1,30 +1,92 @@
 from __future__ import annotations
 
+import asyncio
+import json as _json
+import logging
 import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_organization_id
+from app.api.deps import get_current_user, get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
-from app.core.redis import get_redis
+from app.core.redis import get_async_redis, get_redis
 from app.db.session import get_db
-from app.models.crm import Contact
-from app.models.messaging import Conversation, Message
+from app.models.crm import Contact, ContactChannel, Note
+from app.models.identity import Membership, User
+from app.models.messaging import ChannelAccount, Conversation, Message
 from app.schemas.common import decode_cursor
 from app.schemas.conversations import (
     ConversationCreate,
     ConversationRead,
+    ConversationUpdate,
     MessageCreate,
     MessageRead,
 )
+from app.schemas.notes import NoteCreate, NoteRead
+from app.services import twilio as twilio_svc
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
 _CACHE_KEY = "cache:convos:{}"
+CONV_CH = "org:{}:conversations"
+
+
+def _publish_conv(r: redis_lib.Redis, org_id) -> None:
+    """Push a conversation-updated signal to the org's Redis pub/sub channel. Best-effort."""
+    try:
+        r.publish(CONV_CH.format(org_id), _json.dumps({"type": "update"}))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@router.get("/stream")
+async def conversations_stream(
+    request: Request,
+    current: tuple[User, Membership] = Depends(get_current_user),
+) -> StreamingResponse:
+    """SSE stream: emits an event whenever the org's conversation list changes."""
+    _, membership = current
+    channel = CONV_CH.format(membership.organization_id)
+
+    async def event_generator():
+        async_r = get_async_redis()
+        pubsub = async_r.pubsub()
+        await pubsub.subscribe(channel)
+        last_keepalive = asyncio.get_event_loop().time()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                now = asyncio.get_event_loop().time()
+                if message and message.get("type") == "message":
+                    yield f"data: {message['data']}\n\n"
+                    last_keepalive = now
+                elif now - last_keepalive >= 15:
+                    yield ": keepalive\n\n"
+                    last_keepalive = now
+                await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await pubsub.unsubscribe(channel)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @router.get("/{conversation_id}", response_model=ConversationRead)
@@ -37,6 +99,7 @@ def get_conversation(
         select(Conversation).where(
             Conversation.id == conversation_id,
             Conversation.organization_id == organization_id,
+            Conversation.deleted_at.is_(None),
         )
     )
     if not conversation:
@@ -111,15 +174,88 @@ def list_messages(
 _CONV_DEFAULT_LIMIT = 50
 
 
+@router.patch("/{conversation_id}", response_model=ConversationRead)
+def update_conversation(
+    conversation_id: uuid.UUID,
+    payload: ConversationUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> Conversation:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+
+    if payload.assigned_to_user_id is not None:
+        valid = db.scalar(
+            select(Membership).where(
+                Membership.user_id == payload.assigned_to_user_id,
+                Membership.organization_id == organization_id,
+                Membership.status == "active",
+            )
+        )
+        if not valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Assignee is not an active member of this organisation",
+            )
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(conversation, field, value)
+    db.commit()
+    db.refresh(conversation)
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    _publish_conv(r, organization_id)
+    return conversation
+
+
+@router.delete("/{conversation_id}", status_code=204)
+def delete_conversation(
+    conversation_id: uuid.UUID,
+    current: tuple = Depends(get_current_user),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    _, membership = current
+    if membership.role not in ("owner", "admin", "supervisor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only supervisors and above can archive conversations",
+        )
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+            Conversation.deleted_at.is_(None),
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    conversation.deleted_at = datetime.now(UTC)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    _publish_conv(r, organization_id)
+
+
 @router.get("", response_model=list[ConversationRead])
 def list_conversations(
+    conv_status: str | None = Query(default=None, alias="status"),
+    channel_type: str | None = Query(default=None),
+    priority: str | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_CONV_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    use_cache = after is None and limit == _CONV_DEFAULT_LIMIT
+    has_filters = any([conv_status, channel_type, priority])
+    use_cache = not has_filters and after is None and limit == _CONV_DEFAULT_LIMIT
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
@@ -128,10 +264,19 @@ def list_conversations(
     stmt = (
         select(Conversation, Contact.display_name)
         .join(Contact, Contact.id == Conversation.contact_id, isouter=True)
-        .where(Conversation.organization_id == organization_id)
+        .where(
+            Conversation.organization_id == organization_id,
+            Conversation.deleted_at.is_(None),
+        )
         .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
         .limit(limit)
     )
+    if conv_status:
+        stmt = stmt.where(Conversation.status == conv_status)
+    if channel_type:
+        stmt = stmt.where(Conversation.channel_type == channel_type)
+    if priority:
+        stmt = stmt.where(Conversation.priority == priority)
 
     if after:
         try:
@@ -170,6 +315,7 @@ def list_conversations(
             status=conv.status,
             priority=conv.priority,
             last_message_at=conv.last_message_at,
+            assigned_to_user_id=conv.assigned_to_user_id,
             created_at=conv.created_at,
             updated_at=conv.updated_at,
         )
@@ -213,6 +359,7 @@ def create_message(
         conversation_id=payload.conversation_id,
         contact_id=conversation.contact_id if conversation else None,
         direction=payload.direction,
+        channel_type=conversation.channel_type if conversation else "sms",
         message_type=payload.message_type,
         body=payload.body,
         status="queued" if payload.direction == "outbound" else "received",
@@ -222,7 +369,116 @@ def create_message(
         conversation.last_message_at = now
     db.add(message)
     db.commit()
+
+    if payload.direction == "outbound":
+        _dispatch_outbound(db, message, conversation)
+        db.commit()
+
     db.refresh(message)
     # Bust conversations cache — last_message_at just changed
     cache_bust(r, _CACHE_KEY.format(organization_id))
+    _publish_conv(r, organization_id)
     return message
+
+
+@router.get("/{conversation_id}/notes", response_model=list[NoteRead])
+def list_conversation_notes(
+    conversation_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Note]:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    notes = list(
+        db.scalars(
+            select(Note)
+            .where(
+                Note.organization_id == organization_id,
+                Note.conversation_id == conversation_id,
+            )
+            .order_by(Note.created_at)
+        )
+    )
+    return notes
+
+
+@router.post("/{conversation_id}/notes", response_model=NoteRead, status_code=201)
+def create_conversation_note(
+    conversation_id: uuid.UUID,
+    payload: NoteCreate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> Note:
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.organization_id == organization_id,
+        )
+    )
+    if not conversation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    note = Note(
+        organization_id=organization_id,
+        contact_id=conversation.contact_id,
+        conversation_id=conversation_id,
+        body=payload.body,
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+def _dispatch_outbound(db: Session, message: Message, conversation: Conversation | None) -> None:
+    """Send an outbound SMS/WhatsApp via Twilio and record the result on the message.
+
+    Failures are non-fatal: the message is marked "failed" and the API still
+    returns. Voice and any non-Twilio channels are left untouched.
+
+    NOTE: uses the master account (the trial number lives there). Once numbers are
+    purchased into per-org subaccounts, route via twilio.client_for_org instead.
+    """
+    if conversation is None or message.channel_type not in ("sms", "whatsapp"):
+        return
+
+    channel_account = (
+        db.get(ChannelAccount, conversation.channel_account_id)
+        if conversation.channel_account_id
+        else None
+    )
+    to_channel = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.contact_id == conversation.contact_id,
+            ContactChannel.channel_type == message.channel_type,
+        )
+    )
+    if channel_account is None or to_channel is None:
+        # No number configured for this conversation yet — leave it queued rather
+        # than failed; it can be dispatched once a channel account/number exists.
+        log.info("Message %s queued (no from/to number to send from)", message.id)
+        return
+
+    try:
+        if message.channel_type == "whatsapp":
+            sent = twilio_svc.send_whatsapp(
+                from_number=channel_account.provider_account_id,
+                to_number=to_channel.channel_value,
+                body=message.body or "",
+            )
+        else:
+            sent = twilio_svc.send_sms(
+                from_number=channel_account.provider_account_id,
+                to_number=to_channel.channel_value,
+                body=message.body or "",
+            )
+        message.provider_message_id = sent.provider_message_id
+        message.status = sent.status
+    except Exception:
+        log.exception("Failed to send outbound message %s", message.id)
+        message.status = "failed"

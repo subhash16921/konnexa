@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
 from datetime import UTC, datetime
 
+import redis as redis_lib
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,30 +17,65 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.api.deps import get_current_user, get_organization_id
 from app.core.config import settings
-from app.db.session import SessionLocal, get_db
+from app.core.redis import get_async_redis, get_redis
+from app.db.session import SessionLocal, get_db, set_org_context
 from app.models.calls import Call
 from app.models.identity import Membership, User
 
-router = APIRouter(prefix="/voice", tags=["voice"])
+router = APIRouter(prefix="/voice", tags=["voice"])  # P2: inbound ACW
+
+# Per-org Redis pub/sub channel for real-time call updates (SSE).
+CALLS_CH = "org:{}:calls"
+
+
+def _call_event(call: Call) -> dict:
+    """Serialize a Call into the event shape the Calls view consumes."""
+    return {
+        "id": str(call.id),
+        "direction": call.direction,
+        "call_type": call.call_type,
+        "status": call.status,
+        "from_number": call.from_number,
+        "to_number": call.to_number,
+        "duration_seconds": call.duration_seconds,
+        "started_at": call.started_at.isoformat() if call.started_at else None,
+        "ended_at": call.ended_at.isoformat() if call.ended_at else None,
+        "twilio_call_sid": call.twilio_call_sid,
+        "disposition": call.disposition,
+        "notes": (call.payload or {}).get("acw_notes"),
+    }
+
+
+def _publish_call(r: redis_lib.Redis, org_id, call: Call) -> None:
+    """Push a call update to the org's stream. Best-effort — never fail the request."""
+    try:
+        r.publish(CALLS_CH.format(org_id), json.dumps(_call_event(call)))
+    except Exception:  # noqa: BLE001 — realtime is best-effort
+        pass
+
 
 VALID_AVAILABILITY = {"available", "busy", "break", "offline"}
 
 
 # ── Token ─────────────────────────────────────────────────────────────────────
 
+
 @router.get("/token")
 def get_voice_token(
     current_user: tuple[User, Membership] = Depends(get_current_user),
     organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
 ) -> dict:
     """Return a short-lived Twilio Access Token for the browser Voice SDK."""
     missing = [
-        k for k, v in {
+        k
+        for k, v in {
             "TWILIO_ACCOUNT_SID": settings.twilio_account_sid,
             "TWILIO_API_KEY_SID": settings.twilio_api_key_sid,
             "TWILIO_API_KEY_SECRET": settings.twilio_api_key_secret,
             "TWILIO_TWIML_APP_SID": settings.twilio_twiml_app_sid,
-        }.items() if not v
+        }.items()
+        if not v
     ]
     if missing:
         raise HTTPException(
@@ -53,17 +91,21 @@ def get_voice_token(
         settings.twilio_api_key_sid,
         settings.twilio_api_key_secret,
         identity=identity,
-        ttl=3600,
+        ttl=21600,  # 6 hours — covers a full shift; tokenWillExpire fires before the tab wakes up
     )
-    token.add_grant(VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=True))
+    token.add_grant(
+        VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=True)
+    )
 
-    return {"token": token.to_jwt(), "identity": identity}
+    return {"token": token.to_jwt(), "identity": identity, "organization_id": str(organization_id)}
 
 
 # ── Availability ──────────────────────────────────────────────────────────────
 
+
 class AvailabilityUpdate(BaseModel):
     status: str
+    reason: str | None = None  # Not-Ready reason code, only for not-ready states
 
 
 @router.patch("/availability")
@@ -72,7 +114,7 @@ def set_availability(
     current_user: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Set the calling agent's availability status."""
+    """Set the calling agent's availability status (+ optional Not-Ready reason)."""
     if body.status not in VALID_AVAILABILITY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -80,20 +122,29 @@ def set_availability(
         )
     _, membership = current_user
     membership.availability_status = body.status
+    # The reason (AUX code) only applies to not-ready states; clear it otherwise.
+    membership.availability_reason = body.reason if body.status == "break" else None
     db.commit()
-    return {"availability_status": membership.availability_status}
+    return {
+        "availability_status": membership.availability_status,
+        "availability_reason": membership.availability_reason,
+    }
 
 
 @router.get("/availability")
 def get_availability(
     current_user: tuple[User, Membership] = Depends(get_current_user),
 ) -> dict:
-    """Get the calling agent's current availability status."""
+    """Get the calling agent's current availability status (+ Not-Ready reason)."""
     _, membership = current_user
-    return {"availability_status": membership.availability_status}
+    return {
+        "availability_status": membership.availability_status,
+        "availability_reason": membership.availability_reason,
+    }
 
 
 # ── TwiML for outbound browser calls ─────────────────────────────────────────
+
 
 @router.post("/twiml", response_class=PlainTextResponse)
 async def voice_twiml(request: Request) -> PlainTextResponse:
@@ -108,6 +159,8 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
     form = dict(await request.form())
     to_number: str = form.get("To", "")
     campaign_call_id: str = form.get("campaign_call_id", "")
+    # org_id passed by the browser SDK so the action callback can set RLS context
+    org_id_param: str = form.get("OrgId", "")
 
     response = VoiceResponse()
 
@@ -125,7 +178,18 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
         response.append(dial)
     elif to_number:
         caller_id: str = settings.twilio_from_number or ""
-        dial = Dial(caller_id=caller_id, answer_on_bridge=True)
+        # Embed org_id in the action URL so outbound_call_status can set RLS context.
+        action_url = (
+            f"/v1/voice/calls/status?org_id={org_id_param}"
+            if org_id_param
+            else "/v1/voice/calls/status"
+        )
+        dial = Dial(
+            caller_id=caller_id,
+            answer_on_bridge=True,
+            action=action_url,
+            method="POST",
+        )
         dial.number(to_number)
         response.append(dial)
     else:
@@ -134,7 +198,81 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
     return PlainTextResponse(str(response), media_type="text/xml")
 
 
+@router.post("/calls/status", response_class=PlainTextResponse)
+async def outbound_call_status(request: Request) -> PlainTextResponse:
+    """Twilio <Dial> action callback — records the outbound call's final status
+    and duration on the Call record (matched by the parent CallSid)."""
+    form = dict(await request.form())
+    call_sid = form.get("CallSid", "")
+    dial_status = form.get("DialCallStatus")  # completed|busy|no-answer|failed|canceled
+    dial_duration = form.get("DialCallDuration")
+    # org_id is embedded in the action URL by voice_twiml so we can set RLS context
+    org_id_param = request.query_params.get("org_id", "")
+    if call_sid and org_id_param:
+        with SessionLocal() as db:
+            set_org_context(db, org_id_param)
+            call = db.scalar(select(Call).where(Call.twilio_call_sid == call_sid))
+            if call:
+                if dial_status:
+                    call.status = dial_status
+                if dial_duration and dial_duration.isdigit():
+                    call.duration_seconds = int(dial_duration)
+                call.ended_at = datetime.now(UTC)
+                db.commit()
+                _publish_call(get_redis(), call.organization_id, call)
+    return PlainTextResponse(str(VoiceResponse()), media_type="text/xml")
+
+
+@router.get("/calls/stream")
+async def calls_stream(
+    request: Request,
+    current: tuple[User, Membership] = Depends(get_current_user),
+) -> StreamingResponse:
+    """SSE stream of real-time call updates for the caller's org.
+
+    Each data frame is a JSON Call event (see _call_event). Sends a keepalive
+    comment every 15 s to survive proxy idle timeouts.
+    """
+    _, membership = current
+    channel = CALLS_CH.format(membership.organization_id)
+
+    async def event_generator():
+        async_r = get_async_redis()
+        pubsub = async_r.pubsub()
+        await pubsub.subscribe(channel)
+        last_keepalive = asyncio.get_event_loop().time()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                now = asyncio.get_event_loop().time()
+                if message and message.get("type") == "message":
+                    yield f"data: {message['data']}\n\n"
+                    last_keepalive = now
+                elif now - last_keepalive >= 15:
+                    yield ": keepalive\n\n"
+                    last_keepalive = now
+                await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await pubsub.unsubscribe(channel)
+            await async_r.aclose()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
 # ── TwiML for inbound calls → route to available agent ───────────────────────
+
 
 @router.post("/twiml/inbound", response_class=PlainTextResponse)
 async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
@@ -142,9 +280,12 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
     TwiML endpoint for inbound PSTN calls. Finds the first available agent
     in the org and routes the call to their browser client via <Dial><Client>.
     Falls back to a hold message if no agent is available.
+    Creates a Call record so the agent can enter ACW after the call ends.
     """
     form = dict(await request.form())
     to_number: str = form.get("To", "")
+    from_number: str = form.get("From", "")
+    call_sid: str = form.get("CallSid", "")
 
     with SessionLocal() as db:
         from app.models.messaging import ChannelAccount
@@ -158,9 +299,10 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
         ).first()
 
         agent_identity: str | None = None
+        membership = None
+        routed_org_id: uuid.UUID | None = None
 
         if account:
-            # Route within the matched org
             membership = db.scalars(
                 select(Membership).where(
                     Membership.organization_id == account.organization_id,
@@ -170,8 +312,8 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             ).first()
             if membership:
                 agent_identity = str(membership.user_id)
+                routed_org_id = account.organization_id
         else:
-            # No channel account matched — fall back to any available agent across all orgs
             membership = db.scalars(
                 select(Membership).where(
                     Membership.status == "active",
@@ -180,10 +322,36 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
             ).first()
             if membership:
                 agent_identity = str(membership.user_id)
+                routed_org_id = membership.organization_id
+
+        # Create a Call record so the agent can submit ACW disposition after the call.
+        # set_org_context must be called before any write — channel_accounts SELECT is
+        # unrestricted (migration 202606290003) but calls INSERT requires tenant context.
+        if agent_identity and routed_org_id and call_sid:
+            set_org_context(db, routed_org_id)
+            call = Call(
+                organization_id=routed_org_id,
+                direction="inbound",
+                call_type="pstn",
+                status="ringing",
+                from_number=from_number or None,
+                to_number=to_number or None,
+                twilio_call_sid=call_sid,
+                started_at=datetime.now(UTC),
+            )
+            db.add(call)
+            db.commit()
+            # set_config(..., TRUE) is transaction-local — re-establish after commit
+            set_org_context(db, routed_org_id)
+            db.refresh(call)
+            _publish_call(get_redis(), routed_org_id, call)
 
     response = VoiceResponse()
-    if agent_identity:
-        dial = Dial(answer_on_bridge=True, action="/v1/voice/twiml/inbound/complete")
+    if agent_identity and routed_org_id:
+        # Embed org_id in the action URL so inbound_complete can set RLS context
+        # without a cross-org lookup.
+        action_url = f"/v1/voice/twiml/inbound/complete?org_id={routed_org_id}"
+        dial = Dial(answer_on_bridge=True, action=action_url)
         dial.client(agent_identity)
         response.append(dial)
     else:
@@ -198,11 +366,35 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
 
 @router.post("/twiml/inbound/complete", response_class=PlainTextResponse)
 async def voice_twiml_inbound_complete(request: Request) -> PlainTextResponse:
-    """Called by Twilio when an inbound call ends (action URL from the Dial verb)."""
+    """
+    Called by Twilio when the inbound <Dial> leg ends.
+    Updates the Call record so the SSE stream signals the agent to enter ACW.
+    org_id is carried in the query string (embedded by voice_twiml_inbound) so we
+    can set RLS context without a cross-tenant lookup.
+    """
+    form = dict(await request.form())
+    call_sid: str = form.get("CallSid", "")
+    dial_status: str = form.get("DialCallStatus", "completed")
+    dial_duration: str = form.get("DialCallDuration", "")
+    org_id_param: str = request.query_params.get("org_id", "")
+
+    if call_sid and org_id_param:
+        with SessionLocal() as db:
+            set_org_context(db, org_id_param)
+            call = db.scalars(select(Call).where(Call.twilio_call_sid == call_sid)).first()
+            if call:
+                call.status = dial_status
+                if dial_duration and dial_duration.isdigit():
+                    call.duration_seconds = int(dial_duration)
+                call.ended_at = datetime.now(UTC)
+                db.commit()
+                _publish_call(get_redis(), call.organization_id, call)
+
     return PlainTextResponse(str(VoiceResponse()), media_type="text/xml")
 
 
 # ── Record outbound call ──────────────────────────────────────────────────────
+
 
 @router.post("/calls")
 def create_outbound_call(
@@ -210,6 +402,7 @@ def create_outbound_call(
     current_user: tuple[User, Membership] = Depends(get_current_user),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> dict:
     """Record an outbound call initiated from the browser softphone."""
     call = Call(
@@ -218,7 +411,7 @@ def create_outbound_call(
         direction="outbound",
         call_type="webrtc",
         status="initiated",
-        from_number=payload.get("from_number"),
+        from_number=payload.get("from_number") or settings.twilio_from_number,
         to_number=payload.get("to_number"),
         twilio_call_sid=payload.get("twilio_call_sid"),
         started_at=datetime.now(UTC),
@@ -226,4 +419,34 @@ def create_outbound_call(
     db.add(call)
     db.commit()
     db.refresh(call)
+    _publish_call(r, organization_id, call)
     return {"id": str(call.id), "status": call.status}
+
+
+class DispositionUpdate(BaseModel):
+    disposition: str | None = None
+    notes: str | None = None
+
+
+@router.post("/calls/{call_id}/disposition")
+def set_call_disposition(
+    call_id: uuid.UUID,
+    body: DispositionUpdate,
+    current_user: tuple[User, Membership] = Depends(get_current_user),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> dict:
+    """After-Call Work: record the call's disposition (+ wrap-up notes)."""
+    call = db.get(Call, call_id)
+    if call is None or call.organization_id != organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Call not found")
+    if body.disposition is not None:
+        call.disposition = body.disposition
+    if body.notes:
+        payload = dict(call.payload or {})
+        payload["acw_notes"] = body.notes
+        call.payload = payload
+    db.commit()
+    _publish_call(r, organization_id, call)
+    return {"id": str(call.id), "disposition": call.disposition}

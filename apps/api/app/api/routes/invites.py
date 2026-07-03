@@ -8,8 +8,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.permissions import ROLE_HIERARCHY
 from app.db.session import get_db
-from app.models.identity import Invite, Membership, User
+from app.models.identity import Invite, Membership
 from app.schemas.auth import InviteCreate, InviteRead
 
 router = APIRouter(prefix="/invites", tags=["invites"])
@@ -17,19 +18,25 @@ router = APIRouter(prefix="/invites", tags=["invites"])
 
 def _active_seat_count(db: Session, org_id: uuid.UUID) -> int:
     """Count active members + pending (non-expired, non-accepted) invites."""
-    members = db.scalar(
-        select(func.count()).where(
-            Membership.organization_id == org_id,
-            Membership.status == "active",
+    members = (
+        db.scalar(
+            select(func.count()).where(
+                Membership.organization_id == org_id,
+                Membership.status == "active",
+            )
         )
-    ) or 0
-    pending = db.scalar(
-        select(func.count()).where(
-            Invite.organization_id == org_id,
-            Invite.accepted_at.is_(None),
-            Invite.expires_at > datetime.now(UTC),
+        or 0
+    )
+    pending = (
+        db.scalar(
+            select(func.count()).where(
+                Invite.organization_id == org_id,
+                Invite.accepted_at.is_(None),
+                Invite.expires_at > datetime.now(UTC),
+            )
         )
-    ) or 0
+        or 0
+    )
     return members + pending
 
 
@@ -39,6 +46,8 @@ def list_invites(
     db: Session = Depends(get_db),
 ) -> list[Invite]:
     _, membership = current
+    if membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin or owner required")
     invites = db.scalars(
         select(Invite)
         .where(Invite.organization_id == membership.organization_id)
@@ -54,20 +63,29 @@ def create_invite(
     db: Session = Depends(get_db),
 ) -> Invite:
     user, membership = current
-    if membership.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin only")
+    if membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin or owner required")
+
+    # Anti-escalation: cannot invite at a rank higher than your own
+    caller_rank = ROLE_HIERARCHY.get(membership.role, 0)
+    invite_rank = ROLE_HIERARCHY.get(payload.role, 0)
+    if invite_rank >= caller_rank:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Cannot invite someone at or above your own role ('{membership.role}')",
+        )
 
     from app.models.identity import Organization
+
     org = db.get(Organization, membership.organization_id)
 
     seat_count = _active_seat_count(db, membership.organization_id)
     if seat_count >= org.seat_limit:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Seat limit reached ({org.seat_limit} seats). Upgrade to invite more staff.",
+            detail=f"Seat limit reached ({org.seat_limit} seats). Upgrade to invite more members.",
         )
 
-    # Check for an existing pending invite for the same email in this org
     existing = db.scalar(
         select(Invite).where(
             Invite.organization_id == membership.organization_id,
@@ -101,8 +119,8 @@ def revoke_invite(
     db: Session = Depends(get_db),
 ) -> None:
     _, membership = current
-    if membership.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin only")
+    if membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin or owner required")
 
     invite = db.scalar(
         select(Invite).where(

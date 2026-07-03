@@ -18,21 +18,75 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     steps:
-      - uses: azure/login@v2
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - uses: dawidd6/action-download-artifact@v6
+      - uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
         with:
           run_id: ${{ inputs.ci-run-id }}
           name: infra-artifact
 
+      - name: Ensure resource providers registered
+        run: |
+          # Container Apps need Microsoft.App; register and wait so the async
+          # registration completes before the app deploy jobs run.
+          # Requires Microsoft.Resources/providers/register/action at subscription scope
+          # — granted via the Konnexa Infra Deployer custom role (not Contributor).
+          az provider register -n Microsoft.App --wait
+          az provider register -n Microsoft.OperationalInsights --wait
+
       - name: Deploy Bicep
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
-          az deployment sub create \
-            --location centralindia \
+          RG="rg-konnexa-${ENV_LABEL}"
+          KV="kv-konnexa-${ENV_LABEL}"
+
+          # Read secrets from Key Vault (never stored in GitHub)
+          PG_PWD=$(az keyvault secret show \
+            --vault-name "$KV" \
+            --name postgres-admin-password \
+            --query value -o tsv)
+          GITHUB_PAT=$(az keyvault secret show \
+            --vault-name "$KV" \
+            --name github-pat \
+            --query value -o tsv)
+
+          # Map env label to the git branch the SWA watches
+          case "$ENV_LABEL" in
+            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN="getkonnexa.com" ;;
+            svt) WEBSITE_BRANCH="SVT";  WEBSITE_DOMAIN="" ;;
+            *)   WEBSITE_BRANCH="DEV";  WEBSITE_DOMAIN="" ;;
+          esac
+
+          # Preserve the currently-running app images. The Bicep apiImage/webImage
+          # params default to a placeholder; without this, an infra-only deploy
+          # would replace the live images with the placeholder (and in
+          # single-revision mode take the apps down). Pass the running images so
+          # infra deploys never disturb the apps. deploy-api/web still own image
+          # rollouts; on a brand-new env (no app yet) we fall back to the default.
+          IMG_PARAMS=""
+          API_IMG=$(az containerapp revision list -n konnexa-api -g "$RG" \
+            --query "[?properties.active && properties.runningState=='Running'].properties.template.containers[0].image | [0]" \
+            -o tsv 2>/dev/null || true)
+          WEB_IMG=$(az containerapp revision list -n konnexa-web -g "$RG" \
+            --query "[?properties.active && properties.runningState=='Running'].properties.template.containers[0].image | [0]" \
+            -o tsv 2>/dev/null || true)
+          case "$API_IMG" in *konnexa-api:*) IMG_PARAMS="$IMG_PARAMS apiImage=$API_IMG" ;; esac
+          case "$WEB_IMG" in *konnexa-web:*) IMG_PARAMS="$IMG_PARAMS webImage=$WEB_IMG" ;; esac
+          echo "Preserving images:${IMG_PARAMS:- (none — first deploy)}"
+
+          # main.bicep targets resourceGroup scope — Contributor is scoped to the RG,
+          # not the subscription (SOC 2 / ISO 27001 / CIS least-privilege compliance).
+          az deployment group create \
+            --name "konnexa-infra-$(date -u +%Y%m%d-%H%M%S)" \
+            --resource-group "$RG" \
             --template-file main.compiled.json \
-            --parameters environmentSuffix=$ENV_LABEL appName=konnexa
+            --parameters environmentSuffix=$ENV_LABEL appName=konnexa \
+              pgAdminPassword="$PG_PWD" \
+              githubToken="$GITHUB_PAT" \
+              websiteBranch="$WEBSITE_BRANCH" \
+              websiteCustomDomain="$WEBSITE_DOMAIN" \
+              $IMG_PARAMS

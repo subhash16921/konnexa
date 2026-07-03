@@ -1,9 +1,20 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, time
+from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,6 +45,10 @@ class DNCEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "phone", name="uq_dnc_entries_org_phone"),
         Index("ix_dnc_entries_org_phone", "organization_id", "phone"),
+        CheckConstraint(
+            "source IN ('manual', 'csv_upload', 'agent_flag')",
+            name="source",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -50,8 +65,20 @@ class DNCEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class CampaignSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "campaign_sessions"
     __table_args__ = (
+        Index("ix_campaign_sessions_organization_id", "organization_id"),
         Index("ix_campaign_sessions_campaign_status", "campaign_id", "status"),
         Index("ix_campaign_sessions_agent_status", "agent_user_id", "status"),
+        # One active/paused dialler session per agent at a time (partial unique).
+        Index(
+            "uq_campaign_sessions_agent_active",
+            "agent_user_id",
+            unique=True,
+            postgresql_where=text("status IN ('active', 'paused')"),
+        ),
+        CheckConstraint(
+            "status IN ('active', 'paused', 'ended')",
+            name="status",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -72,6 +99,7 @@ class CampaignSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class CampaignCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "campaign_calls"
     __table_args__ = (
+        Index("ix_campaign_calls_organization_id", "organization_id"),
         Index("ix_campaign_calls_campaign_created", "campaign_id", "created_at"),
         Index("ix_campaign_calls_session_id", "session_id"),
         Index("ix_campaign_calls_call_id", "call_id"),
@@ -96,5 +124,9 @@ class CampaignCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     disposition_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     disposition_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     acw_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    acw_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    scheduled_callback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acw_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    scheduled_callback_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

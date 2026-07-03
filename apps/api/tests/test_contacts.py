@@ -10,7 +10,7 @@ CONTACT_PAYLOAD = {
     "family_name": "Menon",
     "whatsapp_number": "+919876543210",
     "lifecycle_stage": "lead",
-    "consent_status": "given",
+    "consent_status": "opted_in",
 }
 
 
@@ -78,3 +78,126 @@ def test_wrong_org_does_not_see_contact(client):
     r = client.get("/v1/contacts", headers={"X-Organization-Id": other_org})
     assert r.status_code == 200
     assert r.json() == []
+
+
+def test_list_contacts_search_by_phone(client):
+    """?q= should match on ContactChannel.channel_value (phone/WhatsApp number)."""
+    client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS)
+    client.post("/v1/contacts", json={"display_name": "Ravi Kumar"}, headers=ORG_HEADERS)
+    r = client.get("/v1/contacts?q=%2B9198", headers=ORG_HEADERS)
+    assert r.status_code == 200
+    data = r.json()
+    assert len(data) == 1
+    assert data[0]["display_name"] == "Asha Menon"
+
+
+def test_list_contacts_search_no_match(client):
+    client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS)
+    r = client.get("/v1/contacts?q=XXXXNOTFOUND", headers=ORG_HEADERS)
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_patch_contact(client):
+    created = client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS).json()
+    r = client.patch(
+        f"/v1/contacts/{created['id']}",
+        json={"display_name": "Asha Pillai", "lifecycle_stage": "active"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["display_name"] == "Asha Pillai"
+    assert data["lifecycle_stage"] == "active"
+
+
+def test_delete_contact(client):
+    created = client.post("/v1/contacts", json=CONTACT_PAYLOAD, headers=ORG_HEADERS).json()
+    r = client.delete(f"/v1/contacts/{created['id']}", headers=ORG_HEADERS)
+    assert r.status_code == 204
+    get_r = client.get(f"/v1/contacts/{created['id']}", headers=ORG_HEADERS)
+    assert get_r.status_code == 404
+
+
+# ── Channel management ──────────────────────────────────────────────────────
+
+
+def _make_contact(client):
+    r = client.post("/v1/contacts", json={"display_name": "Channel Test"}, headers=ORG_HEADERS)
+    return r.json()
+
+
+def test_add_channel(client):
+    contact = _make_contact(client)
+    r = client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "voice", "channel_value": "+911234567890"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 201
+    channels = r.json()
+    assert len(channels) == 1
+    assert channels[0]["channel_value"] == "+911234567890"
+    assert channels[0]["channel_type"] == "voice"
+
+
+def test_add_channel_duplicate_returns_409(client):
+    contact = _make_contact(client)
+    client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "voice", "channel_value": "+911234567890"},
+        headers=ORG_HEADERS,
+    )
+    r = client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "voice", "channel_value": "+911234567890"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 409
+
+
+def test_set_channel_primary(client):
+    contact = _make_contact(client)
+    ch1 = client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "voice", "channel_value": "+910000000001", "is_primary": True},
+        headers=ORG_HEADERS,
+    ).json()[0]
+    ch2 = client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "sms", "channel_value": "+910000000002"},
+        headers=ORG_HEADERS,
+    ).json()
+    # ch2 now has two entries; find the sms one
+    sms_ch = next(c for c in ch2 if c["channel_value"] == "+910000000002")
+    r = client.patch(
+        f"/v1/contacts/{contact['id']}/channels/{sms_ch['id']}",
+        json={"is_primary": True},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    updated = r.json()
+    primaries = [c for c in updated if c["is_primary"]]
+    assert len(primaries) == 1
+    assert primaries[0]["channel_value"] == "+910000000002"
+    # old primary ch1 must be demoted
+    old_primary = next(c for c in updated if c["id"] == ch1["id"])
+    assert not old_primary["is_primary"]
+
+
+def test_delete_channel(client):
+    contact = _make_contact(client)
+    channels = client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "voice", "channel_value": "+910000000099"},
+        headers=ORG_HEADERS,
+    ).json()
+    ch_id = channels[0]["id"]
+    r = client.delete(
+        f"/v1/contacts/{contact['id']}/channels/{ch_id}",
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 204
+    # Contact should now have no channels
+    contact_data = client.get(f"/v1/contacts/{contact['id']}", headers=ORG_HEADERS).json()
+    assert contact_data["channels"] == []

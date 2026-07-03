@@ -12,9 +12,22 @@ from app.api.deps import get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
-from app.models.crm import Contact, ContactChannel
+from app.models.calls import Call
+from app.models.crm import Contact, ContactChannel, ContactTag, Tag, Task
+from app.models.messaging import Conversation
+from app.schemas.calls import CallRead
 from app.schemas.common import decode_cursor
-from app.schemas.contacts import ContactCreate, ContactRead
+from app.schemas.contacts import (
+    ContactChannelCreate,
+    ContactChannelRead,
+    ContactChannelUpdate,
+    ContactCreate,
+    ContactRead,
+    ContactUpdate,
+)
+from app.schemas.conversations import ConversationRead
+from app.schemas.tags import ContactTagAdd, TagRead
+from app.schemas.tasks import TaskRead
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
 
@@ -29,7 +42,11 @@ def get_contact(
 ) -> Contact:
     contact = db.scalar(
         select(Contact)
-        .where(Contact.id == contact_id, Contact.organization_id == organization_id)
+        .where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
         .options(selectinload(Contact.channels))
     )
     if not contact:
@@ -43,13 +60,18 @@ _DEFAULT_LIMIT = 50
 @router.get("", response_model=list[ContactRead])
 def list_contacts(
     q: str | None = Query(default=None),
+    lifecycle_stage: str | None = Query(default=None),
+    consent_status: str | None = Query(default=None),
+    source: str | None = Query(default=None),
+    tag_id: uuid.UUID | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    use_cache = not q and after is None and limit == _DEFAULT_LIMIT
+    has_filters = any([q, lifecycle_stage, consent_status, source, tag_id])
+    use_cache = not has_filters and after is None and limit == _DEFAULT_LIMIT
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
@@ -57,13 +79,39 @@ def list_contacts(
 
     stmt = (
         select(Contact)
-        .where(Contact.organization_id == organization_id)
+        .where(Contact.organization_id == organization_id, Contact.deleted_at.is_(None))
         .options(selectinload(Contact.channels))
         .order_by(Contact.updated_at.desc(), Contact.id.desc())
         .limit(limit)
     )
     if q:
-        stmt = stmt.where(Contact.display_name.ilike(f"%{q}%"))
+        stmt = (
+            stmt.outerjoin(
+                ContactChannel,
+                and_(
+                    ContactChannel.contact_id == Contact.id,
+                    ContactChannel.organization_id == organization_id,
+                ),
+            )
+            .where(
+                or_(
+                    Contact.display_name.ilike(f"%{q}%"),
+                    ContactChannel.channel_value.ilike(f"%{q}%"),
+                )
+            )
+            .distinct()
+        )
+    if lifecycle_stage:
+        stmt = stmt.where(Contact.lifecycle_stage == lifecycle_stage)
+    if consent_status:
+        stmt = stmt.where(Contact.consent_status == consent_status)
+    if source:
+        stmt = stmt.where(Contact.source == source)
+    if tag_id:
+        stmt = stmt.join(
+            ContactTag,
+            and_(ContactTag.contact_id == Contact.id, ContactTag.tag_id == tag_id),
+        )
 
     if after:
         try:
@@ -98,6 +146,34 @@ def create_contact(
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Contact:
+    # Reject if any channel value already exists for this org
+    channel_checks: list[tuple[str, str]] = []
+    if payload.whatsapp_number:
+        channel_checks.append(("whatsapp", payload.whatsapp_number))
+    if payload.phone_number:
+        channel_checks.append(("voice", payload.phone_number))
+
+    if channel_checks:
+        existing = db.scalar(
+            select(ContactChannel).where(
+                ContactChannel.organization_id == organization_id,
+                or_(
+                    *(
+                        and_(
+                            ContactChannel.channel_type == ct,
+                            ContactChannel.channel_value == cv,
+                        )
+                        for ct, cv in channel_checks
+                    )
+                ),
+            )
+        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A contact with this phone number already exists in your organisation.",
+            )
+
     contact = Contact(
         organization_id=organization_id,
         display_name=payload.display_name,
@@ -136,3 +212,325 @@ def create_contact(
     db.refresh(contact)
     cache_bust(r, _CACHE_KEY.format(organization_id))
     return contact
+
+
+@router.patch("/{contact_id}", response_model=ContactRead)
+def update_contact(
+    contact_id: uuid.UUID,
+    payload: ContactUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> Contact:
+    contact = db.scalar(
+        select(Contact)
+        .where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
+        .options(selectinload(Contact.channels))
+    )
+    if not contact:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(contact, field, value)
+    db.commit()
+    db.refresh(contact)
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return contact
+
+
+@router.delete("/{contact_id}", status_code=204)
+def delete_contact(
+    contact_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    contact = db.scalar(
+        select(Contact).where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
+    )
+    if not contact:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+    contact.deleted_at = datetime.now(UTC)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+
+
+# ── Contact sub-resources ──────────────────────────────────────────────────────
+
+
+@router.get("/{contact_id}/calls", response_model=list[CallRead])
+def list_contact_calls(
+    contact_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Call]:
+    _assert_contact(contact_id, organization_id, db)
+    calls = list(
+        db.scalars(
+            select(Call)
+            .where(Call.organization_id == organization_id, Call.contact_id == contact_id)
+            .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
+            .limit(limit)
+        )
+    )
+    # Resolve contact name (same batch pattern as calls route)
+    numbers = {(c.from_number if c.direction == "inbound" else c.to_number) for c in calls}
+    numbers.discard(None)
+    name_map: dict[str, str] = {}
+    if numbers:
+        rows = db.execute(
+            select(ContactChannel.channel_value, Contact.display_name)
+            .join(Contact, Contact.id == ContactChannel.contact_id)
+            .where(
+                ContactChannel.organization_id == organization_id,
+                ContactChannel.channel_value.in_(numbers),
+            )
+        ).all()
+        name_map = {cv: dn for cv, dn in rows}
+    for c in calls:
+        party = c.from_number if c.direction == "inbound" else c.to_number
+        c._contact_name = name_map.get(party)
+    return calls
+
+
+@router.get("/{contact_id}/tasks", response_model=list[TaskRead])
+def list_contact_tasks(
+    contact_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Task]:
+    _assert_contact(contact_id, organization_id, db)
+    return list(
+        db.scalars(
+            select(Task)
+            .where(Task.organization_id == organization_id, Task.contact_id == contact_id)
+            .order_by(Task.due_at.asc().nullslast(), Task.created_at.desc())
+            .limit(limit)
+        )
+    )
+
+
+@router.get("/{contact_id}/conversations", response_model=list[ConversationRead])
+def list_contact_conversations(
+    contact_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> list[Conversation]:
+    _assert_contact(contact_id, organization_id, db)
+    return list(
+        db.scalars(
+            select(Conversation)
+            .where(
+                Conversation.organization_id == organization_id,
+                Conversation.contact_id == contact_id,
+            )
+            .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.id.desc())
+            .limit(limit)
+        )
+    )
+
+
+def _assert_contact(contact_id: uuid.UUID, organization_id: uuid.UUID, db: Session) -> None:
+    exists = db.scalar(
+        select(Contact.id).where(
+            Contact.id == contact_id,
+            Contact.organization_id == organization_id,
+            Contact.deleted_at.is_(None),
+        )
+    )
+    if not exists:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+
+
+# ── Contact channel management ─────────────────────────────────────────────────
+
+
+@router.post(
+    "/{contact_id}/channels",
+    response_model=list[ContactChannelRead],
+    status_code=201,
+)
+def add_contact_channel(
+    contact_id: uuid.UUID,
+    payload: ContactChannelCreate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> list[ContactChannel]:
+    _assert_contact(contact_id, organization_id, db)
+    existing = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.organization_id == organization_id,
+            ContactChannel.channel_type == payload.channel_type,
+            ContactChannel.channel_value == payload.channel_value,
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This channel value already exists in your organisation.",
+        )
+    if payload.is_primary:
+        db.execute(
+            ContactChannel.__table__.update()
+            .where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+            )
+            .values(is_primary=False)
+        )
+    channel = ContactChannel(
+        organization_id=organization_id,
+        contact_id=contact_id,
+        channel_type=payload.channel_type,
+        channel_value=payload.channel_value,
+        is_primary=payload.is_primary,
+    )
+    db.add(channel)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return list(
+        db.scalars(
+            select(ContactChannel).where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+            )
+        )
+    )
+
+
+@router.patch(
+    "/{contact_id}/channels/{channel_id}",
+    response_model=list[ContactChannelRead],
+)
+def update_contact_channel(
+    contact_id: uuid.UUID,
+    channel_id: uuid.UUID,
+    payload: ContactChannelUpdate,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> list[ContactChannel]:
+    _assert_contact(contact_id, organization_id, db)
+    channel = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.id == channel_id,
+            ContactChannel.contact_id == contact_id,
+            ContactChannel.organization_id == organization_id,
+        )
+    )
+    if not channel:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    if payload.channel_value is not None:
+        channel.channel_value = payload.channel_value
+    if payload.is_primary is True:
+        db.execute(
+            ContactChannel.__table__.update()
+            .where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+                ContactChannel.id != channel_id,
+            )
+            .values(is_primary=False)
+        )
+        channel.is_primary = True
+    elif payload.is_primary is False:
+        channel.is_primary = False
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+    return list(
+        db.scalars(
+            select(ContactChannel).where(
+                ContactChannel.contact_id == contact_id,
+                ContactChannel.organization_id == organization_id,
+            )
+        )
+    )
+
+
+@router.delete("/{contact_id}/channels/{channel_id}", status_code=204)
+def delete_contact_channel(
+    contact_id: uuid.UUID,
+    channel_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    _assert_contact(contact_id, organization_id, db)
+    channel = db.scalar(
+        select(ContactChannel).where(
+            ContactChannel.id == channel_id,
+            ContactChannel.contact_id == contact_id,
+            ContactChannel.organization_id == organization_id,
+        )
+    )
+    if not channel:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    db.delete(channel)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))
+
+
+# ── Contact tag management ─────────────────────────────────────────────────────
+
+
+@router.post("/{contact_id}/tags", response_model=list[TagRead], status_code=201)
+def add_contact_tag(
+    contact_id: uuid.UUID,
+    payload: ContactTagAdd,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> list[Tag]:
+    _assert_contact(contact_id, organization_id, db)
+    tag = db.scalar(
+        select(Tag).where(Tag.id == payload.tag_id, Tag.organization_id == organization_id)
+    )
+    if not tag:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not found")
+    already = db.scalar(
+        select(ContactTag).where(
+            ContactTag.contact_id == contact_id, ContactTag.tag_id == payload.tag_id
+        )
+    )
+    if not already:
+        db.add(ContactTag(contact_id=contact_id, tag_id=payload.tag_id))
+        db.commit()
+        cache_bust(r, _CACHE_KEY.format(organization_id))
+    return list(
+        db.scalars(
+            select(Tag)
+            .join(ContactTag, ContactTag.tag_id == Tag.id)
+            .where(ContactTag.contact_id == contact_id)
+            .order_by(Tag.name.asc())
+        )
+    )
+
+
+@router.delete("/{contact_id}/tags/{tag_id}", status_code=204)
+def remove_contact_tag(
+    contact_id: uuid.UUID,
+    tag_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> None:
+    _assert_contact(contact_id, organization_id, db)
+    ct = db.scalar(
+        select(ContactTag).where(ContactTag.contact_id == contact_id, ContactTag.tag_id == tag_id)
+    )
+    if not ct:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not on contact")
+    db.delete(ct)
+    db.commit()
+    cache_bust(r, _CACHE_KEY.format(organization_id))

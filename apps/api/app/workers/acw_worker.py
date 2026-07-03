@@ -15,6 +15,7 @@ Requirements:
     the CONFIG command (always available on self-hosted; may need NOEVICTION
     policy on Azure Managed Redis).
 """
+
 from __future__ import annotations
 
 import logging
@@ -25,14 +26,12 @@ from datetime import UTC, datetime
 
 import redis
 
-from app.core.config import settings
 from app.core.redis import get_redis
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, reset_rls_org_id, set_rls_org_id
 from app.models.dialler import CampaignCall, CampaignSession
 from app.services.dialler import (
-    ACW_KEY,
-    AgentStatus,
     INFLIGHT_KEY,
+    AgentStatus,
     agent_state_set,
     dial_next,
 )
@@ -44,7 +43,7 @@ ACW_KEY_PREFIX = "acw:"
 EXPIRY_PATTERN = "__keyevent@*__:expired"
 
 
-def _handle_acw_expiry(campaign_call_id: uuid.UUID, r: redis.Redis) -> None:
+def _handle_acw_expiry(org_id: uuid.UUID, campaign_call_id: uuid.UUID, r: redis.Redis) -> None:
     """
     Process a single ACW timer expiry:
     - Auto-disposition as 'timer_expired' if agent didn't submit
@@ -52,6 +51,7 @@ def _handle_acw_expiry(campaign_call_id: uuid.UUID, r: redis.Redis) -> None:
     - Set agent state to idle
     - Dial next contact
     """
+    rls_token = set_rls_org_id(str(org_id))
     with SessionLocal() as db:
         campaign_call = db.get(CampaignCall, campaign_call_id)
         if not campaign_call:
@@ -60,7 +60,11 @@ def _handle_acw_expiry(campaign_call_id: uuid.UUID, r: redis.Redis) -> None:
 
         if campaign_call.disposition_code is not None:
             # Agent already submitted — expiry is a no-op
-            log.debug("ACW expiry: %s already has disposition '%s'", campaign_call_id, campaign_call.disposition_code)
+            log.debug(
+                "ACW expiry: %s already has disposition '%s'",
+                campaign_call_id,
+                campaign_call.disposition_code,
+            )
             return
 
         session = db.get(CampaignSession, campaign_call.session_id)
@@ -98,6 +102,8 @@ def _handle_acw_expiry(campaign_call_id: uuid.UUID, r: redis.Redis) -> None:
                 dial_next(db, r, session)
             except Exception:
                 log.exception("dial_next failed after ACW expiry for session %s", session.id)
+
+    reset_rls_org_id(rls_token)
 
 
 def _enable_keyspace_notifications(r: redis.Redis) -> None:
@@ -146,16 +152,22 @@ def run() -> None:
         if not key.startswith(ACW_KEY_PREFIX):
             continue
 
-        raw_id = key[len(ACW_KEY_PREFIX):]
+        # Key format: "acw:{org_id}:{campaign_call_id}"
+        raw = key[len(ACW_KEY_PREFIX) :]
+        parts = raw.split(":", 1)
+        if len(parts) != 2:
+            log.warning("ACW expiry: malformed key %r (expected acw:<org_id>:<call_id>)", key)
+            continue
         try:
-            campaign_call_id = uuid.UUID(raw_id)
+            org_id = uuid.UUID(parts[0])
+            campaign_call_id = uuid.UUID(parts[1])
         except ValueError:
-            log.warning("ACW expiry: unparseable key %r", key)
+            log.warning("ACW expiry: unparseable UUIDs in key %r", key)
             continue
 
-        log.info("ACW timer expired for campaign_call_id=%s", campaign_call_id)
+        log.info("ACW timer expired for campaign_call_id=%s org_id=%s", campaign_call_id, org_id)
         try:
-            _handle_acw_expiry(campaign_call_id, r)
+            _handle_acw_expiry(org_id, campaign_call_id, r)
         except Exception:
             log.exception("Unhandled error handling ACW expiry for %s", campaign_call_id)
 
