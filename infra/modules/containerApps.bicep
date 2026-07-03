@@ -77,29 +77,12 @@ resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
-// ── Managed Certificates ─────────────────────────────────────────────────────
-// Created only when the custom domain params are non-empty. Azure validates
-// ownership via the CNAME + asuid TXT record before issuing the cert.
-
-resource webCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(webCustomDomain)) {
-  parent: cae
-  name: 'cert-web'
-  location: location
-  properties: {
-    subjectName: webCustomDomain
-    domainControlValidation: 'CNAME'
-  }
-}
-
-resource apiCert 'Microsoft.App/managedEnvironments/managedCertificates@2024-03-01' = if (!empty(apiCustomDomain)) {
-  parent: cae
-  name: 'cert-api'
-  location: location
-  properties: {
-    subjectName: apiCustomDomain
-    domainControlValidation: 'CNAME'
-  }
-}
+// NOTE: Managed certificates are provisioned OUT-OF-BAND via CLI in _deploy-infra.yml
+// after Bicep runs (using `az containerapp ssl create`). Azure requires the hostname
+// to already be bound to a Container App before a managed cert can be created, which
+// creates a circular dependency when done inside a single Bicep deployment. The
+// Container Apps below bind the hostname with bindingType:'Disabled'; the post-deploy
+// CLI step creates the cert and upgrades the binding to SniEnabled.
 
 // ── API Container App ────────────────────────────────────────────────────────
 // Secrets are resolved from Key Vault at runtime using the managed identity.
@@ -126,8 +109,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         customDomains: !empty(apiCustomDomain) ? [
           {
             name: apiCustomDomain
-            certificateId: apiCert.id
-            bindingType: 'SniEnabled'
+            bindingType: 'Disabled'
           }
         ] : []
       }
@@ -298,8 +280,7 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
         customDomains: !empty(webCustomDomain) ? [
           {
             name: webCustomDomain
-            certificateId: webCert.id
-            bindingType: 'SniEnabled'
+            bindingType: 'Disabled'
           }
         ] : []
       }
