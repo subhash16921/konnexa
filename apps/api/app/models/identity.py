@@ -3,7 +3,18 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -89,14 +100,16 @@ class PlatformUser(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "platform_role IN ('platform_admin', 'sales')",
             name="ck_platform_users_role",
         ),
+        UniqueConstraint("email", name="uq_platform_users_email"),
+        Index("ix_platform_users_email", "email", unique=True),
     )
 
-    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     full_name: Mapped[str] = mapped_column(String(180), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
     platform_role: Mapped[str] = mapped_column(String(40), nullable=False, default="sales")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    last_login_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     audit_logs: Mapped[list[PlatformAuditLog]] = relationship(back_populates="actor")
 
@@ -105,6 +118,10 @@ class PlatformAuditLog(UUIDPrimaryKeyMixin, Base):
     """Immutable log of every action taken by platform staff. Never deleted."""
 
     __tablename__ = "platform_audit_logs"
+    __table_args__ = (
+        Index("ix_platform_audit_logs_actor_id", "actor_id"),
+        Index("ix_platform_audit_logs_created_at", "created_at"),
+    )
 
     actor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("platform_users.id", ondelete="SET NULL"), nullable=True
@@ -115,7 +132,9 @@ class PlatformAuditLog(UUIDPrimaryKeyMixin, Base):
     resource_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(nullable=False, default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
     actor: Mapped[PlatformUser | None] = relationship(back_populates="audit_logs")
 
