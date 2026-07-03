@@ -1,43 +1,38 @@
-"""Thin SendGrid wrapper for transactional emails.
+"""Zoho SMTP wrapper for transactional emails.
 
-Uses the SendGrid Web API v3 directly via httpx to avoid adding a heavy SDK
-dependency. Falls back to a no-op log if SENDGRID_API_KEY is not configured.
+Uses Python's built-in smtplib over STARTTLS (smtp.zoho.in:587).
+Falls back to a no-op log if SMTP_PASSWORD is not configured.
 """
 
 from __future__ import annotations
 
 import logging
-
-import httpx
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 from app.core.config import settings
 
 log = logging.getLogger(__name__)
 
-_SENDGRID_URL = "https://api.sendgrid.com/v3/mail/send"
-_FROM_EMAIL = "noreply@getkonnexa.com"
-_FROM_NAME = "Konnexa Platform"
-
 
 def _send(*, to: str, subject: str, html: str) -> None:
-    if not settings.sendgrid_api_key:
-        log.warning("SENDGRID_API_KEY not set — email suppressed: %s → %s", subject, to)
+    if not settings.smtp_password:
+        log.warning("SMTP_PASSWORD not set — email suppressed: %s → %s", subject, to)
         return
 
-    payload = {
-        "personalizations": [{"to": [{"email": to}]}],
-        "from": {"email": _FROM_EMAIL, "name": _FROM_NAME},
-        "subject": subject,
-        "content": [{"type": "text/html", "value": html}],
-    }
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = f"Konnexa Platform <{settings.smtp_user}>"
+    msg["To"] = to
+    msg.attach(MIMEText(html, "html"))
+
     try:
-        resp = httpx.post(
-            _SENDGRID_URL,
-            json=payload,
-            headers={"Authorization": f"Bearer {settings.sendgrid_api_key}"},
-            timeout=10,
-        )
-        resp.raise_for_status()
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.login(settings.smtp_user, settings.smtp_password)
+            smtp.sendmail(settings.smtp_user, to, msg.as_string())
     except Exception:
         log.exception("Failed to send email '%s' to %s", subject, to)
 
@@ -83,12 +78,12 @@ def send_org_approval_request(
         <a href="{approve_url}"
            style="background:#10b981;color:#fff;padding:12px 24px;border-radius:7px;
                   text-decoration:none;font-weight:600;font-size:14px">
-          ✓ Approve
+          &#10003; Approve
         </a>
         <a href="{reject_url}"
            style="background:#ef4444;color:#fff;padding:12px 24px;border-radius:7px;
                   text-decoration:none;font-weight:600;font-size:14px">
-          ✗ Reject
+          &#10007; Reject
         </a>
       </div>
       <p style="color:#9ca3af;font-size:12px;margin:0">
