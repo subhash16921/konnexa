@@ -50,9 +50,7 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     # Owner must approve every new org before Twilio provisioning starts.
     # "pending" → awaiting approval  "approved" → live  "rejected" → declined
-    approval_status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="pending", index=True
-    )
+    approval_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="organization")
     invites: Mapped[list[Invite]] = relationship(back_populates="organization")
