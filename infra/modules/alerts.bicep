@@ -6,10 +6,10 @@ param appInsightsId string
 @description('Where alert notifications are sent. Override per env (use a distribution list / pager in prod).')
 param alertEmail string
 
-// App-level Sev1 alerts (5xx, health, error rate) are suppressed in DEV because
-// continuous deployments restart containers and naturally cause brief spikes.
-// In SVT/PRD they fire but with a higher threshold to survive deployment blips.
-var isDevEnv = env == 'dev'
+// App-level Sev1 alerts (5xx, health, error rate) are suppressed in DEV and SVT
+// because continuous deployments restart containers and naturally cause brief spikes.
+// Only PRD has these alerts enabled.
+var isPrdEnv = env == 'prd'
 
 param pgServerName string
 param sbNamespaceName string
@@ -159,7 +159,7 @@ resource api5xx 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   properties: {
     description: 'API failed requests (5xx) elevated'
     severity: 1
-    enabled: !isDevEnv
+    enabled: isPrdEnv
     autoMitigate: true
     scopes: [appInsightsId]
     evaluationFrequency: 'PT5M'
@@ -222,7 +222,7 @@ resource healthAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   properties: {
     description: '/healthz availability test failing'
     severity: 1
-    enabled: !isDevEnv
+    enabled: isPrdEnv
     autoMitigate: true
     scopes: [healthTest.id, appInsightsId]
     evaluationFrequency: 'PT5M'
@@ -278,7 +278,7 @@ resource errorRateAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
   properties: {
     description: 'API error rate > 2% over a 15-min window — error-rate SLO breach'
     severity: 1
-    enabled: !isDevEnv
+    enabled: isPrdEnv
     evaluationFrequency: 'PT15M'
     windowSize: 'PT15M'
     scopes: [appInsightsId]
