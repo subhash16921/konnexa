@@ -81,11 +81,18 @@ jobs:
             --name github-pat \
             --query value -o tsv)
 
-          # Map env label to the git branch the SWA watches
+          # Map env label to the git branch the SWA watches and per-env custom domains.
+          # DNS records (CNAME + asuid TXT) are pre-provisioned in the getkonnexa.com zone.
           case "$ENV_LABEL" in
-            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN="" ;; # re-enable after DNS CNAME for getkonnexa.com is live
-            svt) WEBSITE_BRANCH="SVT";  WEBSITE_DOMAIN="" ;;
-            *)   WEBSITE_BRANCH="DEV";  WEBSITE_DOMAIN="" ;;
+            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN=""
+                 WEB_APP_DOMAIN="app.getkonnexa.com"
+                 API_APP_DOMAIN="api.getkonnexa.com" ;;
+            svt) WEBSITE_BRANCH="SVT";  WEBSITE_DOMAIN=""
+                 WEB_APP_DOMAIN="svt.app.getkonnexa.com"
+                 API_APP_DOMAIN="svt.api.getkonnexa.com" ;;
+            *)   WEBSITE_BRANCH="DEV";  WEBSITE_DOMAIN=""
+                 WEB_APP_DOMAIN="dev.app.getkonnexa.com"
+                 API_APP_DOMAIN="dev.api.getkonnexa.com" ;;
           esac
 
           # Preserve the currently-running app images. The Bicep apiImage/webImage
@@ -116,4 +123,6 @@ jobs:
               githubToken="$GITHUB_PAT" \
               websiteBranch="$WEBSITE_BRANCH" \
               websiteCustomDomain="$WEBSITE_DOMAIN" \
+              webCustomDomain="$WEB_APP_DOMAIN" \
+              apiCustomDomain="$API_APP_DOMAIN" \
               $IMG_PARAMS
