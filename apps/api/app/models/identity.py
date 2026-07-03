@@ -28,6 +28,11 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "twilio_status IN ('unprovisioned', 'provisioning', 'active', 'failed')",
             name="twilio_status",
         ),
+        CheckConstraint(
+            "approval_status IN ('pending', 'approved', 'rejected')",
+            name="ck_organizations_approval_status",
+        ),
+        Index("ix_organizations_approval_status", "approval_status"),
     )
 
     name: Mapped[str] = mapped_column(String(180), nullable=False)
@@ -42,6 +47,12 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # "unprovisioned" | "active" | "failed".
     twilio_subaccount_sid: Mapped[str | None] = mapped_column(String(80), index=True)
     twilio_status: Mapped[str] = mapped_column(String(40), nullable=False, default="unprovisioned")
+
+    # Owner must approve every new org before Twilio provisioning starts.
+    # "pending" → awaiting approval  "approved" → live  "rejected" → declined
+    approval_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", index=True
+    )
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="organization")
     invites: Mapped[list[Invite]] = relationship(back_populates="organization")
