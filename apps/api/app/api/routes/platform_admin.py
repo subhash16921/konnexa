@@ -209,6 +209,7 @@ def platform_login(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account inactive")
 
     from datetime import UTC, datetime
+
     user.last_login_at = datetime.now(UTC)
     _audit(db, user, "login", request)
     db.commit()
@@ -260,9 +261,15 @@ def create_platform_user(
             status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
         ) from exc
 
-    _audit(db, current, "create_platform_user", request,
-           resource_type="platform_user", resource_id=str(new_user.id),
-           meta={"email": payload.email, "role": payload.platform_role})
+    _audit(
+        db,
+        current,
+        "create_platform_user",
+        request,
+        resource_type="platform_user",
+        resource_id=str(new_user.id),
+        meta={"email": payload.email, "role": payload.platform_role},
+    )
     db.commit()
     db.refresh(new_user)
     return new_user
@@ -344,10 +351,19 @@ def create_org(
         org.twilio_status = "provisioning"
         background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
 
-    _audit(db, current, "create_org", request,
-           resource_type="organization", resource_id=str(org.id),
-           meta={"org_name": payload.org_name, "org_slug": payload.org_slug,
-                 "owner_email": payload.owner_email})
+    _audit(
+        db,
+        current,
+        "create_org",
+        request,
+        resource_type="organization",
+        resource_id=str(org.id),
+        meta={
+            "org_name": payload.org_name,
+            "org_slug": payload.org_slug,
+            "owner_email": payload.owner_email,
+        },
+    )
 
     db.commit()
     db.refresh(org)
@@ -369,6 +385,7 @@ def update_org(
 ) -> Organization:
     """Toggle org active status, update seat_limit, name, or timezone. platform_admin only."""
     import uuid as _uuid
+
     try:
         uid = _uuid.UUID(org_id)
     except ValueError as exc:
@@ -387,8 +404,15 @@ def update_org(
             setattr(org, field, val)
             changes[field] = val
 
-    _audit(db, current, "update_org", request,
-           resource_type="organization", resource_id=org_id, meta=changes)
+    _audit(
+        db,
+        current,
+        "update_org",
+        request,
+        resource_type="organization",
+        resource_id=org_id,
+        meta=changes,
+    )
     db.commit()
     db.refresh(org)
     return org

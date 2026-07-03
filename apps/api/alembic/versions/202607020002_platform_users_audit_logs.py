@@ -22,7 +22,9 @@ def upgrade() -> None:
     op.create_table(
         "platform_users",
         sa.Column(
-            "id", UUID(as_uuid=True), primary_key=True,
+            "id",
+            UUID(as_uuid=True),
+            primary_key=True,
             server_default=sa.text("gen_random_uuid()"),
         ),
         sa.Column("email", sa.String(320), nullable=False),
@@ -32,11 +34,15 @@ def upgrade() -> None:
         sa.Column("is_active", sa.Boolean, nullable=False, server_default="true"),
         sa.Column("last_login_at", sa.TIMESTAMP(timezone=True), nullable=True),
         sa.Column(
-            "created_at", sa.TIMESTAMP(timezone=True), nullable=False,
+            "created_at",
+            sa.TIMESTAMP(timezone=True),
+            nullable=False,
             server_default=sa.text("now()"),
         ),
         sa.Column(
-            "updated_at", sa.TIMESTAMP(timezone=True), nullable=False,
+            "updated_at",
+            sa.TIMESTAMP(timezone=True),
+            nullable=False,
             server_default=sa.text("now()"),
         ),
         sa.CheckConstraint(
@@ -50,11 +56,14 @@ def upgrade() -> None:
     op.create_table(
         "platform_audit_logs",
         sa.Column(
-            "id", UUID(as_uuid=True), primary_key=True,
+            "id",
+            UUID(as_uuid=True),
+            primary_key=True,
             server_default=sa.text("gen_random_uuid()"),
         ),
         sa.Column(
-            "actor_id", UUID(as_uuid=True),
+            "actor_id",
+            UUID(as_uuid=True),
             sa.ForeignKey("platform_users.id", ondelete="SET NULL"),
             nullable=True,
         ),
@@ -65,7 +74,9 @@ def upgrade() -> None:
         sa.Column("meta", sa.JSON, nullable=True),
         sa.Column("ip_address", sa.String(45), nullable=True),
         sa.Column(
-            "created_at", sa.TIMESTAMP(timezone=True), nullable=False,
+            "created_at",
+            sa.TIMESTAMP(timezone=True),
+            nullable=False,
             server_default=sa.text("now()"),
         ),
     )
