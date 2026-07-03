@@ -78,11 +78,11 @@ resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
 }
 
 // NOTE: Managed certificates are provisioned OUT-OF-BAND via CLI in _deploy-infra.yml
-// after Bicep runs (using `az containerapp ssl create`). Azure requires the hostname
-// to already be bound to a Container App before a managed cert can be created, which
-// creates a circular dependency when done inside a single Bicep deployment. The
-// Container Apps below bind the hostname with bindingType:'Disabled'; the post-deploy
-// CLI step creates the cert and upgrades the binding to SniEnabled.
+// after Bicep runs (using `az containerapp hostname bind --validation-method CNAME`).
+// Azure requires the hostname to already be bound to a Container App before a managed
+// cert can be created, which creates a circular dependency when done inside a single
+// Bicep deployment. The Container Apps below bind the hostname with bindingType:'Disabled';
+// the post-deploy CLI step creates the cert and upgrades the binding to SniEnabled.
 
 // ── API Container App ────────────────────────────────────────────────────────
 // Secrets are resolved from Key Vault at runtime using the managed identity.
