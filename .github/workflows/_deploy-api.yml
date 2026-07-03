@@ -32,6 +32,30 @@ jobs:
           run_id: ${{ inputs.ci-run-id }}
           name: api-manifest
 
+      - name: Ensure Postgres is running
+        run: |
+          RG=${{ inputs.resource-group }}
+          ENV_LABEL=$(echo "$RG" | sed 's/rg-konnexa-//')
+          SERVER="psql-konnexa-${ENV_LABEL}"
+
+          STATE=$(az postgres flexible-server show -g "$RG" -n "$SERVER" \
+            --query "state" -o tsv 2>/dev/null || true)
+          echo "Postgres state: ${STATE:-unknown}"
+
+          if [ "$STATE" = "Stopped" ]; then
+            echo "Starting Postgres server..."
+            az postgres flexible-server start -g "$RG" -n "$SERVER" -o none
+            for i in $(seq 1 24); do
+              STATE=$(az postgres flexible-server show -g "$RG" -n "$SERVER" \
+                --query "state" -o tsv 2>/dev/null || true)
+              echo "  [$i] ${STATE:-waiting}"
+              [ "$STATE" = "Ready" ] && break
+              [ "$i" -eq 24 ] && { echo "::error::Postgres did not start in time"; exit 1; }
+              sleep 15
+            done
+            echo "✅ Postgres is Ready"
+          fi
+
       - name: Bootstrap Postgres Entra admin (first deploy)
         run: |
           RG=${{ inputs.resource-group }}
