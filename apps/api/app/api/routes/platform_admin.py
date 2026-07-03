@@ -225,6 +225,47 @@ def platform_me(current: PlatformUser = Depends(get_current_platform_user)) -> P
     return current
 
 
+@router.post("/bootstrap", response_model=PlatformUserRead, status_code=201)
+def bootstrap_platform_admin(
+    payload: CreatePlatformUserRequest,
+    x_internal_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> PlatformUser:
+    """Create the very first platform_admin. Blocked once any platform admin exists.
+    Protected by X-Internal-Key (INTERNAL_ADMIN_KEY env var). One-time use only."""
+    import os
+
+    expected = os.environ.get("INTERNAL_ADMIN_KEY", "")
+    if not expected or x_internal_key != expected:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid key")
+
+    existing = db.scalar(
+        select(PlatformUser).where(PlatformUser.platform_role == "platform_admin")
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A platform admin already exists — use the /users endpoint to add more",
+        )
+
+    user = PlatformUser(
+        email=payload.email,
+        full_name=payload.full_name,
+        password_hash=hash_platform_password(payload.password),
+        platform_role="platform_admin",
+    )
+    try:
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already exists") from exc
+
+    log.info("Bootstrap: first platform_admin created: %s", user.email)
+    return user
+
+
 # ── Platform user management (platform_admin only) ─────────────────────────────
 
 
