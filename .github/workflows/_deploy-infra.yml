@@ -56,7 +56,7 @@ jobs:
 
           # Map env label to the git branch the SWA watches
           case "$ENV_LABEL" in
-            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN="getkonnexa.com" ;;
+            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN="" ;; # re-enable after DNS CNAME for getkonnexa.com is live
             svt) WEBSITE_BRANCH="SVT";  WEBSITE_DOMAIN="" ;;
             *)   WEBSITE_BRANCH="DEV";  WEBSITE_DOMAIN="" ;;
           esac

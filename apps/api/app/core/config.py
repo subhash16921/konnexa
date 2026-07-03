@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     twilio_validate_webhooks: bool = False  # enable in production
 
     # Zoho SMTP — org approval email notifications
-    smtp_host: str = "smtp.zoho.in"
+    smtp_host: str = "smtppro.zoho.in"
     smtp_port: int = 587
     smtp_user: str = "noreply@getkonnexa.com"
     smtp_password: str | None = None  # Key Vault: zoho-smtp-password → env SMTP_PASSWORD
