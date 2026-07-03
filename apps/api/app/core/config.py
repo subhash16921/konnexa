@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     twilio_from_number: str | None = None  # Twilio number used as outbound caller ID
     twilio_validate_webhooks: bool = False  # enable in production
 
+    # Zoho SMTP — org approval email notifications
+    smtp_host: str = "smtp.zoho.in"
+    smtp_port: int = 587
+    smtp_user: str = "noreply@getkonnexa.com"
+    smtp_password: str | None = None  # Key Vault: zoho-smtp-password → env SMTP_PASSWORD
+    approval_notification_email: str = "subhash1692@gmail.com"
+    platform_admin_url: str = "https://app.getkonnexa.com/platform-admin"
+
 
 @lru_cache
 def get_settings() -> Settings:
