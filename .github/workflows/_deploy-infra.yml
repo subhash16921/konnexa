@@ -38,6 +38,33 @@ jobs:
           az provider register -n Microsoft.App --wait
           az provider register -n Microsoft.OperationalInsights --wait
 
+      - name: Bootstrap KV app secrets (first deploy)
+        run: |
+          ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
+          KV="kv-konnexa-${ENV_LABEL}"
+
+          # Seed each secret only if it doesn't already exist.
+          # This ensures a first deploy works without manual KV setup; subsequent
+          # deploys never overwrite secrets that have been set to real values.
+          seed_secret() {
+            local name=$1 value=$2
+            if ! az keyvault secret show --vault-name "$KV" --name "$name" -o none 2>/dev/null; then
+              az keyvault secret set --vault-name "$KV" --name "$name" --value "$value" -o none
+              echo "Seeded: $name"
+            else
+              echo "Exists: $name (skipped)"
+            fi
+          }
+
+          seed_secret "jwt-secret-key"        "$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+          seed_secret "internal-admin-key"    "$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+          seed_secret "twilio-account-sid"    "placeholder-configure-twilio"
+          seed_secret "twilio-auth-token"     "placeholder-configure-twilio"
+          seed_secret "twilio-api-key-sid"    "placeholder-configure-twilio"
+          seed_secret "twilio-api-key-secret" "placeholder-configure-twilio"
+          seed_secret "twilio-twiml-app-sid"  "placeholder-configure-twilio"
+          seed_secret "twilio-from-number"    "placeholder-configure-twilio"
+
       - name: Deploy Bicep
         run: |
           ENV_LABEL=$(echo "${{ inputs.environment }}" | tr '[:upper:]' '[:lower:]')
