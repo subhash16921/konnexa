@@ -195,6 +195,11 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           keyVaultUrl: '${keyVaultUri}secrets/internal-admin-key'
           identity: identityId
         }
+        {
+          name: 'smtp-password'
+          keyVaultUrl: '${keyVaultUri}secrets/zoho-smtp-password'
+          identity: identityId
+        }
       ]
     }
     template: {
@@ -240,6 +245,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'TWILIO_VALIDATE_WEBHOOKS', value: 'true' }
             { name: 'JWT_SECRET_KEY', secretRef: 'jwt-secret-key' }
             { name: 'INTERNAL_ADMIN_KEY', secretRef: 'internal-admin-key' }
+            { name: 'SMTP_PASSWORD', secretRef: 'smtp-password' }
           ]
           probes: [
             {
