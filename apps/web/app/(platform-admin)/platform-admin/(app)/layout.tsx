@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import PlatformNav from "./platform-nav";
+import PlatformNav from "../platform-nav";
 
 export const metadata: Metadata = {
   title: "Konnexa Platform Admin",
