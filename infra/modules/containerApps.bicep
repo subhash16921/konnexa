@@ -411,6 +411,9 @@ resource migrateJob 'Microsoft.App/jobs@2024-03-01' = {
             { name: 'AZURE_POSTGRES_USER', value: pgAdminName }
             { name: 'AZURE_POSTGRES_DB', value: pgDatabase }
             { name: 'AZURE_CLIENT_ID', value: pgAdminIdentityClientId }
+            // Passed so the provision_app_db_role migration can register the API
+            // runtime identity (id-konnexa-<env>) as a non-admin Entra Postgres user.
+            { name: 'AZURE_APP_IDENTITY_NAME', value: pgUser }
           ]
         }
       ]
