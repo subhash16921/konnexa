@@ -47,16 +47,17 @@ jobs:
           echo "pgadmin MI OID: $PGADMIN_OID"
 
           # list output: sid field holds the object-id. grep for OID to check if registered.
-          EXISTING=$(az postgres flexible-server ad-admin list \
+          EXISTING=$(az postgres flexible-server microsoft-entra-admin list \
             -g "$RG" -s "$SERVER" -o tsv 2>/dev/null | grep -i "$PGADMIN_OID" || true)
           if [ -n "$EXISTING" ]; then
             echo "Postgres Entra admin already registered"; exit 0
           fi
 
-          az postgres flexible-server ad-admin create \
+          az postgres flexible-server microsoft-entra-admin create \
             -g "$RG" -s "$SERVER" \
             --display-name "$PGADMIN_NAME" \
             --object-id "$PGADMIN_OID" \
+            --type ServicePrincipal \
             -o none
           echo "Postgres Entra admin registered: $PGADMIN_NAME"
 
