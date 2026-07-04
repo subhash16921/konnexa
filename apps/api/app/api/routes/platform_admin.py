@@ -327,15 +327,16 @@ def list_orgs(
     current: PlatformUser = Depends(require_sales_or_admin),
     db: Session = Depends(get_db),
 ) -> list[OrgSummary]:
-    """List organisations. platform_admin sees all; sales sees only their own."""
+    """List organisations. Both sales and platform_admin see all orgs."""
     q = (
         select(Organization, func.count(Membership.id).label("member_count"))
-        .outerjoin(Membership, Membership.organization_id == Organization.id)
+        .outerjoin(
+            Membership,
+            (Membership.organization_id == Organization.id) & (Membership.status == "active"),
+        )
         .group_by(Organization.id)
         .order_by(Organization.created_at.desc())
     )
-    if current.platform_role == "sales":
-        q = q.where(Organization.created_by_platform_user_id == current.id)
     rows = db.execute(q).all()
     return [
         OrgSummary(

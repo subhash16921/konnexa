@@ -112,8 +112,7 @@ export default async function OrgsPage() {
                 <tr>
                   <th>Organisation</th>
                   <th>Slug</th>
-                  <th>Members</th>
-                  <th>Seat limit</th>
+                  <th>Seats</th>
                   <th>{isAdmin ? "Actions" : "Status"}</th>
                 </tr>
               </thead>
@@ -122,8 +121,7 @@ export default async function OrgsPage() {
                   <tr key={org.id}>
                     <td className="pa-td-name">{org.name}</td>
                     <td className="pa-td-mono">{org.slug}</td>
-                    <td className="pa-td-num">{org.member_count}</td>
-                    <td className="pa-td-num">{org.seat_limit}</td>
+                    <td className="pa-td-num">{org.member_count} / {org.seat_limit}</td>
                     <td>
                       {isAdmin ? (
                         <OrgApprovalActions orgId={org.id} orgName={org.name} />
@@ -161,8 +159,7 @@ export default async function OrgsPage() {
                 <tr>
                   <th>Organisation</th>
                   <th>Slug</th>
-                  <th>Members</th>
-                  <th>Seat limit</th>
+                  <th>Seats</th>
                   <th>Twilio</th>
                   <th>Status</th>
                   <th>Approval</th>
@@ -173,8 +170,7 @@ export default async function OrgsPage() {
                   <tr key={org.id}>
                     <td className="pa-td-name">{org.name}</td>
                     <td className="pa-td-mono">{org.slug}</td>
-                    <td className="pa-td-num">{org.member_count}</td>
-                    <td className="pa-td-num">{org.seat_limit}</td>
+                    <td className="pa-td-num">{org.member_count} / {org.seat_limit}</td>
                     <td>
                       <TwilioStatus status={org.twilio_status} />
                     </td>

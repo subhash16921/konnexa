@@ -97,3 +97,30 @@ class OrgUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=180)
     timezone: str | None = Field(default=None, max_length=80)
     seat_limit: int | None = Field(default=None, ge=1, le=500)
+
+
+class BulkInviteRow(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=180)
+    role: str = Field(default="agent", pattern=r"^(admin|supervisor|agent|viewer)$")
+
+
+class BulkInviteRowResult(BaseModel):
+    email: str
+    full_name: str
+    success: bool
+    token: uuid.UUID | None = None
+    error: str | None = None
+
+
+class BulkInviteResponse(BaseModel):
+    invited: list[BulkInviteRowResult]
+    failed: list[BulkInviteRowResult]
+
+
+class BulkDeactivateRequest(BaseModel):
+    member_ids: list[uuid.UUID] = Field(min_length=1)
+
+
+class BulkDeactivateResponse(BaseModel):
+    deactivated: int
