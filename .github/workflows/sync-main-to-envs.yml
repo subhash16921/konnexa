@@ -1,4 +1,4 @@
-name: Sync main → SVT
+name: Sync main → DEV and SVT
 
 on:
   push:
@@ -11,40 +11,46 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    name: Sync main → SVT
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [DEV, SVT]
+    name: Sync main → ${{ matrix.target }}
     steps:
       - name: Create or update PR and merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Find any open PR from main → SVT
+          TARGET="${{ matrix.target }}"
+
+          # Find any open PR from main → TARGET
           EXISTING=$(gh pr list \
             -R "${{ github.repository }}" \
-            --base SVT --head main \
+            --base "$TARGET" --head main \
             --state open --json number -q '.[0].number' 2>/dev/null || true)
 
           if [ -n "$EXISTING" ]; then
-            echo "Reusing open PR #$EXISTING (main → SVT)"
+            echo "Reusing open PR #$EXISTING (main → $TARGET)"
             PR_NUM="$EXISTING"
           else
             PR_URL=$(gh pr create \
               -R "${{ github.repository }}" \
-              --base SVT \
+              --base "$TARGET" \
               --head main \
-              --title "chore: sync main → SVT" \
-              --body "Automated sync of main into SVT after merge to main." \
+              --title "chore: sync main → $TARGET" \
+              --body "Automated sync of main into $TARGET after merge to main." \
               2>&1)
             echo "$PR_URL"
             PR_NUM=$(echo "$PR_URL" | grep -oE '[0-9]+$')
           fi
 
-          echo "Merging PR #$PR_NUM into SVT..."
+          echo "Merging PR #$PR_NUM into $TARGET..."
           if gh pr merge "$PR_NUM" \
               -R "${{ github.repository }}" \
               --merge \
-              --subject "chore: sync main → SVT [auto]" \
+              --subject "chore: sync main → $TARGET [auto]" \
               2>&1; then
-            echo "✅ Merged PR #$PR_NUM into SVT"
+            echo "✅ Merged PR #$PR_NUM into $TARGET"
           else
             echo "⚠️  Auto-merge failed (likely conflicts) — PR #$PR_NUM left open for manual resolution"
             exit 0

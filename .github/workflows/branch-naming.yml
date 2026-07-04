@@ -17,8 +17,8 @@ jobs:
           # All other flows — including DEV/SVT → anywhere — must use a feature branch
           # so that nothing can backdoor its way into main from an env branch.
           PATTERN='^(features|releases|hotfix|bugfix)/ID-[0-9]+_.+$'
-          if [[ "$BRANCH" == "main" && "$BASE" == "SVT" ]]; then
-            echo "✅ main→SVT sync PR — allowed."
+          if [[ "$BRANCH" == "main" && ( "$BASE" == "SVT" || "$BASE" == "DEV" ) ]]; then
+            echo "✅ main→$BASE sync PR — allowed."
           elif [[ "$BRANCH" =~ $PATTERN ]]; then
             echo "✅ '$BRANCH' matches the naming policy."
           else
