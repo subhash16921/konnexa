@@ -12,8 +12,12 @@ jobs:
         run: |
           BRANCH="${{ github.head_ref }}"
           echo "Head branch: $BRANCH"
+          # Allow environment branches as sources (automated sync PRs between DEV/SVT/main)
+          ENV_BRANCHES='^(main|DEV|SVT)$'
           PATTERN='^(features|releases|hotfix|bugfix)/ID-[0-9]+_.+$'
-          if [[ "$BRANCH" =~ $PATTERN ]]; then
+          if [[ "$BRANCH" =~ $ENV_BRANCHES ]]; then
+            echo "✅ '$BRANCH' is an environment branch — sync PR allowed."
+          elif [[ "$BRANCH" =~ $PATTERN ]]; then
             echo "✅ '$BRANCH' matches the naming policy."
           else
             echo "::error::Branch '$BRANCH' does not match the required naming policy."
