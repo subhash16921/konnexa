@@ -1,4 +1,5 @@
 """Tests for member management: single patch, bulk deactivate, and bulk CSV invite."""
+
 from __future__ import annotations
 
 OWNER = {
@@ -11,6 +12,7 @@ OWNER = {
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
+
 
 def _register(client, payload=OWNER):
     r = client.post("/v1/auth/register", json=payload)
@@ -48,6 +50,7 @@ def _member_id(client, token, email):
 
 
 # ── single PATCH /members/{id} ─────────────────────────────────────────────────
+
 
 class TestPatchMember:
     def test_owner_can_deactivate_agent(self, client):
@@ -108,8 +111,12 @@ class TestPatchMember:
     def test_cross_org_member_not_found(self, client):
         owner_token = _register(client)
 
-        other = {**OWNER, "org_name": "Other Co", "org_slug": "other-co",
-                 "email": "other@other.com"}
+        other = {
+            **OWNER,
+            "org_name": "Other Co",
+            "org_slug": "other-co",
+            "email": "other@other.com",
+        }
         other_token = _register(client, other)
         invite_token = _create_invite(client, other_token, "victim@other.com")
         _accept_invite(client, invite_token, "Victim")
@@ -124,6 +131,7 @@ class TestPatchMember:
 
 
 # ── POST /members/bulk-deactivate ─────────────────────────────────────────────
+
 
 class TestBulkDeactivate:
     def _setup_two_agents(self, client, owner_token):
@@ -186,8 +194,12 @@ class TestBulkDeactivate:
     def test_ignores_cross_org_ids(self, client):
         owner_token = _register(client)
 
-        other = {**OWNER, "org_name": "Other Co", "org_slug": "other-co",
-                 "email": "other@other.com"}
+        other = {
+            **OWNER,
+            "org_name": "Other Co",
+            "org_slug": "other-co",
+            "email": "other@other.com",
+        }
         other_token = _register(client, other)
         invite_token = _create_invite(client, other_token, "victim@other.com")
         _accept_invite(client, invite_token, "Victim")
@@ -203,6 +215,7 @@ class TestBulkDeactivate:
 
 
 # ── POST /invites/bulk ────────────────────────────────────────────────────────
+
 
 class TestBulkInvite:
     def test_invites_multiple_members(self, client):
@@ -284,6 +297,7 @@ class TestBulkInvite:
 
 
 # ── seat count only counts active members ──────────────────────────────────────
+
 
 class TestActiveSeatsCount:
     def test_deactivated_member_frees_seat(self, client, db):
