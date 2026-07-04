@@ -1,8 +1,6 @@
 """Tests for member management: single patch, bulk deactivate, and bulk CSV invite."""
 from __future__ import annotations
 
-import pytest
-
 OWNER = {
     "org_name": "Acme Corp",
     "org_slug": "acme-corp",
@@ -110,7 +108,8 @@ class TestPatchMember:
     def test_cross_org_member_not_found(self, client):
         owner_token = _register(client)
 
-        other = {**OWNER, "org_name": "Other Co", "org_slug": "other-co", "email": "other@other.com"}
+        other = {**OWNER, "org_name": "Other Co", "org_slug": "other-co",
+                 "email": "other@other.com"}
         other_token = _register(client, other)
         invite_token = _create_invite(client, other_token, "victim@other.com")
         _accept_invite(client, invite_token, "Victim")
@@ -187,7 +186,8 @@ class TestBulkDeactivate:
     def test_ignores_cross_org_ids(self, client):
         owner_token = _register(client)
 
-        other = {**OWNER, "org_name": "Other Co", "org_slug": "other-co", "email": "other@other.com"}
+        other = {**OWNER, "org_name": "Other Co", "org_slug": "other-co",
+                 "email": "other@other.com"}
         other_token = _register(client, other)
         invite_token = _create_invite(client, other_token, "victim@other.com")
         _accept_invite(client, invite_token, "Victim")
@@ -222,8 +222,9 @@ class TestBulkInvite:
     def test_seat_limit_stops_excess_rows(self, client, db):
         """Org has seat_limit=3 (default 5, override to 3). Owner fills 1 seat.
         Bulk import of 4 rows → 2 invited, 2 fail."""
-        from app.models.identity import Organization
-        from sqlalchemy import select as sa_select
+        from sqlalchemy import select as sa_select  # noqa: PLC0415
+
+        from app.models.identity import Organization  # noqa: PLC0415
 
         owner_token = _register(client)
         org = db.scalar(sa_select(Organization).where(Organization.slug == OWNER["org_slug"]))
@@ -287,8 +288,9 @@ class TestBulkInvite:
 class TestActiveSeatsCount:
     def test_deactivated_member_frees_seat(self, client, db):
         """Deactivating a member should allow a new invite to succeed even at seat limit."""
-        from app.models.identity import Organization
-        from sqlalchemy import select as sa_select
+        from sqlalchemy import select as sa_select  # noqa: PLC0415
+
+        from app.models.identity import Organization  # noqa: PLC0415
 
         owner_token = _register(client)
         org = db.scalar(sa_select(Organization).where(Organization.slug == OWNER["org_slug"]))
