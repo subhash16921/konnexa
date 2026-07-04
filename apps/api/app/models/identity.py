@@ -52,6 +52,14 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # "pending" → awaiting approval  "approved" → live  "rejected" → declined
     approval_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
 
+    # Platform staff member who created this org (nullable for legacy rows).
+    created_by_platform_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("platform_users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     memberships: Mapped[list[Membership]] = relationship(back_populates="organization")
     invites: Mapped[list[Invite]] = relationship(back_populates="organization")
 
