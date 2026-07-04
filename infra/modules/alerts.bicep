@@ -43,7 +43,7 @@ resource pgStorage 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   properties: {
     description: 'Postgres storage > 85% — risk of read-only'
     severity: 1
-    enabled: true
+    enabled: isPrdEnv
     scopes: [pgId]
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
@@ -71,7 +71,7 @@ resource pgCpu 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   properties: {
     description: 'Postgres CPU > 85%'
     severity: 2
-    enabled: true
+    enabled: isPrdEnv
     scopes: [pgId]
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
@@ -99,7 +99,7 @@ resource pgConnections 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   properties: {
     description: 'Postgres active connections high — risk of exhaustion'
     severity: 2
-    enabled: true
+    enabled: isPrdEnv
     scopes: [pgId]
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
@@ -128,7 +128,7 @@ resource sbDlq 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   properties: {
     description: 'Service Bus dead-lettered messages present'
     severity: 2
-    enabled: true
+    enabled: isPrdEnv
     scopes: [sbId]
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
@@ -193,7 +193,7 @@ resource healthTest 'Microsoft.Insights/webtests@2022-06-15' = {
   properties: {
     SyntheticMonitorId: 'konnexa-healthz-${env}'
     Name: 'konnexa-healthz-${env}'
-    Enabled: true
+    Enabled: isPrdEnv
     Frequency: 300
     Timeout: 30
     Kind: 'standard'
@@ -239,13 +239,14 @@ resource healthAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
 
 // ── SLO: p99 latency > 2 s ───────────────────────────────────────────────────
 // Fires when any 15-min evaluation window has a p99 response time above the target.
+// PRD-only — cold starts and deploy restarts in DEV/SVT regularly breach 2 s.
 resource latencyP99Alert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
   name: 'konnexa-api-latency-p99-${env}'
   location: location
   properties: {
     description: 'API p99 response time > 2 000 ms over a 15-min window — latency SLO breach'
     severity: 2
-    enabled: true
+    enabled: isPrdEnv
     evaluationFrequency: 'PT15M'
     windowSize: 'PT15M'
     scopes: [appInsightsId]
