@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import (
     create_platform_token,
     decode_platform_token,
@@ -39,6 +40,7 @@ from app.models.identity import (
 from app.schemas.auth import OrgRead
 from app.services import email as email_service
 from app.services import twilio_provisioning
+from app.workers.service_bus import enqueue_workflow
 
 log = logging.getLogger(__name__)
 
@@ -464,7 +466,11 @@ def approve_org(
 
     if twilio_provisioning.is_configured():
         org.twilio_status = "provisioning"
-        background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
+        if settings.azure_service_bus_namespace or settings.azure_service_bus_connection_string:
+            enqueue_workflow({"type": "org_provision", "org_id": str(org.id)})
+        else:
+            # Local dev: no Service Bus — run inline as a background task
+            background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
 
     owner_email = ""
     membership = db.scalar(
