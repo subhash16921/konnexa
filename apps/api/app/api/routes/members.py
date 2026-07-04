@@ -11,7 +11,7 @@ from app.api.routes.audit_logs import write_audit_log
 from app.core.permissions import ROLE_HIERARCHY
 from app.db.session import get_db
 from app.models.identity import Membership, User
-from app.schemas.auth import MemberRead, MemberUpdate
+from app.schemas.auth import BulkDeactivateRequest, BulkDeactivateResponse, MemberRead, MemberUpdate
 
 router = APIRouter(prefix="/members", tags=["members"])
 
@@ -133,3 +133,35 @@ def update_member(
 
     user = db.get(User, target.user_id)
     return _member_read(target, user)  # type: ignore[arg-type]
+
+
+@router.post("/bulk-deactivate", response_model=BulkDeactivateResponse)
+def bulk_deactivate(
+    payload: BulkDeactivateRequest,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BulkDeactivateResponse:
+    """Deactivate multiple members at once. Owner/admin only; cannot deactivate owners."""
+    _, caller = current
+    if caller.role not in ("owner", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin or owner required")
+
+    targets = db.scalars(
+        select(Membership).where(
+            Membership.id.in_(payload.member_ids),
+            Membership.organization_id == caller.organization_id,
+        )
+    ).all()
+
+    caller_rank = ROLE_HIERARCHY.get(caller.role, 0)
+    count = 0
+    for m in targets:
+        if m.role == "owner":
+            continue
+        if caller.role == "admin" and ROLE_HIERARCHY.get(m.role, 0) >= caller_rank:
+            continue
+        m.status = "inactive"
+        count += 1
+
+    db.commit()
+    return BulkDeactivateResponse(deactivated=count)

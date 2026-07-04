@@ -13,13 +13,13 @@ import {
   Plus,
   Save,
   Trash2,
-  UserMinus,
   UserPlus,
   Webhook,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { ActionMenu } from "@/components/ui/action-menu";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,7 @@ interface OrgData {
   id: string;
   name: string;
   timezone: string;
+  seat_limit: number;
 }
 
 interface Invite {
@@ -120,6 +121,13 @@ export default function SettingsPage() {
   const [copied, setCopied] = useState(false);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState<StaffMember | null>(null);
+  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set());
+  const [confirmBulkDeactivate, setConfirmBulkDeactivate] = useState(false);
+  const [bulkDeactivating, setBulkDeactivating] = useState(false);
+  const [csvImporting, setCsvImporting] = useState(false);
+  const [csvPreview, setCsvPreview] = useState<{ full_name: string; email: string; role: string }[] | null>(null);
+  const [csvError, setCsvError] = useState<string | null>(null);
+  const [csvResults, setCsvResults] = useState<{ email: string; full_name: string; success: boolean; token?: string; error?: string }[] | null>(null);
 
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -253,6 +261,134 @@ export default function SettingsPage() {
     } finally {
       setDeactivating(null);
     }
+  }
+
+  async function handleReactivate(memberId: string) {
+    try {
+      const res = await fetch(`/api/members/${memberId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "active" }),
+      });
+      if (!res.ok) {
+        toast.error("Failed to reactivate member");
+        return;
+      }
+      setStaff((prev) =>
+        prev.map((m) => (m.id === memberId ? { ...m, status: "active" } : m))
+      );
+      toast.success("Member reactivated");
+    } catch {
+      toast.error("Could not connect to server");
+    }
+  }
+
+  async function handleBulkDeactivate() {
+    setBulkDeactivating(true);
+    try {
+      const res = await fetch("/api/members/bulk-deactivate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ member_ids: [...selectedMembers] }),
+      });
+      if (!res.ok) {
+        toast.error("Failed to deactivate members");
+        return;
+      }
+      const data = await res.json() as { deactivated: number };
+      setStaff((prev) =>
+        prev.map((m) => (selectedMembers.has(m.id) ? { ...m, status: "inactive" } : m))
+      );
+      setSelectedMembers(new Set());
+      toast.success(`${data.deactivated} member${data.deactivated !== 1 ? "s" : ""} deactivated`);
+    } catch {
+      toast.error("Could not connect to server");
+    } finally {
+      setBulkDeactivating(false);
+      setConfirmBulkDeactivate(false);
+    }
+  }
+
+  function handleCsvFile(e: React.ChangeEvent<HTMLInputElement>) {
+    setCsvError(null);
+    setCsvPreview(null);
+    setCsvResults(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      const lines = text.trim().split(/\r?\n/);
+      if (lines.length < 2) {
+        setCsvError("CSV must have a header row and at least one data row.");
+        return;
+      }
+      const header = lines[0].split(",").map((h) => h.trim().toLowerCase());
+      const nameIdx = header.indexOf("full_name");
+      const emailIdx = header.indexOf("email");
+      const roleIdx = header.indexOf("role");
+      if (nameIdx === -1 || emailIdx === -1) {
+        setCsvError("CSV must have columns: full_name, email, role");
+        return;
+      }
+      const validRoles = new Set(["agent", "supervisor", "admin", "viewer"]);
+      const rows = lines.slice(1).map((line) => {
+        const cols = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+        return {
+          full_name: cols[nameIdx] ?? "",
+          email: cols[emailIdx] ?? "",
+          role: validRoles.has(cols[roleIdx]) ? cols[roleIdx] : "agent",
+        };
+      }).filter((r) => r.email);
+      if (rows.length === 0) {
+        setCsvError("No valid rows found in the CSV.");
+        return;
+      }
+      setCsvPreview(rows);
+    };
+    reader.readAsText(file);
+  }
+
+  async function handleCsvImport() {
+    if (!csvPreview) return;
+    setCsvImporting(true);
+    setCsvError(null);
+    try {
+      const res = await fetch("/api/invites/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(csvPreview),
+      });
+      if (!res.ok) {
+        const d = await res.json() as { detail?: string };
+        setCsvError(d.detail ?? "Import failed");
+        return;
+      }
+      const data = await res.json() as {
+        invited: { email: string; full_name: string; success: boolean; token?: string }[];
+        failed: { email: string; full_name: string; success: boolean; error?: string }[];
+      };
+      setCsvResults([...data.invited, ...data.failed]);
+      setCsvPreview(null);
+      if (data.invited.length > 0) {
+        toast.success(`${data.invited.length} invite${data.invited.length !== 1 ? "s" : ""} created`);
+        void loadData();
+      }
+    } catch {
+      setCsvError("Could not connect to server");
+    } finally {
+      setCsvImporting(false);
+    }
+  }
+
+  function downloadCsvTemplate() {
+    const csv = "full_name,email,role\nJane Smith,jane@company.com,agent\nJohn Doe,john@company.com,supervisor";
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "members-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleAddCode(e: React.FormEvent) {
@@ -514,11 +650,54 @@ export default function SettingsPage() {
             <CardContent className="space-y-4">
               {staff.length > 0 && (
                 <div className="divide-y rounded-lg border">
+                  {/* Select-all header — only shown to admins/owners when there are selectable members */}
+                  {(currentUserRole === "owner" || currentUserRole === "admin") &&
+                    staff.some((m) => m.role !== "owner" && m.status !== "inactive") && (
+                      <div className="flex items-center gap-3 px-3 py-2 bg-muted/30">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-gray-300"
+                          checked={
+                            selectedMembers.size > 0 &&
+                            staff
+                              .filter((m) => m.role !== "owner" && m.status !== "inactive")
+                              .every((m) => selectedMembers.has(m.id))
+                          }
+                          onChange={(e) => {
+                            const selectable = staff
+                              .filter((m) => m.role !== "owner" && m.status !== "inactive")
+                              .map((m) => m.id);
+                            setSelectedMembers(e.target.checked ? new Set(selectable) : new Set());
+                          }}
+                          aria-label="Select all active members"
+                        />
+                        <span className="text-xs text-muted-foreground">Select all active members</span>
+                      </div>
+                    )}
                   {staff.map((member) => (
                     <div key={member.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{member.full_name}</p>
-                        <p className="truncate text-xs text-muted-foreground">{member.email}</p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        {(currentUserRole === "owner" || currentUserRole === "admin") &&
+                          member.role !== "owner" &&
+                          member.status !== "inactive" && (
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 shrink-0 rounded border-gray-300"
+                              checked={selectedMembers.has(member.id)}
+                              onChange={(e) => {
+                                setSelectedMembers((prev) => {
+                                  const next = new Set(prev);
+                                  e.target.checked ? next.add(member.id) : next.delete(member.id);
+                                  return next;
+                                });
+                              }}
+                              aria-label={`Select ${member.full_name}`}
+                            />
+                          )}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{member.full_name}</p>
+                          <p className="truncate text-xs text-muted-foreground">{member.email}</p>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge
@@ -541,43 +720,46 @@ export default function SettingsPage() {
                             billing
                           </span>
                         )}
-                        {currentUserRole === "owner" && member.role !== "owner" && (
-                          <button
-                            onClick={async () => {
-                              await fetch(`/api/staff/${member.id}`, {
-                                method: "PATCH",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  billing_access: !member.billing_access,
-                                }),
-                              });
-                              void loadData();
-                            }}
-                            title={
-                              member.billing_access ? "Revoke billing access" : "Grant billing access"
-                            }
-                            className="text-xs text-muted-foreground hover:text-amber-600"
-                          >
-                            {member.billing_access ? "Revoke billing" : "Grant billing"}
-                          </button>
-                        )}
-                        {member.status === "inactive" ? (
+                        {member.status === "inactive" && (
                           <Badge tone="slate">inactive</Badge>
-                        ) : (
-                          <button
-                            onClick={() => setConfirmDeactivate(member)}
-                            disabled={deactivating === member.id}
-                            className="text-muted-foreground hover:text-rose-600 disabled:opacity-50"
-                            aria-label={`Deactivate ${member.full_name}`}
-                            title="Deactivate member"
-                          >
-                            {deactivating === member.id ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <UserMinus className="h-4 w-4" />
-                            )}
-                          </button>
                         )}
+                        {member.role !== "owner" &&
+                          (currentUserRole === "owner" || currentUserRole === "admin") && (
+                            <ActionMenu
+                              aria-label={`Actions for ${member.full_name}`}
+                              items={[
+                                ...(currentUserRole === "owner"
+                                  ? [
+                                      {
+                                        label: member.billing_access
+                                          ? "Revoke billing access"
+                                          : "Grant billing access",
+                                        onClick: async () => {
+                                          await fetch(`/api/staff/${member.id}`, {
+                                            method: "PATCH",
+                                            headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({
+                                              billing_access: !member.billing_access,
+                                            }),
+                                          });
+                                          void loadData();
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                                member.status === "inactive"
+                                  ? {
+                                      label: "Reactivate",
+                                      onClick: () => void handleReactivate(member.id),
+                                    }
+                                  : {
+                                      label: "Deactivate",
+                                      variant: "warning" as const,
+                                      onClick: () => setConfirmDeactivate(member),
+                                    },
+                              ]}
+                            />
+                          )}
                       </div>
                     </div>
                   ))}
@@ -614,6 +796,106 @@ export default function SettingsPage() {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* CSV import */}
+              {(currentUserRole === "owner" || currentUserRole === "admin") && (
+                <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">Import from CSV</p>
+                    <button
+                      type="button"
+                      onClick={downloadCsvTemplate}
+                      className="text-xs text-muted-foreground underline hover:text-foreground"
+                    >
+                      Download template
+                    </button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Upload a CSV with columns: <code className="font-mono">full_name, email, role</code>.
+                    Valid roles: agent, supervisor, admin, viewer.
+                  </p>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleCsvFile}
+                    className="text-sm"
+                  />
+                  {csvError && (
+                    <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{csvError}</p>
+                  )}
+                  {csvPreview && (() => {
+                    const activeCount = staff.filter((m) => m.status !== "inactive").length;
+                    const pendingCount = invites.filter((i) => !i.accepted_at).length;
+                    const seatLimit = org?.seat_limit ?? 0;
+                    const availableSeats = Math.max(0, seatLimit - activeCount - pendingCount);
+                    const willExceed = csvPreview.length > availableSeats;
+                    return (
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground">{csvPreview.length} row{csvPreview.length !== 1 ? "s" : ""} ready to import</p>
+                      {willExceed && (
+                        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                          <strong>Seat limit warning:</strong> You have {availableSeats} seat{availableSeats !== 1 ? "s" : ""} available but are importing {csvPreview.length} members.
+                          The first {availableSeats} will be invited; the remaining {csvPreview.length - availableSeats} will fail.
+                          Remove rows from the CSV or increase the seat limit before importing.
+                        </div>
+                      )}
+                      <div className="max-h-48 overflow-y-auto rounded-lg border divide-y text-xs">
+                        {csvPreview.map((row, i) => (
+                          <div key={i} className="flex items-center gap-3 px-3 py-1.5">
+                            <span className="flex-1 truncate font-medium">{row.full_name}</span>
+                            <span className="truncate text-muted-foreground">{row.email}</span>
+                            <span className="rounded-full bg-muted px-2 py-0.5">{row.role}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleCsvImport()}
+                        disabled={csvImporting}
+                      >
+                        {csvImporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                        {csvImporting ? "Importing…" : `Import ${csvPreview.length} member${csvPreview.length !== 1 ? "s" : ""}`}
+                      </Button>
+                    </div>
+                    );
+                  })()}
+                  {csvResults && (
+                    <div className="space-y-1">
+                      <div className="max-h-48 overflow-y-auto rounded-lg border divide-y text-xs">
+                        {csvResults.map((r, i) => (
+                          <div key={i} className="flex items-center gap-3 px-3 py-1.5">
+                            <span className={`shrink-0 font-medium ${r.success ? "text-emerald-600" : "text-rose-600"}`}>
+                              {r.success ? "✓" : "✗"}
+                            </span>
+                            <span className="flex-1 truncate">{r.email}</span>
+                            {r.error && <span className="text-muted-foreground truncate">{r.error}</span>}
+                            {r.success && r.token && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(`${window.location.origin}/invite?token=${r.token}`);
+                                  toast.success("Invite link copied");
+                                }}
+                                className="shrink-0 text-muted-foreground hover:text-foreground underline"
+                              >
+                                Copy link
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCsvResults(null)}
+                        className="text-xs text-muted-foreground underline"
+                      >
+                        Clear results
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -963,6 +1245,37 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* Bulk deactivate floating bar */}
+      {selectedMembers.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-xl border bg-background px-4 py-3 shadow-xl">
+          <span className="text-sm font-medium">
+            {selectedMembers.size} member{selectedMembers.size !== 1 ? "s" : ""} selected
+          </span>
+          <Button
+            size="sm"
+            className="bg-amber-600 hover:bg-amber-700"
+            onClick={() => setConfirmBulkDeactivate(true)}
+          >
+            Deactivate selected
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setSelectedMembers(new Set())}>
+            Cancel
+          </Button>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={confirmBulkDeactivate}
+        heading={`Deactivate ${selectedMembers.size} member${selectedMembers.size !== 1 ? "s" : ""}?`}
+        body="They will lose access immediately. You can reactivate them individually from the member list."
+        confirmLabel="Deactivate all"
+        busyLabel="Deactivating…"
+        variant="warning"
+        onCancel={() => setConfirmBulkDeactivate(false)}
+        onConfirm={() => void handleBulkDeactivate()}
+        busy={bulkDeactivating}
+      />
+
       <ConfirmModal
         open={!!confirmRemovePhone}
         heading="Remove phone number?"
@@ -987,11 +1300,13 @@ export default function SettingsPage() {
           confirmDeactivate ? (
             <>
               <span className="font-medium text-foreground">{confirmDeactivate.full_name}</span>
-              {" "}will lose access immediately. You can re-invite them later.
+              {" "}will lose access immediately. You can re-invite them later if needed.
             </>
           ) : null
         }
         confirmLabel="Deactivate"
+        busyLabel="Deactivating…"
+        variant="warning"
         onCancel={() => setConfirmDeactivate(null)}
         onConfirm={() => {
           if (confirmDeactivate) {
