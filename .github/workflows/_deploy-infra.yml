@@ -31,10 +31,6 @@ jobs:
 
       - name: Ensure resource providers registered
         run: |
-          # Container Apps need Microsoft.App; register and wait so the async
-          # registration completes before the app deploy jobs run.
-          # Requires Microsoft.Resources/providers/register/action at subscription scope
-          # — granted via the Konnexa Infra Deployer custom role (not Contributor).
           az provider register -n Microsoft.App --wait
           az provider register -n Microsoft.OperationalInsights --wait
           az provider register -n Microsoft.Storage --wait
