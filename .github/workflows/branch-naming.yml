@@ -12,11 +12,12 @@ jobs:
         run: |
           BRANCH="${{ github.head_ref }}"
           echo "Head branch: $BRANCH"
-          # Allow environment branches as sources (automated sync PRs between DEV/SVT/main)
-          ENV_BRANCHES='^(main|DEV|SVT)$'
+          # Allow main as a head branch so automated main→DEV and main→SVT sync PRs pass.
+          # DEV and SVT are intentionally excluded — env branches must never flow back
+          # into other envs or main; all changes must come from a proper feature branch.
           PATTERN='^(features|releases|hotfix|bugfix)/ID-[0-9]+_.+$'
-          if [[ "$BRANCH" =~ $ENV_BRANCHES ]]; then
-            echo "✅ '$BRANCH' is an environment branch — sync PR allowed."
+          if [[ "$BRANCH" == "main" ]]; then
+            echo "✅ '$BRANCH' is the production branch — downstream sync PR allowed."
           elif [[ "$BRANCH" =~ $PATTERN ]]; then
             echo "✅ '$BRANCH' matches the naming policy."
           else
