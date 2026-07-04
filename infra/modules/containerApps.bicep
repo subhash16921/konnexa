@@ -307,6 +307,10 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
             // NEXT_PUBLIC_* vars must also be baked in at image build time.
             // This env var covers SSR/middleware paths and documents the intended API URL.
             { name: 'NEXT_PUBLIC_API_URL', value: !empty(apiCustomDomain) ? 'https://${apiCustomDomain}' : 'https://${apiApp.properties.configuration.ingress.fqdn}' }
+            // Server-side equivalent used by Next.js API route handlers (e.g. platform-admin
+            // login proxy). Must be set explicitly — route handlers read API_BASE_URL, not
+            // NEXT_PUBLIC_API_URL, and default to localhost:8000 when it is absent.
+            { name: 'API_BASE_URL', value: !empty(apiCustomDomain) ? 'https://${apiCustomDomain}' : 'https://${apiApp.properties.configuration.ingress.fqdn}' }
             // App Insights — read at runtime by the server layout component and injected
             // into the client Analytics component (not NEXT_PUBLIC_ so it stays server-side).
             { name: 'APPINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
