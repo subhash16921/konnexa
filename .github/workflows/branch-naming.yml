@@ -11,12 +11,14 @@ jobs:
       - name: Validate head branch name
         run: |
           BRANCH="${{ github.head_ref }}"
-          echo "Head branch: $BRANCH"
-          # Allow environment branches as sources (automated sync PRs between DEV/SVT/main)
-          ENV_BRANCHES='^(main|DEV|SVT)$'
+          BASE="${{ github.base_ref }}"
+          echo "Head: $BRANCH  Base: $BASE"
+          # Only main→SVT is allowed to bypass the naming check (automated sync).
+          # All other flows — including DEV/SVT → anywhere — must use a feature branch
+          # so that nothing can backdoor its way into main from an env branch.
           PATTERN='^(features|releases|hotfix|bugfix)/ID-[0-9]+_.+$'
-          if [[ "$BRANCH" =~ $ENV_BRANCHES ]]; then
-            echo "✅ '$BRANCH' is an environment branch — sync PR allowed."
+          if [[ "$BRANCH" == "main" && "$BASE" == "SVT" ]]; then
+            echo "✅ main→SVT sync PR — allowed."
           elif [[ "$BRANCH" =~ $PATTERN ]]; then
             echo "✅ '$BRANCH' matches the naming policy."
           else
