@@ -91,3 +91,4 @@ resource sbDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview
 output namespaceName string = sbNamespace.name
 output namespaceFqdn string = '${sbNamespace.name}.servicebus.windows.net'
 output workflowQueueName string = workflowQueue.name
+output diallerQueueName string = diallerRetriesQueue.name

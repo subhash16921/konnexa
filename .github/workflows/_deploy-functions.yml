@@ -1,0 +1,69 @@
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      resource-group:
+        required: true
+        type: string
+      ci-run-id:
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+  actions: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          run_id: ${{ inputs.ci-run-id }}
+          name: functions-package
+
+      - name: Deploy Function App
+        run: |
+          RG=${{ inputs.resource-group }}
+          ENV_LABEL=$(echo "$RG" | sed 's/rg-konnexa-//')
+          FUNC_APP="konnexa-fn-${ENV_LABEL}"
+
+          echo "Deploying to Function App: $FUNC_APP"
+          az functionapp deployment source config-zip \
+            --name "$FUNC_APP" \
+            --resource-group "$RG" \
+            --src functions-package.zip \
+            --build-remote false \
+            --timeout 300 \
+            -o none
+
+          echo "✅ Function App deployed: $FUNC_APP"
+
+      - name: Verify triggers are registered
+        run: |
+          RG=${{ inputs.resource-group }}
+          ENV_LABEL=$(echo "$RG" | sed 's/rg-konnexa-//')
+          FUNC_APP="konnexa-fn-${ENV_LABEL}"
+
+          # Wait briefly for the host to initialise after deployment
+          sleep 20
+
+          COUNT=$(az functionapp function list \
+            --name "$FUNC_APP" \
+            --resource-group "$RG" \
+            --query "length(@)" -o tsv 2>/dev/null || echo "0")
+
+          echo "Registered triggers: $COUNT"
+          if [ "$COUNT" -lt "1" ]; then
+            echo "::warning::No triggers registered yet — host may still be initialising"
+          fi
