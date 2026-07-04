@@ -37,6 +37,8 @@ jobs:
           # — granted via the Konnexa Infra Deployer custom role (not Contributor).
           az provider register -n Microsoft.App --wait
           az provider register -n Microsoft.OperationalInsights --wait
+          az provider register -n Microsoft.Storage --wait
+          az provider register -n Microsoft.Web --wait
 
       - name: Bootstrap KV app secrets (first deploy)
         run: |
