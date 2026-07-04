@@ -39,12 +39,14 @@ jobs:
           FUNC_APP="konnexa-fn-${ENV_LABEL}"
 
           echo "Deploying to Function App: $FUNC_APP"
-          az functionapp deployment source config-zip \
+          # az webapp deploy is the correct command for Linux Consumption Plan.
+          # SCM_DO_BUILD_DURING_DEPLOYMENT=true (set in Bicep) triggers Oryx to
+          # run pip install -r requirements.txt on the uploaded zip.
+          az webapp deploy \
             --name "$FUNC_APP" \
             --resource-group "$RG" \
-            --src functions-package.zip \
-            --build-remote false \
-            --timeout 300 \
+            --src-path functions-package.zip \
+            --type zip \
             -o none
 
           echo "✅ Function App deployed: $FUNC_APP"
