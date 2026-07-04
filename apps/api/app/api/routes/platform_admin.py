@@ -324,16 +324,19 @@ def create_platform_user(
 
 @router.get("/orgs", response_model=list[OrgSummary])
 def list_orgs(
-    current: PlatformUser = Depends(require_admin),
+    current: PlatformUser = Depends(require_sales_or_admin),
     db: Session = Depends(get_db),
 ) -> list[OrgSummary]:
-    """List all tenant organisations. platform_admin only."""
-    rows = db.execute(
+    """List organisations. platform_admin sees all; sales sees only their own."""
+    q = (
         select(Organization, func.count(Membership.id).label("member_count"))
         .outerjoin(Membership, Membership.organization_id == Organization.id)
         .group_by(Organization.id)
         .order_by(Organization.created_at.desc())
-    ).all()
+    )
+    if current.platform_role == "sales":
+        q = q.where(Organization.created_by_platform_user_id == current.id)
+    rows = db.execute(q).all()
     return [
         OrgSummary(
             id=str(org.id),
@@ -371,6 +374,7 @@ def create_org(
         slug=payload.org_slug,
         seat_limit=payload.seat_limit,
         timezone=payload.timezone,
+        created_by_platform_user_id=current.id,
     )
     user = User(
         email=payload.owner_email,
