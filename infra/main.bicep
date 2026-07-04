@@ -238,6 +238,27 @@ module containerApps 'modules/containerApps.bicep' = {
   }
 }
 
+module functionApp 'modules/functionApp.bicep' = {
+  name: 'functionapp-${appName}-${environmentSuffix}'
+  params: {
+    location: location
+    appName: appName
+    environmentSuffix: environmentSuffix
+    identityId: identity.outputs.identityId
+    identityClientId: identity.outputs.clientId
+    identityPrincipalId: identity.outputs.principalId
+    keyVaultUri: kv.outputs.keyVaultUri
+    sbNamespaceFqdn: serviceBus.outputs.namespaceFqdn
+    workflowQueueName: serviceBus.outputs.workflowQueueName
+    diallerQueueName: serviceBus.outputs.diallerQueueName
+    redisHost: redis.outputs.hostName
+    redisPort: redis.outputs.port
+    redisObjectId: identity.outputs.principalId
+    appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+    tags: defaultTags
+  }
+}
+
 module website 'modules/website.bicep' = {
   name: 'website-${appName}-${environmentSuffix}'
   params: {
@@ -274,3 +295,4 @@ output apiUrl string = containerApps.outputs.apiUrl
 output webUrl string = containerApps.outputs.webUrl
 output caeName string = containerApps.outputs.caeName
 output websiteUrl string = website.outputs.defaultHostname
+output functionAppName string = functionApp.outputs.functionAppName
