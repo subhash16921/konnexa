@@ -14,14 +14,23 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
+      - uses: actions/setup-python@8d9ed9ac5c53483de85588cdf95a591a75ab9f55 # v5
+        with:
+          python-version: '3.11'
+
       - name: Build deployment package
         run: |
           # Copy shared API app code into the functions package directory
           cp -r apps/api/app apps/functions/app
 
-          # Zip: function_app.py, host.json, requirements.txt, app/ (shared code).
-          # No pre-installed packages — Azure's Oryx build installs requirements.txt
-          # during deploy (SCM_DO_BUILD_DURING_DEPLOYMENT=true in the Function App).
+          # Pre-install Python dependencies into .python_packages/lib/site-packages.
+          # Azure Functions for Python on Linux automatically adds this path when
+          # WEBSITE_RUN_FROM_PACKAGE is set — no remote build (Oryx) needed.
+          pip install -r apps/functions/requirements.txt \
+            --target apps/functions/.python_packages/lib/site-packages \
+            --upgrade
+
+          # Zip everything: function code + pre-installed packages.
           cd apps/functions
           zip -r ../../functions-package.zip . \
             --exclude "*.pyc" \

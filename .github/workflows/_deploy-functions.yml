@@ -37,16 +37,57 @@ jobs:
           RG=${{ inputs.resource-group }}
           ENV_LABEL=$(echo "$RG" | sed 's/rg-konnexa-//')
           FUNC_APP="konnexa-fn-${ENV_LABEL}"
+          STORAGE="stkonnexafn${ENV_LABEL}"
+          CONTAINER="deployments"
+          BLOB="functions-$(date -u +%Y%m%d-%H%M%S).zip"
 
-          echo "Deploying to Function App: $FUNC_APP"
-          # az webapp deploy is the correct command for Linux Consumption Plan.
-          # SCM_DO_BUILD_DURING_DEPLOYMENT=true (set in Bicep) triggers Oryx to
-          # run pip install -r requirements.txt on the uploaded zip.
-          az webapp deploy \
+          echo "Uploading package to $STORAGE/$CONTAINER/$BLOB"
+
+          # The SP has Contributor on the RG which includes listkeys.
+          ACCOUNT_KEY=$(az storage account keys list \
+            --account-name "$STORAGE" \
+            --resource-group "$RG" \
+            --query "[0].value" -o tsv)
+
+          # Create container if this is the first deploy
+          az storage container create \
+            --name "$CONTAINER" \
+            --account-name "$STORAGE" \
+            --account-key "$ACCOUNT_KEY" \
+            -o none 2>/dev/null || true
+
+          # Upload pre-built package
+          az storage blob upload \
+            --account-name "$STORAGE" \
+            --account-key "$ACCOUNT_KEY" \
+            --container-name "$CONTAINER" \
+            --name "$BLOB" \
+            --file functions-package.zip \
+            -o none
+
+          # SAS URL valid 2 years — function app reads the package from this URL.
+          EXPIRY=$(date -u -d "+2 years" +%Y-%m-%dT%H:%MZ)
+          SAS_URL=$(az storage blob generate-sas \
+            --account-name "$STORAGE" \
+            --account-key "$ACCOUNT_KEY" \
+            --container-name "$CONTAINER" \
+            --name "$BLOB" \
+            --permissions r \
+            --expiry "$EXPIRY" \
+            --full-uri \
+            -o tsv)
+
+          # Point the function app at the new package and restart.
+          # WEBSITE_RUN_FROM_PACKAGE mounts the zip read-only; no SCM/Kudu needed.
+          az functionapp config appsettings set \
             --name "$FUNC_APP" \
             --resource-group "$RG" \
-            --src-path functions-package.zip \
-            --type zip \
+            --settings "WEBSITE_RUN_FROM_PACKAGE=$SAS_URL" \
+            -o none
+
+          az functionapp restart \
+            --name "$FUNC_APP" \
+            --resource-group "$RG" \
             -o none
 
           echo "✅ Function App deployed: $FUNC_APP"
@@ -57,8 +98,8 @@ jobs:
           ENV_LABEL=$(echo "$RG" | sed 's/rg-konnexa-//')
           FUNC_APP="konnexa-fn-${ENV_LABEL}"
 
-          # Wait briefly for the host to initialise after deployment
-          sleep 20
+          # Wait for the host to initialise after restart
+          sleep 30
 
           COUNT=$(az functionapp function list \
             --name "$FUNC_APP" \
