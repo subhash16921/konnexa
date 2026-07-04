@@ -13,12 +13,14 @@ interface OrgSummary {
   member_count: number;
 }
 
-async function fetchOrgs(): Promise<OrgSummary[]> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("platform_token")?.value;
-  if (!token) return [];
+const API_BASE = (process.env.API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
-  const API_BASE = (process.env.API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+async function getToken(): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get("platform_token")?.value ?? null;
+}
+
+async function fetchOrgs(token: string): Promise<OrgSummary[]> {
   try {
     const res = await fetch(`${API_BASE}/internal/platform/orgs`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -28,6 +30,20 @@ async function fetchOrgs(): Promise<OrgSummary[]> {
     return (await res.json()) as OrgSummary[];
   } catch {
     return [];
+  }
+}
+
+async function fetchRole(token: string): Promise<string> {
+  try {
+    const res = await fetch(`${API_BASE}/internal/platform/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return "sales";
+    const data = (await res.json()) as { platform_role?: string };
+    return data.platform_role ?? "sales";
+  } catch {
+    return "sales";
   }
 }
 
@@ -58,7 +74,11 @@ function TwilioStatus({ status }: { status: string }) {
 }
 
 export default async function OrgsPage() {
-  const orgs = await fetchOrgs();
+  const token = await getToken();
+  const [orgs, role] = token
+    ? await Promise.all([fetchOrgs(token), fetchRole(token)])
+    : [[], "sales"];
+  const isAdmin = role === "platform_admin";
   const pending = orgs.filter((o) => o.approval_status === "pending");
   const rest = orgs.filter((o) => o.approval_status !== "pending");
 
@@ -94,7 +114,7 @@ export default async function OrgsPage() {
                   <th>Slug</th>
                   <th>Members</th>
                   <th>Seat limit</th>
-                  <th>Actions</th>
+                  <th>{isAdmin ? "Actions" : "Status"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -105,7 +125,11 @@ export default async function OrgsPage() {
                     <td className="pa-td-num">{org.member_count}</td>
                     <td className="pa-td-num">{org.seat_limit}</td>
                     <td>
-                      <OrgApprovalActions orgId={org.id} orgName={org.name} />
+                      {isAdmin ? (
+                        <OrgApprovalActions orgId={org.id} orgName={org.name} />
+                      ) : (
+                        <span className="pa-pill pa-pill-pending">Pending approval</span>
+                      )}
                     </td>
                   </tr>
                 ))}
