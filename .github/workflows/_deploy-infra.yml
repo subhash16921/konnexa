@@ -31,18 +31,10 @@ jobs:
 
       - name: Ensure resource providers registered
         run: |
-          # Register providers needed by the infra. The deployment SP may lack
-          # Microsoft.*/register/action — || true makes failures non-fatal so the
-          # step is skipped gracefully when already registered or when the SP has
-          # no register permission. Register manually once from an Owner account:
-          #   az provider register -n Microsoft.App --wait
-          #   az provider register -n Microsoft.OperationalInsights --wait
-          #   az provider register -n Microsoft.Storage --wait
-          #   az provider register -n Microsoft.Web --wait
-          az provider register -n Microsoft.App --wait || true
-          az provider register -n Microsoft.OperationalInsights --wait || true
-          az provider register -n Microsoft.Storage --wait || true
-          az provider register -n Microsoft.Web --wait || true
+          az provider register -n Microsoft.App --wait
+          az provider register -n Microsoft.OperationalInsights --wait
+          az provider register -n Microsoft.Storage --wait
+          az provider register -n Microsoft.Web --wait
 
       - name: Bootstrap KV app secrets (first deploy)
         run: |
