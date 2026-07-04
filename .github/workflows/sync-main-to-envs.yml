@@ -38,11 +38,7 @@ jobs:
               --base "$TARGET" \
               --head main \
               --title "chore: sync main → $TARGET" \
-              --body "Automated sync of \`main\` into \`$TARGET\` after merge to main.
-
-This PR is created and merged automatically on every push to \`main\` so that
-DEV and SVT always carry the full production codebase plus any in-progress
-feature branches that have already been merged to those environments." \
+              --body "Automated sync of main into $TARGET after merge to main. Created and merged automatically so DEV and SVT always carry the full production codebase." \
               2>&1)
             echo "$PR_URL"
             PR_NUM=$(echo "$PR_URL" | grep -oE '[0-9]+$')
