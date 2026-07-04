@@ -1,4 +1,4 @@
-name: Sync main → DEV and SVT
+name: Sync main → SVT
 
 on:
   push:
@@ -11,47 +11,41 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [DEV, SVT]
-    name: Sync main → ${{ matrix.target }}
+    name: Sync main → SVT
     steps:
       - name: Create or update PR and merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TARGET="${{ matrix.target }}"
-
-          # Find any open PR from main → TARGET
+          # Find any open PR from main → SVT
           EXISTING=$(gh pr list \
             -R "${{ github.repository }}" \
-            --base "$TARGET" --head "main" \
+            --base SVT --head main \
             --state open --json number -q '.[0].number' 2>/dev/null || true)
 
           if [ -n "$EXISTING" ]; then
-            echo "Reusing open PR #$EXISTING (main → $TARGET)"
+            echo "Reusing open PR #$EXISTING (main → SVT)"
             PR_NUM="$EXISTING"
           else
             PR_URL=$(gh pr create \
               -R "${{ github.repository }}" \
-              --base "$TARGET" \
+              --base SVT \
               --head main \
-              --title "chore: sync main → $TARGET" \
-              --body "Automated sync of main into $TARGET after merge to main. Created and merged automatically so DEV and SVT always carry the full production codebase." \
+              --title "chore: sync main → SVT" \
+              --body "Automated sync of main into SVT after merge to main." \
               2>&1)
             echo "$PR_URL"
             PR_NUM=$(echo "$PR_URL" | grep -oE '[0-9]+$')
           fi
 
-          echo "Merging PR #$PR_NUM into $TARGET..."
+          echo "Merging PR #$PR_NUM into SVT..."
           if gh pr merge "$PR_NUM" \
               -R "${{ github.repository }}" \
               --merge \
-              --subject "chore: sync main → $TARGET [auto]" \
+              --subject "chore: sync main → SVT [auto]" \
               2>&1; then
-            echo "✅ Merged PR #$PR_NUM into $TARGET"
+            echo "✅ Merged PR #$PR_NUM into SVT"
           else
             echo "⚠️  Auto-merge failed (likely conflicts) — PR #$PR_NUM left open for manual resolution"
-            exit 0  # Don't fail the workflow; leave the PR open for human review
+            exit 0
           fi
