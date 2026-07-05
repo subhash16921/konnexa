@@ -36,6 +36,11 @@ jobs:
       - uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
         id: filter
         with:
+          # Compare against the pushed branch's own previous head. Without this,
+          # paths-filter defaults to diffing against the repo default branch (DEV),
+          # so merges to SVT/main — whose content already exists on DEV — detect
+          # zero changes and skip every build.
+          base: ${{ github.ref_name }}
           filters: |
             infra:     ['infra/**']
             api:       ['apps/api/**']
