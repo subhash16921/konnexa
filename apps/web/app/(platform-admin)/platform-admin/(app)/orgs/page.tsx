@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import OrgApprovalActions from "./OrgApprovalActions";
+import ResendInviteAction from "./ResendInviteAction";
 
 interface OrgSummary {
   id: string;
@@ -11,6 +12,8 @@ interface OrgSummary {
   approval_status: string;
   seat_limit: number;
   member_count: number;
+  owner_email: string | null;
+  owner_activated: boolean;
 }
 
 const API_BASE = (process.env.API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
@@ -112,8 +115,7 @@ export default async function OrgsPage() {
                 <tr>
                   <th>Organisation</th>
                   <th>Slug</th>
-                  <th>Members</th>
-                  <th>Seat limit</th>
+                  <th>Seats</th>
                   <th>{isAdmin ? "Actions" : "Status"}</th>
                 </tr>
               </thead>
@@ -122,11 +124,14 @@ export default async function OrgsPage() {
                   <tr key={org.id}>
                     <td className="pa-td-name">{org.name}</td>
                     <td className="pa-td-mono">{org.slug}</td>
-                    <td className="pa-td-num">{org.member_count}</td>
-                    <td className="pa-td-num">{org.seat_limit}</td>
+                    <td className="pa-td-num">{org.member_count} / {org.seat_limit}</td>
                     <td>
                       {isAdmin ? (
-                        <OrgApprovalActions orgId={org.id} orgName={org.name} />
+                        <OrgApprovalActions
+                          orgId={org.id}
+                          orgName={org.name}
+                          ownerEmail={org.owner_email}
+                        />
                       ) : (
                         <span className="pa-pill pa-pill-pending">Pending approval</span>
                       )}
@@ -161,11 +166,11 @@ export default async function OrgsPage() {
                 <tr>
                   <th>Organisation</th>
                   <th>Slug</th>
-                  <th>Members</th>
-                  <th>Seat limit</th>
+                  <th>Seats</th>
                   <th>Twilio</th>
                   <th>Status</th>
                   <th>Approval</th>
+                  <th>Owner</th>
                 </tr>
               </thead>
               <tbody>
@@ -173,8 +178,7 @@ export default async function OrgsPage() {
                   <tr key={org.id}>
                     <td className="pa-td-name">{org.name}</td>
                     <td className="pa-td-mono">{org.slug}</td>
-                    <td className="pa-td-num">{org.member_count}</td>
-                    <td className="pa-td-num">{org.seat_limit}</td>
+                    <td className="pa-td-num">{org.member_count} / {org.seat_limit}</td>
                     <td>
                       <TwilioStatus status={org.twilio_status} />
                     </td>
@@ -197,6 +201,15 @@ export default async function OrgsPage() {
                       >
                         {org.approval_status}
                       </span>
+                    </td>
+                    <td>
+                      {org.approval_status !== "approved" ? (
+                        <span style={{ color: "#4b5563", fontSize: 12 }}>—</span>
+                      ) : org.owner_activated ? (
+                        <span className="pa-pill pa-pill-active">Activated</span>
+                      ) : (
+                        <ResendInviteAction orgId={org.id} ownerEmail={org.owner_email} />
+                      )}
                     </td>
                   </tr>
                 ))}

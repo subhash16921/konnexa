@@ -245,3 +245,4 @@ infra/**/*.json
 # The generic Python `lib/` rule above also catches the Next.js web app's
 # source lib directory (api client + utils) — keep that one tracked.
 !apps/web/lib/
+apps/api/.envtest

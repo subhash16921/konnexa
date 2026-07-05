@@ -1,0 +1,43 @@
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      ci-run-id:
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+  actions: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          run_id: ${{ inputs.ci-run-id }}
+          name: infra-artifact
+
+      - name: Deploy shared infrastructure
+        run: |
+          # Shared stack (DNS zone, shared Key Vault) lives in rg-konnexa-shared
+          # in the PRD subscription and deploys only from main — cd.yml gates
+          # this job on environment == PRD. The PRD SP has Contributor scoped
+          # to this RG (bootstrap step, see infra/shared/main.bicep header).
+          az deployment group create \
+            --name "konnexa-shared-$(date -u +%Y%m%d-%H%M%S)" \
+            --resource-group rg-konnexa-shared \
+            --template-file shared.compiled.json
+
+          echo "✅ Shared infrastructure deployed"

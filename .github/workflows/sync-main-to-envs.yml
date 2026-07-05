@@ -44,14 +44,15 @@ jobs:
             PR_NUM=$(echo "$PR_URL" | grep -oE '[0-9]+$')
           fi
 
-          echo "Merging PR #$PR_NUM into $TARGET..."
+          echo "Enabling auto-merge on PR #$PR_NUM → $TARGET..."
           if gh pr merge "$PR_NUM" \
               -R "${{ github.repository }}" \
+              --auto \
               --merge \
               --subject "chore: sync main → $TARGET [auto]" \
               2>&1; then
-            echo "✅ Merged PR #$PR_NUM into $TARGET"
+            echo "✅ Auto-merge enabled on PR #$PR_NUM — will merge once GitHub marks it mergeable"
           else
-            echo "⚠️  Auto-merge failed (likely conflicts) — PR #$PR_NUM left open for manual resolution"
+            echo "⚠️  Could not enable auto-merge (likely merge conflict) — PR #$PR_NUM left open for manual resolution"
             exit 0
           fi

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Trash2 } from "lucide-react";
+import { Trash2, UserMinus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -10,6 +10,8 @@ type ConfirmModalProps = {
   heading: string;
   body: React.ReactNode;
   confirmLabel?: string;
+  busyLabel?: string;
+  variant?: "danger" | "warning";
   onCancel: () => void;
   onConfirm: () => void;
   busy?: boolean;
@@ -20,6 +22,8 @@ export function ConfirmModal({
   heading,
   body,
   confirmLabel = "Delete",
+  busyLabel,
+  variant = "danger",
   onCancel,
   onConfirm,
   busy = false,
@@ -45,8 +49,16 @@ export function ConfirmModal({
     >
       <div className="w-full max-w-sm rounded-xl border bg-background shadow-xl">
         <div className="px-5 py-5 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-rose-100">
-            <Trash2 className="h-5 w-5 text-rose-600" aria-hidden="true" />
+          <div
+            className={`mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full ${
+              variant === "warning" ? "bg-amber-100" : "bg-rose-100"
+            }`}
+          >
+            {variant === "warning" ? (
+              <UserMinus className="h-5 w-5 text-amber-600" aria-hidden="true" />
+            ) : (
+              <Trash2 className="h-5 w-5 text-rose-600" aria-hidden="true" />
+            )}
           </div>
           <h2 id="confirm-modal-heading" className="text-base font-semibold">
             {heading}
@@ -58,11 +70,11 @@ export function ConfirmModal({
             Cancel
           </Button>
           <Button
-            className="flex-1 bg-rose-600 hover:bg-rose-700"
+            className={`flex-1 ${variant === "warning" ? "bg-amber-600 hover:bg-amber-700" : "bg-rose-600 hover:bg-rose-700"}`}
             onClick={onConfirm}
             disabled={busy}
           >
-            {busy ? "Deleting…" : confirmLabel}
+            {busy ? (busyLabel ?? `${confirmLabel}ing…`) : confirmLabel}
           </Button>
         </div>
       </div>

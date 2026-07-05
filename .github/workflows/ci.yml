@@ -20,9 +20,10 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      build-infra: ${{ steps.resolve.outputs.build-infra }}
-      build-api:   ${{ steps.resolve.outputs.build-api }}
-      build-web:   ${{ steps.resolve.outputs.build-web }}
+      build-infra:      ${{ steps.resolve.outputs.build-infra }}
+      build-api:        ${{ steps.resolve.outputs.build-api }}
+      build-web:        ${{ steps.resolve.outputs.build-web }}
+      build-functions:  ${{ steps.resolve.outputs.build-functions }}
       environment: ${{ steps.resolve.outputs.environment }}
       env-lower:   ${{ steps.resolve.outputs.env-lower }}
       acr-name:    ${{ steps.resolve.outputs.acr-name }}
@@ -35,10 +36,16 @@ jobs:
       - uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
         id: filter
         with:
+          # Compare against the pushed branch's own previous head. Without this,
+          # paths-filter defaults to diffing against the repo default branch (DEV),
+          # so merges to SVT/main — whose content already exists on DEV — detect
+          # zero changes and skip every build.
+          base: ${{ github.ref_name }}
           filters: |
-            infra: ['infra/**']
-            api:   ['apps/api/**']
-            web:   ['apps/web/**']
+            infra:     ['infra/**']
+            api:       ['apps/api/**']
+            web:       ['apps/web/**']
+            functions: ['apps/functions/**', 'apps/api/app/**']
 
       - name: Resolve environment and what to build
         id: resolve
@@ -53,15 +60,17 @@ jobs:
 
           if [ -n "$OVERRIDE" ]; then
             # Override is authoritative — build ONLY what's listed, ignore path detection
-            BUILD_INFRA="false"; BUILD_API="false"; BUILD_WEB="false"
-            [[ "$OVERRIDE" == *"infra"* ]] && BUILD_INFRA="true"
-            [[ "$OVERRIDE" == *"api"*   ]] && BUILD_API="true"
-            [[ "$OVERRIDE" == *"web"*   ]] && BUILD_WEB="true"
+            BUILD_INFRA="false"; BUILD_API="false"; BUILD_WEB="false"; BUILD_FUNCTIONS="false"
+            [[ "$OVERRIDE" == *"infra"*     ]] && BUILD_INFRA="true"
+            [[ "$OVERRIDE" == *"api"*       ]] && BUILD_API="true"
+            [[ "$OVERRIDE" == *"web"*       ]] && BUILD_WEB="true"
+            [[ "$OVERRIDE" == *"functions"* ]] && BUILD_FUNCTIONS="true"
           else
             # No override — fall back to path-based change detection
             BUILD_INFRA="${{ steps.filter.outputs.infra }}"
             BUILD_API="${{ steps.filter.outputs.api }}"
             BUILD_WEB="${{ steps.filter.outputs.web }}"
+            BUILD_FUNCTIONS="${{ steps.filter.outputs.functions }}"
           fi
 
           DATE=$(date +%Y%m%d)
@@ -72,6 +81,7 @@ jobs:
           echo "build-infra=${BUILD_INFRA}"                        >> "$GITHUB_OUTPUT"
           echo "build-api=${BUILD_API}"                            >> "$GITHUB_OUTPUT"
           echo "build-web=${BUILD_WEB}"                            >> "$GITHUB_OUTPUT"
+          echo "build-functions=${BUILD_FUNCTIONS}"                >> "$GITHUB_OUTPUT"
 
   build-infra:
     needs: prepare
@@ -98,13 +108,21 @@ jobs:
       build-tag:   ${{ needs.prepare.outputs.build-tag }}
     secrets: inherit
 
+  build-functions:
+    needs: prepare
+    if: needs.prepare.outputs.build-functions == 'true'
+    uses: ./.github/workflows/_build-functions.yml
+    with:
+      build-tag: ${{ needs.prepare.outputs.build-tag }}
+
   dispatch-cd:
-    needs: [prepare, build-infra, build-api, build-web]
+    needs: [prepare, build-infra, build-api, build-web, build-functions]
     if: |
       always() &&
-      (needs.build-infra.result == 'success' ||
-       needs.build-api.result   == 'success' ||
-       needs.build-web.result   == 'success')
+      (needs.build-infra.result     == 'success' ||
+       needs.build-api.result       == 'success' ||
+       needs.build-web.result       == 'success' ||
+       needs.build-functions.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Trigger CD

@@ -11,6 +11,7 @@ jobs:
         run: |
           az bicep build --file infra/main.bicep --outfile infra/main.compiled.json
           az bicep build --file infra/customRole.bicep --outfile infra/customRole.compiled.json
+          az bicep build --file infra/shared/main.bicep --outfile infra/shared.compiled.json
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -18,4 +19,5 @@ jobs:
           path: |
             infra/main.compiled.json
             infra/customRole.compiled.json
+            infra/shared.compiled.json
           retention-days: 7
