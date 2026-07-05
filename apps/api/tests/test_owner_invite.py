@@ -81,6 +81,7 @@ def test_approve_returns_hashed_single_use_invite(client, admin_headers, db):
 
     assert approved["invite_url"] is not None
     assert approved["email_sent"] is True
+    assert approved["owner_email"] == created["owner_email"]
     raw = _token_from_url(approved["invite_url"])
 
     pt = db.scalar(select(PasswordToken))
@@ -167,6 +168,7 @@ def test_resend_rotates_token(client, admin_headers, db):
         json={"send_email": False},
     )
     assert res.status_code == 200, res.text
+    assert res.json()["owner_email"] == created["owner_email"]
     new_raw = _token_from_url(res.json()["invite_url"])
     assert new_raw != old_raw
 
@@ -209,6 +211,7 @@ def test_org_list_reports_owner_activation(client, admin_headers):
     listing = client.get("/internal/platform/orgs", headers=admin_headers).json()
     orgs = {o["slug"]: o for o in listing}
     assert orgs["acme-dental"]["owner_activated"] is False
+    assert orgs["acme-dental"]["owner_email"] == created["owner_email"]
 
     client.post("/v1/auth/set-password", json={"token": raw, "password": "secret-123"})
 

@@ -188,6 +188,7 @@ class OrgSummary(BaseModel):
     approval_status: str
     seat_limit: int
     member_count: int = 0
+    owner_email: str | None = None
     owner_activated: bool = False  # owner has set their password
 
     model_config = {"from_attributes": True}
@@ -207,6 +208,7 @@ class ApproveOrgRequest(BaseModel):
 class ApproveOrgResponse(BaseModel):
     org: OrgRead
     invite_url: str | None = None
+    owner_email: str | None = None
     email_sent: bool = False
 
 
@@ -216,6 +218,7 @@ class ResendInviteRequest(BaseModel):
 
 class ResendInviteResponse(BaseModel):
     invite_url: str
+    owner_email: str
     email_sent: bool = False
 
 
@@ -363,13 +366,13 @@ def list_orgs(
     )
     rows = db.execute(q).all()
 
-    # Whether each org's owner has set a password yet (drives "Resend invite" in the UI).
+    # Owner email + whether they've set a password yet (drives "Resend invite" in the UI).
     owner_rows = db.execute(
-        select(Membership.organization_id, User.password_hash)
+        select(Membership.organization_id, User.email, User.password_hash)
         .join(User, User.id == Membership.user_id)
         .where(Membership.role == "owner")
     ).all()
-    owner_activated = {org_id: pwd is not None for org_id, pwd in owner_rows}
+    owners = {org_id: (email, pwd is not None) for org_id, email, pwd in owner_rows}
 
     return [
         OrgSummary(
@@ -381,7 +384,8 @@ def list_orgs(
             approval_status=org.approval_status,
             seat_limit=org.seat_limit,
             member_count=count,
-            owner_activated=owner_activated.get(org.id, False),
+            owner_email=owners.get(org.id, (None, False))[0],
+            owner_activated=owners.get(org.id, (None, False))[1],
         )
         for org, count in rows
     ]
@@ -578,7 +582,10 @@ def approve_org(
         email_sent = True
 
     return ApproveOrgResponse(
-        org=OrgRead.model_validate(org), invite_url=invite_url, email_sent=email_sent
+        org=OrgRead.model_validate(org),
+        invite_url=invite_url,
+        owner_email=owner.email if owner else None,
+        email_sent=email_sent,
     )
 
 
@@ -645,7 +652,9 @@ def resend_owner_invite(
         )
         email_sent = True
 
-    return ResendInviteResponse(invite_url=invite_url, email_sent=email_sent)
+    return ResendInviteResponse(
+        invite_url=invite_url, owner_email=owner.email, email_sent=email_sent
+    )
 
 
 @router.post("/orgs/{org_id}/reject", response_model=OrgRead)

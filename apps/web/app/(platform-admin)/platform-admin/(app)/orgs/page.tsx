@@ -12,6 +12,7 @@ interface OrgSummary {
   approval_status: string;
   seat_limit: number;
   member_count: number;
+  owner_email: string | null;
   owner_activated: boolean;
 }
 
@@ -126,7 +127,11 @@ export default async function OrgsPage() {
                     <td className="pa-td-num">{org.member_count} / {org.seat_limit}</td>
                     <td>
                       {isAdmin ? (
-                        <OrgApprovalActions orgId={org.id} orgName={org.name} />
+                        <OrgApprovalActions
+                          orgId={org.id}
+                          orgName={org.name}
+                          ownerEmail={org.owner_email}
+                        />
                       ) : (
                         <span className="pa-pill pa-pill-pending">Pending approval</span>
                       )}
@@ -203,7 +208,7 @@ export default async function OrgsPage() {
                       ) : org.owner_activated ? (
                         <span className="pa-pill pa-pill-active">Activated</span>
                       ) : (
-                        <ResendInviteAction orgId={org.id} />
+                        <ResendInviteAction orgId={org.id} ownerEmail={org.owner_email} />
                       )}
                     </td>
                   </tr>
