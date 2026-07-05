@@ -10,15 +10,22 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.limiter import limiter
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    hash_password,
+    hash_url_token,
+    verify_password,
+)
 from app.db.session import get_db
-from app.models.identity import Invite, Membership, Organization, User
+from app.models.identity import Invite, Membership, Organization, PasswordToken, User
 from app.schemas.auth import (
     AcceptInviteRequest,
     InviteDetails,
     LoginRequest,
     MeResponse,
     RegisterRequest,
+    SetPasswordDetails,
+    SetPasswordRequest,
     TokenResponse,
 )
 from app.services import twilio_provisioning
@@ -221,5 +228,73 @@ def accept_invite(
 
     token = create_access_token(
         user_id=str(user.id), org_id=str(invite.organization_id), role=invite.role
+    )
+    return TokenResponse(access_token=token)
+
+
+def _get_valid_password_token(db: Session, raw_token: str) -> PasswordToken:
+    """Look up a password token by the hash of its raw value; 404/410 on failure."""
+    pt = db.scalar(
+        select(PasswordToken).where(PasswordToken.token_hash == hash_url_token(raw_token))
+    )
+    if not pt:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Link not found")
+    if pt.used_at:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Link already used")
+    expires_at = pt.expires_at if pt.expires_at.tzinfo else pt.expires_at.replace(tzinfo=UTC)
+    if expires_at < datetime.now(UTC):
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Link expired")
+    return pt
+
+
+@router.get("/set-password", response_model=SetPasswordDetails)
+@limiter.limit("20/minute")
+def get_set_password_details(
+    request: Request, token: str, db: Session = Depends(get_db)
+) -> SetPasswordDetails:
+    """Public: return details so the set-password page can show who/which org."""
+    pt = _get_valid_password_token(db, token)
+    user = db.get(User, pt.user_id)
+    org = db.get(Organization, pt.organization_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Link not found")
+    return SetPasswordDetails(
+        email=user.email,
+        full_name=user.full_name,
+        org_name=org.name if org else "Unknown",
+    )
+
+
+@router.post("/set-password", response_model=TokenResponse)
+@limiter.limit("10/minute")
+def set_password(
+    request: Request,
+    payload: SetPasswordRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Public: user sets their password via a single-use link and is logged in."""
+    pt = _get_valid_password_token(db, payload.token)
+    user = db.get(User, pt.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Link not found")
+
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.user_id == user.id,
+            Membership.organization_id == pt.organization_id,
+            Membership.status == "active",
+        )
+    )
+    if not membership:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="No active organization membership"
+        )
+
+    user.password_hash = hash_password(payload.password)
+    pt.used_at = datetime.now(UTC)
+    db.commit()
+
+    token = create_access_token(
+        user_id=str(user.id), org_id=str(pt.organization_id), role=membership.role
     )
     return TokenResponse(access_token=token)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
@@ -9,6 +11,20 @@ from app.core.config import settings
 
 _PLATFORM_TOKEN_TYPE = "platform"
 _PLATFORM_TOKEN_TTL_HOURS = 4
+
+
+def generate_url_token() -> tuple[str, str]:
+    """Return (raw, sha256_hash) for a single-use URL token.
+
+    The raw value goes into the link handed to the user; only the hash is
+    persisted, so a database leak can't be replayed as a live token.
+    """
+    raw = secrets.token_urlsafe(32)
+    return raw, hash_url_token(raw)
+
+
+def hash_url_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 def hash_password(plain: str, rounds: int = 10) -> str:

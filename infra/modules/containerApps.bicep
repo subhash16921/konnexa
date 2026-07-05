@@ -228,6 +228,8 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'JWT_SECRET_KEY', secretRef: 'jwt-secret-key' }
             { name: 'INTERNAL_ADMIN_KEY', secretRef: 'internal-admin-key' }
             { name: 'SMTP_PASSWORD', secretRef: 'smtp-password' }
+            // Customer web app base URL — used to build links in emails (owner invites).
+            { name: 'WEB_BASE_URL', value: !empty(webCustomDomain) ? 'https://${webCustomDomain}' : 'https://${webAppName}.${cae.properties.defaultDomain}' }
           ]
           probes: [
             {

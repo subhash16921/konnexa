@@ -65,6 +65,19 @@ class AcceptInviteRequest(BaseModel):
     password: str = Field(min_length=8)
 
 
+class SetPasswordDetails(BaseModel):
+    """Public details returned when a user opens their set-password link."""
+
+    email: str
+    full_name: str
+    org_name: str
+
+
+class SetPasswordRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=120)
+    password: str = Field(min_length=8)
+
+
 class MemberRead(BaseModel):
     id: str  # membership id
     user_id: str

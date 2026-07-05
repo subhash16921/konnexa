@@ -99,20 +99,36 @@ def send_org_approval_request(
     )
 
 
-def send_org_approved(*, org_name: str, owner_email: str) -> None:
+def send_owner_invite(*, to: str, owner_name: str, org_name: str, invite_url: str) -> None:
+    """Invite the org owner to set their password. Contains a link — never a password."""
     html = f"""
     <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
-      <h2 style="margin:0 0 8px;color:#10b981">Organisation approved</h2>
-      <p style="color:#374151">
-        <strong>{org_name}</strong> has been approved. Twilio provisioning is now
-        underway — the owner (<strong>{owner_email}</strong>) can log in once
-        provisioning completes.
+      <h2 style="margin:0 0 8px;color:#1a1a2e">Your Konnexa workspace is ready</h2>
+      <p style="color:#374151;margin:0 0 24px">
+        Hi {owner_name},<br><br>
+        Your organisation <strong>{org_name}</strong> has been approved on Konnexa.
+        Click below to set your password and sign in.
+      </p>
+      <p style="margin:0 0 24px">
+        <a href="{invite_url}"
+           style="background:#4f72f8;color:#fff;padding:12px 28px;border-radius:7px;
+                  text-decoration:none;font-weight:600;font-size:14px;display:inline-block">
+          Set your password
+        </a>
+      </p>
+      <p style="color:#6b7280;font-size:13px;margin:0 0 16px">
+        This link can be used once and expires in 72 hours. If it has expired,
+        contact your Konnexa representative for a new one.
+      </p>
+      <p style="color:#9ca3af;font-size:12px;margin:0;word-break:break-all">
+        If the button doesn't work, copy this URL into your browser:<br>
+        {invite_url}
       </p>
     </div>
     """
     _send(
-        to=settings.approval_notification_email,
-        subject=f"[Konnexa] Approved: {org_name}",
+        to=to,
+        subject=f"[Konnexa] Set your password — {org_name} is ready",
         html=html,
     )
 

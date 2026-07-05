@@ -43,14 +43,7 @@ const FIELDS: Field[] = [
     label: "Owner email",
     type: "email",
     placeholder: "jane@acmedental.com",
-    required: true,
-  },
-  {
-    id: "owner_password",
-    label: "Owner password",
-    type: "password",
-    hint: "Min 8 characters. Share with owner after creation.",
-    minLength: 8,
+    hint: "The invitation to set a password is sent here once the org is approved.",
     required: true,
   },
 ];
@@ -60,7 +53,6 @@ type FormValues = {
   org_slug: string;
   owner_full_name: string;
   owner_email: string;
-  owner_password: string;
   seat_limit: string;
   timezone: string;
 };
@@ -70,7 +62,6 @@ const INITIAL: FormValues = {
   org_slug: "",
   owner_full_name: "",
   owner_email: "",
-  owner_password: "",
   seat_limit: "10",
   timezone: "Asia/Kolkata",
 };
@@ -159,20 +150,17 @@ export default function NewOrgPage() {
           <div className="pa-success-icon">✓</div>
           <h2>Organisation created</h2>
           <p>
-            <strong>{success.org_name}</strong> is ready. Share these credentials with the owner:
+            <strong>{success.org_name}</strong> is pending approval. Once approved, the owner
+            receives an invitation to set their password — no credentials to share manually.
           </p>
           <div className="pa-cred-box">
             <div className="pa-cred-row">
-              <span className="pa-cred-label">Email</span>
+              <span className="pa-cred-label">Owner</span>
               <span className="pa-cred-value">{success.owner_email}</span>
             </div>
             <div className="pa-cred-row">
-              <span className="pa-cred-label">Password</span>
-              <span className="pa-cred-value">As set during creation</span>
-            </div>
-            <div className="pa-cred-row">
-              <span className="pa-cred-label">Login URL</span>
-              <span className="pa-cred-value">{typeof window !== "undefined" ? window.location.origin.replace("platform-admin", "app") : "app.getkonnexa.com"}/login</span>
+              <span className="pa-cred-label">Next step</span>
+              <span className="pa-cred-value">Approve the org to send the invite</span>
             </div>
           </div>
           <div className="pa-success-actions">
@@ -252,7 +240,7 @@ export default function NewOrgPage() {
 
         <div className="pa-form-section">
           <h2 className="pa-section-title">Owner account</h2>
-          <p className="pa-section-desc">This person will be the org owner. Share credentials after creation — no email is sent automatically.</p>
+          <p className="pa-section-desc">This person will be the org owner. They set their own password via a single-use invite link issued when the org is approved.</p>
           <div className="pa-fields">
             {FIELDS.slice(2).map((f) => (
               <div className="pa-field" key={f.id}>

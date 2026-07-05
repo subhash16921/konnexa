@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     smtp_password: str | None = None  # Key Vault: zoho-smtp-password → env SMTP_PASSWORD
     approval_notification_email: str = "subhash1692@gmail.com"
     platform_admin_url: str = "https://app.getkonnexa.com/platform-admin"
+    # Customer web app base URL — used to build links in emails (owner invites).
+    web_base_url: str = "http://localhost:3000"
 
 
 @lru_cache
