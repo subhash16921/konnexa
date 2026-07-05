@@ -6,12 +6,14 @@ import InviteLinkBox from "./InviteLinkBox";
 
 interface Props {
   orgId: string;
+  ownerEmail?: string | null;
 }
 
-export default function ResendInviteAction({ orgId }: Props) {
+export default function ResendInviteAction({ orgId, ownerEmail }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [invitedEmail, setInvitedEmail] = useState<string | null>(ownerEmail ?? null);
   const [emailSent, setEmailSent] = useState(false);
 
   async function resend() {
@@ -27,6 +29,7 @@ export default function ResendInviteAction({ orgId }: Props) {
       const body = (await res.json().catch(() => ({}))) as {
         detail?: string;
         invite_url?: string;
+        owner_email?: string;
         email_sent?: boolean;
       };
       if (!res.ok) {
@@ -34,6 +37,7 @@ export default function ResendInviteAction({ orgId }: Props) {
         return;
       }
       setInviteUrl(body.invite_url ?? null);
+      setInvitedEmail(body.owner_email ?? ownerEmail ?? null);
       setEmailSent(body.email_sent ?? false);
     } catch {
       setError("Network error");
@@ -46,7 +50,13 @@ export default function ResendInviteAction({ orgId }: Props) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 360 }}>
         <span style={{ color: "#10b981", fontSize: 11, fontWeight: 500 }}>
-          ✓ New invite issued{emailSent ? " — emailed to the owner" : ""} (previous link revoked)
+          ✓ New invite issued
+          {emailSent && invitedEmail
+            ? ` — emailed to ${invitedEmail}`
+            : emailSent
+              ? " — emailed to the owner"
+              : ""}{" "}
+          (previous link revoked)
         </span>
         <InviteLinkBox url={inviteUrl} />
       </div>

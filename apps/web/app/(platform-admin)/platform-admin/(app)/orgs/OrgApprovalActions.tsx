@@ -8,9 +8,10 @@ import InviteLinkBox from "./InviteLinkBox";
 interface Props {
   orgId: string;
   orgName: string;
+  ownerEmail?: string | null;
 }
 
-export default function OrgApprovalActions({ orgId, orgName }: Props) {
+export default function OrgApprovalActions({ orgId, orgName, ownerEmail }: Props) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [sendEmail, setSendEmail] = useState(true);
@@ -18,6 +19,7 @@ export default function OrgApprovalActions({ orgId, orgName }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [approved, setApproved] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [invitedEmail, setInvitedEmail] = useState<string | null>(ownerEmail ?? null);
   const [emailSent, setEmailSent] = useState(false);
 
   async function approve() {
@@ -33,6 +35,7 @@ export default function OrgApprovalActions({ orgId, orgName }: Props) {
       const body = (await res.json().catch(() => ({}))) as {
         detail?: string;
         invite_url?: string | null;
+        owner_email?: string | null;
         email_sent?: boolean;
       };
       if (!res.ok) {
@@ -41,6 +44,7 @@ export default function OrgApprovalActions({ orgId, orgName }: Props) {
       }
       setApproved(true);
       setInviteUrl(body.invite_url ?? null);
+      setInvitedEmail(body.owner_email ?? ownerEmail ?? null);
       setEmailSent(body.email_sent ?? false);
       router.refresh();
     } catch {
@@ -77,7 +81,12 @@ export default function OrgApprovalActions({ orgId, orgName }: Props) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 380 }}>
         <span style={{ color: "#10b981", fontSize: 12, fontWeight: 500 }}>
-          ✓ Approved{emailSent ? " — invitation emailed to the owner" : ""}
+          ✓ Approved
+          {emailSent && invitedEmail
+            ? ` — invitation emailed to ${invitedEmail}`
+            : emailSent
+              ? " — invitation emailed to the owner"
+              : ""}
         </span>
         {inviteUrl && <InviteLinkBox url={inviteUrl} />}
       </div>
@@ -103,7 +112,7 @@ export default function OrgApprovalActions({ orgId, orgName }: Props) {
             onChange={(e) => setSendEmail(e.target.checked)}
             style={{ accentColor: "#4f72f8" }}
           />
-          Send invitation email to the owner
+          Send invitation email{ownerEmail ? ` to ${ownerEmail}` : " to the owner"}
         </label>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button
