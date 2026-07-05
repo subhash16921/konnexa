@@ -86,6 +86,20 @@ jobs:
       ci-run-id:   ${{ needs.prepare.outputs.ci-run-id }}
     secrets: inherit
 
+  # Shared stack (DNS zone, shared KV in rg-konnexa-shared) is global across
+  # envs, so it deploys only from main → PRD. DEV/SVT merges compile-validate
+  # it in build-infra but never deploy it.
+  deploy-shared:
+    needs: prepare
+    if: |
+      needs.prepare.outputs.has-infra == 'true' &&
+      needs.prepare.outputs.environment == 'PRD'
+    uses: ./.github/workflows/_deploy-shared.yml
+    with:
+      environment: ${{ needs.prepare.outputs.environment }}
+      ci-run-id:   ${{ needs.prepare.outputs.ci-run-id }}
+    secrets: inherit
+
   deploy-api:
     needs: [prepare, deploy-infra]
     if: |

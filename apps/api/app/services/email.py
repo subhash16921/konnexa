@@ -33,6 +33,9 @@ def _send(*, to: str, subject: str, html: str) -> None:
             smtp.starttls()
             smtp.login(settings.smtp_user, settings.smtp_password)
             smtp.sendmail(settings.smtp_user, to, msg.as_string())
+        # Positive confirmation for App Insights — without this, a successful
+        # send is indistinguishable from the function never being called.
+        log.info("Email sent: '%s' → %s", subject, to)
     except Exception:
         log.exception("Failed to send email '%s' to %s", subject, to)
 
