@@ -156,6 +156,33 @@ class PlatformAuditLog(UUIDPrimaryKeyMixin, Base):
     actor: Mapped[PlatformUser | None] = relationship(back_populates="audit_logs")
 
 
+class PasswordToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Single-use, expiring token for owner invites and (later) password resets.
+
+    Only the sha256 hash of the raw token is stored — the raw value appears once
+    in the link sent to the user and is never persisted.
+    """
+
+    __tablename__ = "password_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('owner_invite', 'password_reset')",
+            name="ck_password_tokens_purpose",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    purpose: Mapped[str] = mapped_column(String(30), nullable=False, default="owner_invite")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "invites"
     __table_args__ = (

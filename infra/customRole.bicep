@@ -25,8 +25,13 @@ resource konnexaInfraDeployer 'Microsoft.Authorization/roleDefinitions@2022-04-0
   properties: {
     roleName: 'Konnexa Infra Deployer'
     description: 'Grants role-assignment management and resource-provider registration for CI/CD pipelines. Contributor is scoped to the resource group; this role covers the narrow subscription-level operations.'
+    // All three Konnexa subscriptions (DEV / SVT / PRD). Must be explicit here
+    // because subscription().id only captures the deployment subscription, which
+    // would silently drop the other two scopes on re-deploy and orphan their assignments.
     assignableScopes: [
-      subscription().id
+      '/subscriptions/74e375ce-88a0-48ce-aac2-d804d22eb3f4'
+      '/subscriptions/88dfa5ae-acc2-4a89-be06-5040ea3d0cb5'
+      '/subscriptions/f12dd743-3f61-4bdd-89ba-b8fc163af107'
     ]
     permissions: [
       {
@@ -39,6 +44,8 @@ resource konnexaInfraDeployer 'Microsoft.Authorization/roleDefinitions@2022-04-0
           // Provider registration — needed on first deploy to a new subscription.
           'Microsoft.App/register/action'
           'Microsoft.OperationalInsights/register/action'
+          'Microsoft.Storage/register/action'
+          'Microsoft.Web/register/action'
         ]
         notActions: []
         dataActions: []

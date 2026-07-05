@@ -1,0 +1,21 @@
+# Azure Functions SDK
+azure-functions>=1.21.0
+
+# Database
+sqlalchemy>=2.0.32
+psycopg[binary]>=3.2.1
+
+# Azure SDKs (managed identity + Key Vault)
+azure-identity>=1.19.0
+azure-keyvault-secrets>=4.8.0
+azure-servicebus>=7.12.2
+
+# Twilio (org provisioning)
+twilio>=9.0.0
+
+# Config + models
+pydantic>=2.8.2
+pydantic-settings>=2.4.0
+
+# Redis (dialler retry)
+redis>=5.0.8

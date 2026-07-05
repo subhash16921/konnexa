@@ -11,15 +11,19 @@ interface Field {
   hint?: string;
   pattern?: string;
   minLength?: number;
+  maxLength?: number;
   required?: boolean;
 }
 
+// maxLength values mirror the API's Pydantic constraints (CreateOrgRequest in
+// platform_admin.py) so the form can't submit something the API will 422 on.
 const FIELDS: Field[] = [
   {
     id: "org_name",
     label: "Organisation name",
     type: "text",
     placeholder: "Acme Dental Group",
+    maxLength: 180,
     required: true,
   },
   {
@@ -29,6 +33,7 @@ const FIELDS: Field[] = [
     placeholder: "acme-dental",
     hint: "Lowercase letters, numbers, hyphens only. Used in the URL.",
     pattern: "^[a-z0-9-]+$",
+    maxLength: 100,
     required: true,
   },
   {
@@ -36,6 +41,7 @@ const FIELDS: Field[] = [
     label: "Owner name",
     type: "text",
     placeholder: "Dr. Jane Smith",
+    maxLength: 180,
     required: true,
   },
   {
@@ -43,14 +49,8 @@ const FIELDS: Field[] = [
     label: "Owner email",
     type: "email",
     placeholder: "jane@acmedental.com",
-    required: true,
-  },
-  {
-    id: "owner_password",
-    label: "Owner password",
-    type: "password",
-    hint: "Min 8 characters. Share with owner after creation.",
-    minLength: 8,
+    hint: "The invitation to set a password is sent here once the org is approved.",
+    maxLength: 320,
     required: true,
   },
 ];
@@ -60,7 +60,6 @@ type FormValues = {
   org_slug: string;
   owner_full_name: string;
   owner_email: string;
-  owner_password: string;
   seat_limit: string;
   timezone: string;
 };
@@ -70,7 +69,6 @@ const INITIAL: FormValues = {
   org_slug: "",
   owner_full_name: "",
   owner_email: "",
-  owner_password: "",
   seat_limit: "10",
   timezone: "Asia/Kolkata",
 };
@@ -99,14 +97,19 @@ function slugify(name: string) {
 export default function NewOrgPage() {
   const router = useRouter();
   const [values, setValues] = useState<FormValues>(INITIAL);
+  // Tracks whether the user has typed into the Slug field directly, so the
+  // auto-derive-from-name behavior only ever applies before that happens —
+  // otherwise it would overwrite a manual edit on the very next keystroke.
+  const [slugEdited, setSlugEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ owner_email: string; org_name: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
   function set(field: keyof FormValues, value: string) {
+    if (field === "org_slug") setSlugEdited(true);
     setValues((v) => {
       const next = { ...v, [field]: value };
-      if (field === "org_name" && !v.org_slug) {
+      if (field === "org_name" && !slugEdited) {
         next.org_slug = slugify(value);
       }
       return next;
@@ -145,6 +148,7 @@ export default function NewOrgPage() {
         org_name: data.org?.name ?? values.org_name,
       });
       setValues(INITIAL);
+      setSlugEdited(false);
     } catch {
       setError("Could not reach the server");
     } finally {
@@ -159,20 +163,17 @@ export default function NewOrgPage() {
           <div className="pa-success-icon">✓</div>
           <h2>Organisation created</h2>
           <p>
-            <strong>{success.org_name}</strong> is ready. Share these credentials with the owner:
+            <strong>{success.org_name}</strong> is pending approval. Once approved, the owner
+            receives an invitation to set their password — no credentials to share manually.
           </p>
           <div className="pa-cred-box">
             <div className="pa-cred-row">
-              <span className="pa-cred-label">Email</span>
+              <span className="pa-cred-label">Owner</span>
               <span className="pa-cred-value">{success.owner_email}</span>
             </div>
             <div className="pa-cred-row">
-              <span className="pa-cred-label">Password</span>
-              <span className="pa-cred-value">As set during creation</span>
-            </div>
-            <div className="pa-cred-row">
-              <span className="pa-cred-label">Login URL</span>
-              <span className="pa-cred-value">{typeof window !== "undefined" ? window.location.origin.replace("platform-admin", "app") : "app.getkonnexa.com"}/login</span>
+              <span className="pa-cred-label">Next step</span>
+              <span className="pa-cred-value">Approve the org to send the invite</span>
             </div>
           </div>
           <div className="pa-success-actions">
@@ -195,7 +196,10 @@ export default function NewOrgPage() {
       <div className="pa-page-header">
         <div>
           <h1 className="pa-page-title">New client organisation</h1>
-          <p className="pa-page-sub">Creates the org, owner account, and starts Twilio provisioning.</p>
+          <p className="pa-page-sub">
+            Creates the org and owner account. Twilio provisioning starts once the org is
+            approved.
+          </p>
         </div>
       </div>
 
@@ -214,6 +218,7 @@ export default function NewOrgPage() {
                   placeholder={f.placeholder}
                   pattern={f.pattern}
                   minLength={f.minLength}
+                  maxLength={f.maxLength}
                   required={f.required}
                 />
                 {f.hint && <span className="pa-hint">{f.hint}</span>}
@@ -252,7 +257,7 @@ export default function NewOrgPage() {
 
         <div className="pa-form-section">
           <h2 className="pa-section-title">Owner account</h2>
-          <p className="pa-section-desc">This person will be the org owner. Share credentials after creation — no email is sent automatically.</p>
+          <p className="pa-section-desc">This person will be the org owner. They set their own password via a single-use invite link issued when the org is approved.</p>
           <div className="pa-fields">
             {FIELDS.slice(2).map((f) => (
               <div className="pa-field" key={f.id}>
@@ -264,6 +269,7 @@ export default function NewOrgPage() {
                   onChange={(e) => set(f.id as keyof FormValues, e.target.value)}
                   placeholder={f.placeholder}
                   minLength={f.minLength}
+                  maxLength={f.maxLength}
                   required={f.required}
                 />
                 {f.hint && <span className="pa-hint">{f.hint}</span>}

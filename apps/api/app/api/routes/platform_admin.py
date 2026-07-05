@@ -13,18 +13,21 @@ Every mutating action writes to platform_audit_logs.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import (
     create_platform_token,
     decode_platform_token,
+    generate_url_token,
     hash_platform_password,
     verify_password,
 )
@@ -32,6 +35,7 @@ from app.db.session import get_db
 from app.models.identity import (
     Membership,
     Organization,
+    PasswordToken,
     PlatformAuditLog,
     PlatformUser,
     User,
@@ -39,6 +43,7 @@ from app.models.identity import (
 from app.schemas.auth import OrgRead
 from app.services import email as email_service
 from app.services import twilio_provisioning
+from app.workers.service_bus import enqueue_workflow
 
 log = logging.getLogger(__name__)
 
@@ -162,7 +167,6 @@ class CreateOrgRequest(BaseModel):
     org_slug: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")
     owner_full_name: str = Field(min_length=1, max_length=180)
     owner_email: EmailStr
-    owner_password: str = Field(min_length=8)
     seat_limit: int = Field(default=10, ge=1, le=1000)
     timezone: str = Field(default="Asia/Kolkata", max_length=80)
 
@@ -184,6 +188,8 @@ class OrgSummary(BaseModel):
     approval_status: str
     seat_limit: int
     member_count: int = 0
+    owner_email: str | None = None
+    owner_activated: bool = False  # owner has set their password
 
     model_config = {"from_attributes": True}
 
@@ -193,6 +199,27 @@ class UpdateOrgRequest(BaseModel):
     is_active: bool | None = None
     seat_limit: int | None = Field(default=None, ge=1, le=1000)
     timezone: str | None = Field(default=None, max_length=80)
+
+
+class ApproveOrgRequest(BaseModel):
+    send_email: bool = True
+
+
+class ApproveOrgResponse(BaseModel):
+    org: OrgRead
+    invite_url: str | None = None
+    owner_email: str | None = None
+    email_sent: bool = False
+
+
+class ResendInviteRequest(BaseModel):
+    send_email: bool = True
+
+
+class ResendInviteResponse(BaseModel):
+    invite_url: str
+    owner_email: str
+    email_sent: bool = False
 
 
 # ── Platform auth ──────────────────────────────────────────────────────────────
@@ -327,16 +354,26 @@ def list_orgs(
     current: PlatformUser = Depends(require_sales_or_admin),
     db: Session = Depends(get_db),
 ) -> list[OrgSummary]:
-    """List organisations. platform_admin sees all; sales sees only their own."""
+    """List organisations. Both sales and platform_admin see all orgs."""
     q = (
         select(Organization, func.count(Membership.id).label("member_count"))
-        .outerjoin(Membership, Membership.organization_id == Organization.id)
+        .outerjoin(
+            Membership,
+            (Membership.organization_id == Organization.id) & (Membership.status == "active"),
+        )
         .group_by(Organization.id)
         .order_by(Organization.created_at.desc())
     )
-    if current.platform_role == "sales":
-        q = q.where(Organization.created_by_platform_user_id == current.id)
     rows = db.execute(q).all()
+
+    # Owner email + whether they've set a password yet (drives "Resend invite" in the UI).
+    owner_rows = db.execute(
+        select(Membership.organization_id, User.email, User.password_hash)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.role == "owner")
+    ).all()
+    owners = {org_id: (email, pwd is not None) for org_id, email, pwd in owner_rows}
+
     return [
         OrgSummary(
             id=str(org.id),
@@ -347,6 +384,8 @@ def list_orgs(
             approval_status=org.approval_status,
             seat_limit=org.seat_limit,
             member_count=count,
+            owner_email=owners.get(org.id, (None, False))[0],
+            owner_activated=owners.get(org.id, (None, False))[1],
         )
         for org, count in rows
     ]
@@ -360,9 +399,12 @@ def create_org(
     current: PlatformUser = Depends(require_sales_or_admin),
     db: Session = Depends(get_db),
 ) -> OrgWithOwner:
-    """Create a new tenant organisation. Available to sales and platform_admin roles."""
-    from app.core.security import hash_password
+    """Create a new tenant organisation. Available to sales and platform_admin roles.
 
+    The owner account is created without a password — they receive a single-use
+    invite link (on approval) to set their own. No staff member ever knows or
+    transmits a customer credential.
+    """
     existing_user = db.scalar(select(User).where(User.email == payload.owner_email))
     if existing_user:
         raise HTTPException(
@@ -379,7 +421,7 @@ def create_org(
     user = User(
         email=payload.owner_email,
         full_name=payload.owner_full_name,
-        password_hash=hash_password(payload.owner_password),
+        password_hash=None,
     )
     db.add(org)
     db.add(user)
@@ -432,15 +474,58 @@ def create_org(
     )
 
 
-@router.post("/orgs/{org_id}/approve", response_model=OrgRead)
+# Owner invite links are single-use and expire after 72 hours.
+_INVITE_TTL_HOURS = 72
+
+
+def _get_org_owner(db: Session, org_id) -> User | None:
+    membership = db.scalar(
+        select(Membership).where(Membership.organization_id == org_id, Membership.role == "owner")
+    )
+    return db.get(User, membership.user_id) if membership else None
+
+
+def _issue_owner_invite(db: Session, org: Organization, owner: User) -> str:
+    """Rotate the owner's invite token and return the set-password URL.
+
+    Any previous unused owner_invite tokens for this user are removed so exactly
+    one link is live at a time. Only the sha256 hash is stored.
+    """
+    db.execute(
+        delete(PasswordToken).where(
+            PasswordToken.user_id == owner.id,
+            PasswordToken.purpose == "owner_invite",
+            PasswordToken.used_at.is_(None),
+        )
+    )
+    raw, token_hash = generate_url_token()
+    db.add(
+        PasswordToken(
+            user_id=owner.id,
+            organization_id=org.id,
+            token_hash=token_hash,
+            purpose="owner_invite",
+            expires_at=datetime.now(UTC) + timedelta(hours=_INVITE_TTL_HOURS),
+        )
+    )
+    return f"{settings.web_base_url}/set-password?token={raw}"
+
+
+@router.post("/orgs/{org_id}/approve", response_model=ApproveOrgResponse)
 def approve_org(
     org_id: str,
     request: Request,
     background_tasks: BackgroundTasks,
+    payload: ApproveOrgRequest | None = None,
     current: PlatformUser = Depends(require_admin),
     db: Session = Depends(get_db),
-) -> Organization:
-    """Approve a pending org and trigger Twilio provisioning. platform_admin only."""
+) -> ApproveOrgResponse:
+    """Approve a pending org, trigger Twilio provisioning, and issue the owner's
+    set-password invite link. platform_admin only.
+
+    Emails the invite to the owner unless send_email=false; the link is always
+    returned so the admin can copy and share it manually (e.g. no email yet).
+    """
     import uuid as _uuid
 
     try:
@@ -463,15 +548,15 @@ def approve_org(
 
     if twilio_provisioning.is_configured():
         org.twilio_status = "provisioning"
-        background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
+        if settings.azure_service_bus_namespace or settings.azure_service_bus_connection_string:
+            enqueue_workflow({"type": "org_provision", "org_id": str(org.id)})
+        else:
+            # Local dev: no Service Bus — run inline as a background task
+            background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
 
-    owner_email = ""
-    membership = db.scalar(
-        select(Membership).where(Membership.organization_id == org.id, Membership.role == "owner")
-    )
-    if membership:
-        owner = db.get(User, membership.user_id)
-        owner_email = owner.email if owner else ""
+    send_email = payload.send_email if payload else True
+    owner = _get_org_owner(db, org.id)
+    invite_url = _issue_owner_invite(db, org, owner) if owner else None
 
     _audit(
         db,
@@ -480,17 +565,96 @@ def approve_org(
         request,
         resource_type="organization",
         resource_id=org_id,
-        meta={"org_name": org.name},
+        meta={"org_name": org.name, "send_email": send_email},
     )
     db.commit()
     db.refresh(org)
 
-    background_tasks.add_task(
-        email_service.send_org_approved,
-        org_name=org.name,
-        owner_email=owner_email,
+    email_sent = False
+    if send_email and owner and invite_url:
+        background_tasks.add_task(
+            email_service.send_owner_invite,
+            to=owner.email,
+            owner_name=owner.full_name,
+            org_name=org.name,
+            invite_url=invite_url,
+        )
+        email_sent = True
+
+    return ApproveOrgResponse(
+        org=OrgRead.model_validate(org),
+        invite_url=invite_url,
+        owner_email=owner.email if owner else None,
+        email_sent=email_sent,
     )
-    return org
+
+
+@router.post("/orgs/{org_id}/resend-invite", response_model=ResendInviteResponse)
+def resend_owner_invite(
+    org_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    payload: ResendInviteRequest | None = None,
+    current: PlatformUser = Depends(require_sales_or_admin),
+    db: Session = Depends(get_db),
+) -> ResendInviteResponse:
+    """Rotate the owner's invite link for an approved org whose owner hasn't set
+    a password yet. The previous link stops working immediately."""
+    import uuid as _uuid
+
+    try:
+        uid = _uuid.UUID(org_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid org ID"
+        ) from exc
+
+    org = db.get(Organization, uid)
+    if not org:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org not found")
+    if org.approval_status != "approved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Org is '{org.approval_status}' — invites are issued on approval",
+        )
+
+    owner = _get_org_owner(db, org.id)
+    if not owner:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org has no owner")
+    if owner.password_hash is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Owner has already set their password",
+        )
+
+    invite_url = _issue_owner_invite(db, org, owner)
+
+    send_email = payload.send_email if payload else True
+    _audit(
+        db,
+        current,
+        "resend_owner_invite",
+        request,
+        resource_type="organization",
+        resource_id=org_id,
+        meta={"org_name": org.name, "owner_email": owner.email, "send_email": send_email},
+    )
+    db.commit()
+
+    email_sent = False
+    if send_email:
+        background_tasks.add_task(
+            email_service.send_owner_invite,
+            to=owner.email,
+            owner_name=owner.full_name,
+            org_name=org.name,
+            invite_url=invite_url,
+        )
+        email_sent = True
+
+    return ResendInviteResponse(
+        invite_url=invite_url, owner_email=owner.email, email_sent=email_sent
+    )
 
 
 @router.post("/orgs/{org_id}/reject", response_model=OrgRead)

@@ -11,7 +11,13 @@ from app.api.deps import get_current_user
 from app.core.permissions import ROLE_HIERARCHY
 from app.db.session import get_db
 from app.models.identity import Invite, Membership
-from app.schemas.auth import InviteCreate, InviteRead
+from app.schemas.auth import (
+    BulkInviteResponse,
+    BulkInviteRow,
+    BulkInviteRowResult,
+    InviteCreate,
+    InviteRead,
+)
 
 router = APIRouter(prefix="/invites", tags=["invites"])
 
@@ -110,6 +116,96 @@ def create_invite(
     db.commit()
     db.refresh(invite)
     return invite
+
+
+@router.post("/bulk", response_model=BulkInviteResponse, status_code=201)
+def bulk_invite(
+    rows: list[BulkInviteRow],
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BulkInviteResponse:
+    """Create invites for multiple members at once (CSV import). Owner/admin only."""
+    user, membership = current
+    if membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin or owner required")
+    if not rows:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="No rows provided"
+        )
+
+    from app.models.identity import Organization
+
+    org = db.get(Organization, membership.organization_id)
+    caller_rank = ROLE_HIERARCHY.get(membership.role, 0)
+
+    invited: list[BulkInviteRowResult] = []
+    failed: list[BulkInviteRowResult] = []
+
+    for row in rows:
+        # Re-check after each flush — _active_seat_count picks up pending invites
+        # created earlier in this loop because flush() makes them visible to the session.
+        seat_count = _active_seat_count(db, membership.organization_id)
+        if seat_count >= org.seat_limit:
+            failed.append(
+                BulkInviteRowResult(
+                    email=row.email,
+                    full_name=row.full_name,
+                    success=False,
+                    error="Seat limit reached",
+                )
+            )
+            continue
+
+        invite_rank = ROLE_HIERARCHY.get(row.role, 0)
+        if invite_rank >= caller_rank:
+            failed.append(
+                BulkInviteRowResult(
+                    email=row.email,
+                    full_name=row.full_name,
+                    success=False,
+                    error=f"Cannot invite at or above your own role ('{membership.role}')",
+                )
+            )
+            continue
+
+        existing = db.scalar(
+            select(Invite).where(
+                Invite.organization_id == membership.organization_id,
+                Invite.email == row.email,
+                Invite.accepted_at.is_(None),
+                Invite.expires_at > datetime.now(UTC),
+            )
+        )
+        if existing:
+            failed.append(
+                BulkInviteRowResult(
+                    email=row.email,
+                    full_name=row.full_name,
+                    success=False,
+                    error="Pending invite already exists",
+                )
+            )
+            continue
+
+        invite = Invite(
+            organization_id=membership.organization_id,
+            invited_by_user_id=user.id,
+            email=row.email,
+            role=row.role,
+        )
+        db.add(invite)
+        db.flush()
+        invited.append(
+            BulkInviteRowResult(
+                email=row.email,
+                full_name=row.full_name,
+                success=True,
+                token=invite.token,
+            )
+        )
+
+    db.commit()
+    return BulkInviteResponse(invited=invited, failed=failed)
 
 
 @router.delete("/{invite_id}", status_code=204)

@@ -24,6 +24,7 @@ jobs:
       has-infra:      ${{ steps.artifacts.outputs.has-infra }}
       has-api:        ${{ steps.artifacts.outputs.has-api }}
       has-web:        ${{ steps.artifacts.outputs.has-web }}
+      has-functions:  ${{ steps.artifacts.outputs.has-functions }}
     steps:
       - name: Resolve environment
         id: env
@@ -59,17 +60,41 @@ jobs:
           if_no_artifact_found: ignore
           path: /tmp/check
 
+      - name: Check functions artifact
+        id: check-functions
+        uses: dawidd6/action-download-artifact@bf251b5aa9c2f7eeb574a96ee720e24f801b7c11 # v6
+        with:
+          run_id: ${{ inputs.ci-run-id }}
+          name: functions-package
+          if_no_artifact_found: ignore
+          path: /tmp/check
+
       - name: Set artifact flags
         id: artifacts
         run: |
-          echo "has-infra=${{ steps.check-infra.outputs.found_artifact }}" >> "$GITHUB_OUTPUT"
-          echo "has-api=${{ steps.check-api.outputs.found_artifact }}"     >> "$GITHUB_OUTPUT"
-          echo "has-web=${{ steps.check-web.outputs.found_artifact }}"     >> "$GITHUB_OUTPUT"
+          echo "has-infra=${{ steps.check-infra.outputs.found_artifact }}"         >> "$GITHUB_OUTPUT"
+          echo "has-api=${{ steps.check-api.outputs.found_artifact }}"             >> "$GITHUB_OUTPUT"
+          echo "has-web=${{ steps.check-web.outputs.found_artifact }}"             >> "$GITHUB_OUTPUT"
+          echo "has-functions=${{ steps.check-functions.outputs.found_artifact }}" >> "$GITHUB_OUTPUT"
 
   deploy-infra:
     needs: prepare
     if: needs.prepare.outputs.has-infra == 'true'
     uses: ./.github/workflows/_deploy-infra.yml
+    with:
+      environment: ${{ needs.prepare.outputs.environment }}
+      ci-run-id:   ${{ needs.prepare.outputs.ci-run-id }}
+    secrets: inherit
+
+  # Shared stack (DNS zone, shared KV in rg-konnexa-shared) is global across
+  # envs, so it deploys only from main → PRD. DEV/SVT merges compile-validate
+  # it in build-infra but never deploy it.
+  deploy-shared:
+    needs: prepare
+    if: |
+      needs.prepare.outputs.has-infra == 'true' &&
+      needs.prepare.outputs.environment == 'PRD'
+    uses: ./.github/workflows/_deploy-shared.yml
     with:
       environment: ${{ needs.prepare.outputs.environment }}
       ci-run-id:   ${{ needs.prepare.outputs.ci-run-id }}
@@ -97,6 +122,20 @@ jobs:
       needs.prepare.outputs.has-web == 'true' &&
       (needs.deploy-infra.result == 'success' || needs.deploy-infra.result == 'skipped')
     uses: ./.github/workflows/_deploy-web.yml
+    with:
+      environment:    ${{ needs.prepare.outputs.environment }}
+      resource-group: ${{ needs.prepare.outputs.resource-group }}
+      ci-run-id:      ${{ needs.prepare.outputs.ci-run-id }}
+    secrets: inherit
+
+  deploy-functions:
+    needs: [prepare, deploy-infra]
+    if: |
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.has-functions == 'true' &&
+      (needs.deploy-infra.result == 'success' || needs.deploy-infra.result == 'skipped')
+    uses: ./.github/workflows/_deploy-functions.yml
     with:
       environment:    ${{ needs.prepare.outputs.environment }}
       resource-group: ${{ needs.prepare.outputs.resource-group }}
