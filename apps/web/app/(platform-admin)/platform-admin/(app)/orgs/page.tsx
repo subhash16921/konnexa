@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import OrgApprovalActions from "./OrgApprovalActions";
+import ResendInviteAction from "./ResendInviteAction";
 
 interface OrgSummary {
   id: string;
@@ -11,6 +12,7 @@ interface OrgSummary {
   approval_status: string;
   seat_limit: number;
   member_count: number;
+  owner_activated: boolean;
 }
 
 const API_BASE = (process.env.API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
@@ -163,6 +165,7 @@ export default async function OrgsPage() {
                   <th>Twilio</th>
                   <th>Status</th>
                   <th>Approval</th>
+                  <th>Owner</th>
                 </tr>
               </thead>
               <tbody>
@@ -193,6 +196,15 @@ export default async function OrgsPage() {
                       >
                         {org.approval_status}
                       </span>
+                    </td>
+                    <td>
+                      {org.approval_status !== "approved" ? (
+                        <span style={{ color: "#4b5563", fontSize: 12 }}>—</span>
+                      ) : org.owner_activated ? (
+                        <span className="pa-pill pa-pill-active">Activated</span>
+                      ) : (
+                        <ResendInviteAction orgId={org.id} />
+                      )}
                     </td>
                   </tr>
                 ))}
