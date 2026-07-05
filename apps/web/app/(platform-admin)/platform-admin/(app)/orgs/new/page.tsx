@@ -11,15 +11,19 @@ interface Field {
   hint?: string;
   pattern?: string;
   minLength?: number;
+  maxLength?: number;
   required?: boolean;
 }
 
+// maxLength values mirror the API's Pydantic constraints (CreateOrgRequest in
+// platform_admin.py) so the form can't submit something the API will 422 on.
 const FIELDS: Field[] = [
   {
     id: "org_name",
     label: "Organisation name",
     type: "text",
     placeholder: "Acme Dental Group",
+    maxLength: 180,
     required: true,
   },
   {
@@ -29,6 +33,7 @@ const FIELDS: Field[] = [
     placeholder: "acme-dental",
     hint: "Lowercase letters, numbers, hyphens only. Used in the URL.",
     pattern: "^[a-z0-9-]+$",
+    maxLength: 100,
     required: true,
   },
   {
@@ -36,6 +41,7 @@ const FIELDS: Field[] = [
     label: "Owner name",
     type: "text",
     placeholder: "Dr. Jane Smith",
+    maxLength: 180,
     required: true,
   },
   {
@@ -44,6 +50,7 @@ const FIELDS: Field[] = [
     type: "email",
     placeholder: "jane@acmedental.com",
     hint: "The invitation to set a password is sent here once the org is approved.",
+    maxLength: 320,
     required: true,
   },
 ];
@@ -90,14 +97,19 @@ function slugify(name: string) {
 export default function NewOrgPage() {
   const router = useRouter();
   const [values, setValues] = useState<FormValues>(INITIAL);
+  // Tracks whether the user has typed into the Slug field directly, so the
+  // auto-derive-from-name behavior only ever applies before that happens —
+  // otherwise it would overwrite a manual edit on the very next keystroke.
+  const [slugEdited, setSlugEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ owner_email: string; org_name: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
   function set(field: keyof FormValues, value: string) {
+    if (field === "org_slug") setSlugEdited(true);
     setValues((v) => {
       const next = { ...v, [field]: value };
-      if (field === "org_name" && !v.org_slug) {
+      if (field === "org_name" && !slugEdited) {
         next.org_slug = slugify(value);
       }
       return next;
@@ -136,6 +148,7 @@ export default function NewOrgPage() {
         org_name: data.org?.name ?? values.org_name,
       });
       setValues(INITIAL);
+      setSlugEdited(false);
     } catch {
       setError("Could not reach the server");
     } finally {
@@ -183,7 +196,10 @@ export default function NewOrgPage() {
       <div className="pa-page-header">
         <div>
           <h1 className="pa-page-title">New client organisation</h1>
-          <p className="pa-page-sub">Creates the org, owner account, and starts Twilio provisioning.</p>
+          <p className="pa-page-sub">
+            Creates the org and owner account. Twilio provisioning starts once the org is
+            approved.
+          </p>
         </div>
       </div>
 
@@ -202,6 +218,7 @@ export default function NewOrgPage() {
                   placeholder={f.placeholder}
                   pattern={f.pattern}
                   minLength={f.minLength}
+                  maxLength={f.maxLength}
                   required={f.required}
                 />
                 {f.hint && <span className="pa-hint">{f.hint}</span>}
@@ -252,6 +269,7 @@ export default function NewOrgPage() {
                   onChange={(e) => set(f.id as keyof FormValues, e.target.value)}
                   placeholder={f.placeholder}
                   minLength={f.minLength}
+                  maxLength={f.maxLength}
                   required={f.required}
                 />
                 {f.hint && <span className="pa-hint">{f.hint}</span>}
