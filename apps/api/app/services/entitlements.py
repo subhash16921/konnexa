@@ -1,0 +1,111 @@
+"""The single entitlement implementation (architecture AD-2).
+
+Every enforcement point — HTTP dependency (Story 1.2) or internal caller —
+answers through check_entitlement(). Fail-closed: any uncertainty is a deny.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.redis import get_redis
+from app.models.entitlements import OrgEntitlement
+
+log = logging.getLogger(__name__)
+
+SERVICE_VOICE_IN = "voice:inbound"
+SERVICE_VOICE_OUT = "voice:outbound"
+SERVICE_SMS_IN = "sms:inbound"
+SERVICE_SMS_OUT = "sms:outbound"
+SERVICE_WHATSAPP_IN = "whatsapp:inbound"
+SERVICE_WHATSAPP_OUT = "whatsapp:outbound"
+SERVICE_AI_ASSIST = "ai_assist"
+
+SERVICES: frozenset[str] = frozenset(
+    {
+        SERVICE_VOICE_IN,
+        SERVICE_VOICE_OUT,
+        SERVICE_SMS_IN,
+        SERVICE_SMS_OUT,
+        SERVICE_WHATSAPP_IN,
+        SERVICE_WHATSAPP_OUT,
+        SERVICE_AI_ASSIST,
+    }
+)
+
+TRIAL_SERVICES: tuple[str, ...] = (SERVICE_WHATSAPP_IN, SERVICE_WHATSAPP_OUT, SERVICE_VOICE_OUT)
+TRIAL_DAYS = 14
+
+# Safety-net TTL on top of explicit invalidation — a missed invalidation
+# self-heals within 5 minutes instead of persisting stale grants forever.
+_CACHE_TTL_SECONDS = 300
+
+
+def _cache_key(org_id: uuid.UUID) -> str:
+    return f"ent:{org_id}"
+
+
+def _effective_grants(rows: list[OrgEntitlement]) -> dict[str, bool]:
+    now = datetime.now(UTC)
+    return {
+        row.service: bool(row.granted and (row.expires_at is None or row.expires_at > now))
+        for row in rows
+    }
+
+
+def check_entitlement(db: Session, org_id: uuid.UUID, service: str) -> bool:
+    """Return whether the org holds the service. Absent, expired, or unknown state = deny."""
+    if service not in SERVICES:
+        raise ValueError(f"unknown entitlement service: {service!r}")
+
+    try:
+        cached = get_redis().get(_cache_key(org_id))
+        if cached is not None:
+            return bool(json.loads(cached).get(service, False))
+    except Exception:  # noqa: BLE001 — cache trouble must never decide policy
+        log.warning("entitlement cache read failed for org %s; using DB", org_id)
+
+    try:
+        rows = list(
+            db.scalars(select(OrgEntitlement).where(OrgEntitlement.organization_id == org_id))
+        )
+        grants = _effective_grants(rows)
+    except Exception:  # noqa: BLE001 — fail-closed on any uncertainty (AD-2)
+        log.warning("entitlement DB read failed for org %s; denying %s", org_id, service)
+        return False
+
+    try:
+        get_redis().set(_cache_key(org_id), json.dumps(grants), ex=_CACHE_TTL_SECONDS)
+    except Exception:  # noqa: BLE001 — caching is best-effort
+        log.warning("entitlement cache write failed for org %s", org_id)
+
+    return grants.get(service, False)
+
+
+def invalidate_entitlements(org_id: uuid.UUID) -> None:
+    """Drop the org's cached grants; next check re-reads the DB."""
+    try:
+        get_redis().delete(_cache_key(org_id))
+    except Exception:  # noqa: BLE001 — TTL is the safety net if this fails
+        log.warning("entitlement cache invalidation failed for org %s", org_id)
+
+
+def grant_trial_entitlements(db: Session, org_id: uuid.UUID) -> None:
+    """Insert the self-serve trial grants. No commit — the caller owns the transaction."""
+    expires = datetime.now(UTC) + timedelta(days=TRIAL_DAYS)
+    for service in TRIAL_SERVICES:
+        db.add(
+            OrgEntitlement(
+                organization_id=org_id,
+                service=service,
+                granted=True,
+                effective_at=datetime.now(UTC),
+                expires_at=expires,
+            )
+        )

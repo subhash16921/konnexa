@@ -33,6 +33,7 @@ from app.schemas.auth import (
 )
 from app.services import email as email_service
 from app.services import twilio_provisioning
+from app.services.entitlements import grant_trial_entitlements
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +58,9 @@ def register(
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
-    org = Organization(name=payload.org_name, slug=payload.org_slug, seat_limit=payload.seat_limit)
+    # Self-serve orgs start on the fixed trial: 2 seats + trial entitlements
+    # (payload.seat_limit is kept in the schema for API compat but ignored).
+    org = Organization(name=payload.org_name, slug=payload.org_slug, seat_limit=2)
     user = User(
         email=payload.email,
         full_name=payload.full_name,
@@ -78,6 +81,7 @@ def register(
         organization_id=org.id, user_id=user.id, role="owner", billing_access=True
     )
     db.add(membership)
+    grant_trial_entitlements(db, org.id)
     _schedule_provisioning(background_tasks, org)
     db.commit()
 
