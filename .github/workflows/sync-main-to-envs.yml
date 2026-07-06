@@ -19,7 +19,11 @@ jobs:
     steps:
       - name: Create or update PR and merge
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # SYNC_PAT (user PAT) makes the sync PRs user-authored, so their
+          # workflow runs never sit in "awaiting approval" the way
+          # github-actions[bot]-authored PRs sometimes do. Falls back to the
+          # built-in token if the secret is ever removed.
+          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
         run: |
           TARGET="${{ matrix.target }}"
 
