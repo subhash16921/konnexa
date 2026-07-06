@@ -246,3 +246,7 @@ infra/**/*.json
 # source lib directory (api client + utils) — keep that one tracked.
 !apps/web/lib/
 apps/api/.envtest
+
+# Playwright (e2e)
+apps/web/test-results/
+apps/web/playwright-report/

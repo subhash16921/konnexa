@@ -52,19 +52,81 @@ jobs:
     with:
       working-directory: apps/web
 
+  # Playwright smoke of the money flows (login, owner invite → set password,
+  # forgot password) against the real API + a production Next.js build.
+  e2e-smoke:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.api == 'true' || needs.detect-changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      E2E_PG_HOST: localhost
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+
+      - name: Install API
+        run: pip install -e apps/api
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.0.2
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/package-lock.json') }}
+
+      - name: Install Playwright chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Run smoke suite
+        working-directory: apps/web
+        run: npx playwright test
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report/
+          retention-days: 7
+
   # Single required gate: always runs and reports, so path-filtered jobs that are
   # skipped on unrelated PRs don't leave a required check stuck "pending". Fails
   # only if a validation job actually failed.
   pr-checks:
-    needs: [validate-infra, validate-api, validate-web]
+    needs: [validate-infra, validate-api, validate-web, e2e-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Verify validations
         run: |
-          results="infra=${{ needs.validate-infra.result }} api=${{ needs.validate-api.result }} web=${{ needs.validate-web.result }}"
+          results="infra=${{ needs.validate-infra.result }} api=${{ needs.validate-api.result }} web=${{ needs.validate-web.result }} e2e=${{ needs.e2e-smoke.result }}"
           echo "Results: $results"
-          for r in "${{ needs.validate-infra.result }}" "${{ needs.validate-api.result }}" "${{ needs.validate-web.result }}"; do
+          for r in "${{ needs.validate-infra.result }}" "${{ needs.validate-api.result }}" "${{ needs.validate-web.result }}" "${{ needs.e2e-smoke.result }}"; do
             if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
               echo "::error::A validation job failed ($results)"
               exit 1

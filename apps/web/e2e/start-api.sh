@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Boots the FastAPI backend against an isolated e2e database for Playwright.
+# Invoked by playwright.config.ts webServer — not meant to be run by hand.
+set -euo pipefail
+
+PGHOST="${E2E_PG_HOST:-postgres}"
+
+export DATABASE_URL="postgresql+psycopg://postgres:postgres@${PGHOST}:5432/konnexa_e2e"
+export INTERNAL_ADMIN_KEY="${INTERNAL_ADMIN_KEY:-e2e-internal-key}"
+export WEB_BASE_URL="http://127.0.0.1:3000"
+export ENVIRONMENT="local"
+
+cd "$(dirname "$0")/../../api"
+
+# Create the e2e database if it doesn't exist (psql client isn't guaranteed,
+# psycopg from the API's own deps is).
+E2E_PG_HOST_RESOLVED="$PGHOST" python - <<'PY'
+import os
+import psycopg
+
+host = os.environ["E2E_PG_HOST_RESOLVED"]
+with psycopg.connect(
+    f"host={host} user=postgres password=postgres dbname=postgres", autocommit=True
+) as conn:
+    exists = conn.execute(
+        "SELECT 1 FROM pg_database WHERE datname='konnexa_e2e'"
+    ).fetchone()
+    if not exists:
+        conn.execute("CREATE DATABASE konnexa_e2e")
+PY
+
+alembic upgrade head
+exec uvicorn app.main:app --host 127.0.0.1 --port 8000
