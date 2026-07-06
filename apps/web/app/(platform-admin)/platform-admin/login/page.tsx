@@ -80,6 +80,11 @@ export default function PlatformLoginPage() {
         </form>
 
         <p className="pa-login-note">
+          <a href="/platform-admin/forgot-password" style={{ color: "#4f72f8", textDecoration: "none" }}>
+            Forgot password?
+          </a>
+        </p>
+        <p className="pa-login-note">
           Sessions expire after 4 hours. All actions are audited.
         </p>
       </div>

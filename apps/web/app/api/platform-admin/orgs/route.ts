@@ -10,11 +10,11 @@ async function platformAuth(): Promise<{ token: string } | NextResponse> {
   return { token };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const auth = await platformAuth();
   if (auth instanceof NextResponse) return auth;
 
-  const res = await fetch(`${API_BASE}/internal/platform/orgs`, {
+  const res = await fetch(`${API_BASE}/internal/platform/orgs${req.nextUrl.search}`, {
     headers: { Authorization: `Bearer ${auth.token}` },
     cache: "no-store",
   });

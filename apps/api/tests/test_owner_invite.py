@@ -208,14 +208,14 @@ def test_org_list_reports_owner_activation(client, admin_headers):
     approved = _approve(client, admin_headers, created["org"]["id"])
     raw = _token_from_url(approved["invite_url"])
 
-    listing = client.get("/internal/platform/orgs", headers=admin_headers).json()
+    listing = client.get("/internal/platform/orgs", headers=admin_headers).json()["items"]
     orgs = {o["slug"]: o for o in listing}
     assert orgs["acme-dental"]["owner_activated"] is False
     assert orgs["acme-dental"]["owner_email"] == created["owner_email"]
 
     client.post("/v1/auth/set-password", json={"token": raw, "password": "secret-123"})
 
-    listing = client.get("/internal/platform/orgs", headers=admin_headers).json()
+    listing = client.get("/internal/platform/orgs", headers=admin_headers).json()["items"]
     orgs = {o["slug"]: o for o in listing}
     assert orgs["acme-dental"]["owner_activated"] is True
 

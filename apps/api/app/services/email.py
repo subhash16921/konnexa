@@ -136,6 +136,65 @@ def send_owner_invite(*, to: str, owner_name: str, org_name: str, invite_url: st
     )
 
 
+def _send_link_email(
+    *, to: str, subject: str, heading: str, body: str, cta: str, url: str, expiry: str
+) -> None:
+    """Shared layout for link-carrying emails. Links only — never passwords."""
+    html = f"""
+    <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
+      <h2 style="margin:0 0 8px;color:#1a1a2e">{heading}</h2>
+      <p style="color:#374151;margin:0 0 24px">{body}</p>
+      <p style="margin:0 0 24px">
+        <a href="{url}"
+           style="background:#4f72f8;color:#fff;padding:12px 28px;border-radius:7px;
+                  text-decoration:none;font-weight:600;font-size:14px;display:inline-block">
+          {cta}
+        </a>
+      </p>
+      <p style="color:#6b7280;font-size:13px;margin:0 0 16px">
+        This link can be used once and expires in {expiry}.
+      </p>
+      <p style="color:#9ca3af;font-size:12px;margin:0;word-break:break-all">
+        If the button doesn't work, copy this URL into your browser:<br>
+        {url}
+      </p>
+    </div>
+    """
+    _send(to=to, subject=subject, html=html)
+
+
+def send_platform_invite(*, to: str, staff_name: str, invite_url: str) -> None:
+    _send_link_email(
+        to=to,
+        subject="[Konnexa] You've been added to the platform team",
+        heading="Welcome to the Konnexa platform team",
+        body=(
+            f"Hi {staff_name},<br><br>"
+            "An administrator has added you to the Konnexa platform admin portal. "
+            "Click below to set your password and sign in."
+        ),
+        cta="Set your password",
+        url=invite_url,
+        expiry="72 hours",
+    )
+
+
+def send_platform_password_reset(*, to: str, staff_name: str, reset_url: str) -> None:
+    _send_link_email(
+        to=to,
+        subject="[Konnexa] Reset your platform admin password",
+        heading="Reset your platform admin password",
+        body=(
+            f"Hi {staff_name},<br><br>"
+            "We received a request to reset your platform portal password. "
+            "If you didn't request this, you can safely ignore this email."
+        ),
+        cta="Reset password",
+        url=reset_url,
+        expiry="1 hour",
+    )
+
+
 def send_password_reset(*, to: str, user_name: str, reset_url: str) -> None:
     """Password reset link. Contains a link — never a password."""
     html = f"""
