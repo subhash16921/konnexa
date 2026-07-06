@@ -9,9 +9,11 @@ interface Props {
 }
 
 const NAV_ITEMS = [
+  { href: "/platform-admin", label: "Dashboard", roles: ["platform_admin", "sales"] },
   { href: "/platform-admin/orgs", label: "Organisations", roles: ["platform_admin", "sales"] },
   { href: "/platform-admin/orgs/new", label: "New client", roles: ["platform_admin", "sales"] },
   { href: "/platform-admin/team", label: "Team", roles: ["platform_admin"] },
+  { href: "/platform-admin/audit", label: "Audit log", roles: ["platform_admin"] },
 ];
 
 export default function PlatformNav({ platformRole, userEmail }: Props) {
@@ -24,6 +26,14 @@ export default function PlatformNav({ platformRole, userEmail }: Props) {
   }
 
   const items = NAV_ITEMS.filter((item) => item.roles.includes(platformRole));
+
+  function isActive(href: string): boolean {
+    if (pathname === href) return true;
+    // Dashboard and "New client" are exact-match only; Organisations owns its
+    // subtree (e.g. the org detail page) except the /new form.
+    if (href === "/platform-admin" || href === "/platform-admin/orgs/new") return false;
+    return pathname.startsWith(`${href}/`) && pathname !== "/platform-admin/orgs/new";
+  }
 
   return (
     <nav className="pa-nav">
@@ -39,10 +49,7 @@ export default function PlatformNav({ platformRole, userEmail }: Props) {
         <ul className="pa-nav-links">
           {items.map((item) => (
             <li key={item.href}>
-              <Link
-                href={item.href}
-                className={`pa-nav-link${pathname === item.href || (item.href !== "/platform-admin/orgs/new" && pathname.startsWith(item.href) && item.href !== "/platform-admin/orgs") ? " active" : ""}`}
-              >
+              <Link href={item.href} className={`pa-nav-link${isActive(item.href) ? " active" : ""}`}>
                 {item.label}
               </Link>
             </li>

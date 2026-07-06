@@ -47,6 +47,9 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # "unprovisioned" | "active" | "failed".
     twilio_subaccount_sid: Mapped[str | None] = mapped_column(String(80), index=True)
     twilio_status: Mapped[str] = mapped_column(String(40), nullable=False, default="unprovisioned")
+    # Last provisioning failure message — surfaced in platform admin so ops can
+    # diagnose + retry without reading logs. Cleared on successful provisioning.
+    twilio_last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     # Owner must approve every new org before Twilio provisioning starts.
     # "pending" → awaiting approval  "approved" → live  "rejected" → declined
@@ -123,7 +126,8 @@ class PlatformUser(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     full_name: Mapped[str] = mapped_column(String(180), nullable=False)
-    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    # Nullable: staff created via invite link have no password until they set one.
+    password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     platform_role: Mapped[str] = mapped_column(String(40), nullable=False, default="sales")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -179,6 +183,33 @@ class PasswordToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     purpose: Mapped[str] = mapped_column(String(30), nullable=False, default="owner_invite")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PlatformPasswordToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Single-use, expiring token for platform staff invites and password resets.
+
+    Mirrors PasswordToken but lives on the separate platform identity plane —
+    only the sha256 hash of the raw token is stored.
+    """
+
+    __tablename__ = "platform_password_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('staff_invite', 'password_reset')",
+            name="ck_platform_password_tokens_purpose",
+        ),
+    )
+
+    platform_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("platform_users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    purpose: Mapped[str] = mapped_column(String(30), nullable=False, default="staff_invite")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
