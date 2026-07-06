@@ -32,10 +32,10 @@ from app.models.templates import Campaign, CampaignRecipient
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 REGISTER = {
-    "org_name": "Dialler Clinic",
-    "org_slug": "dialler-clinic",
+    "org_name": "Dialler Org",
+    "org_slug": "dialler-org",
     "full_name": "Admin",
-    "email": "admin@dialler-clinic.com",
+    "email": "admin@dialler-org.com",
     "password": "supersecret123",
 }
 

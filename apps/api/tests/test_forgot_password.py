@@ -9,8 +9,8 @@ from sqlalchemy import select
 from app.models.identity import PasswordToken
 
 REGISTER = {
-    "org_name": "Reset Clinic",
-    "org_slug": "reset-clinic",
+    "org_name": "Reset Org",
+    "org_slug": "reset-org",
     "full_name": "Resetter",
     "email": "resetter@example.com",
     "password": "original-password-1",

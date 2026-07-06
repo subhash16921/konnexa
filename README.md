@@ -1,8 +1,8 @@
 # Konnexa
 
-Konnexa is a WhatsApp-first communication CRM for dental clinics.
+Konnexa is a multi-channel communications platform (CPaaS) for SMB sales teams — voice calling (PSTN + in-browser WebRTC), SMS, and WhatsApp on a single multi-tenant platform.
 
-V1 is a clinic communication system for inquiries, appointment reminders, no-show follow-up, treatment follow-up, recall reminders, staff assignment, and campaigns. It is intentionally not a chatbot, not a full EMR, and not a generic CPaaS.
+V1 covers the daily sales workflow: inbound message and call routing to available agents, outbound calling with a browser softphone and power dialler, contact management, follow-up tasks, reusable templates, and bulk campaigns. Each client organisation gets its own Twilio subaccount.
 
 ## Repository layout
 
@@ -17,19 +17,17 @@ scripts/    Local utility scripts
 
 ## Product shape
 
-The platform core is generic CRM infrastructure:
+The platform core is generic communications-CRM infrastructure:
 
-- Organizations, users, memberships
+- Organizations, users, memberships (multi-tenant, one Twilio subaccount per org)
 - Contacts, contact channels, conversations, messages
+- Calls (inbound routing, browser softphone, power dialler, after-call work)
 - Notes, tasks, tags, assignments
 - Templates, campaigns, campaign recipients
 - Channel accounts, webhook events, audit logs
 
-The dental module layers on top:
-
-- Appointments and appointment events
-- Recall rules and recall instances
-- Treatment follow-ups
+Internal staff manage tenants through a separate platform-admin console
+(org approval, provisioning, staff management, audit log).
 
 ## Local development
 
