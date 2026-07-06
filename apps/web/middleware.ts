@@ -22,7 +22,8 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/login") ||
     pathname.startsWith("/register") ||
     pathname.startsWith("/invite") ||
-    pathname.startsWith("/set-password")
+    pathname.startsWith("/set-password") ||
+    pathname.startsWith("/forgot-password")
   ) return NextResponse.next();
 
   const token = req.cookies.get("token");

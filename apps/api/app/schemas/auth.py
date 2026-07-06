@@ -78,6 +78,10 @@ class SetPasswordRequest(BaseModel):
     password: str = Field(min_length=8)
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
 class MemberRead(BaseModel):
     id: str  # membership id
     user_id: str

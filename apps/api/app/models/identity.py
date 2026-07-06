@@ -85,7 +85,7 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint("status IN ('active', 'inactive')", name="status"),
         CheckConstraint(
-            "availability_status IN ('online', 'offline', 'break')",
+            "availability_status IN ('available', 'busy', 'break', 'offline')",
             name="availability_status",
         ),
     )
