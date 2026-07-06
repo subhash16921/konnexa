@@ -202,9 +202,7 @@ def accept_invite(
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     """Public: staff member sets their name + password and joins the org."""
-    invite = db.scalar(
-        select(Invite).where(Invite.token_hash == hash_url_token(payload.token))
-    )
+    invite = db.scalar(select(Invite).where(Invite.token_hash == hash_url_token(payload.token)))
     if not invite:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found")
     if invite.accepted_at:
