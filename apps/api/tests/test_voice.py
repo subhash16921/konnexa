@@ -16,10 +16,10 @@ from app.main import app
 from app.models.calls import Call
 
 REGISTER = {
-    "org_name": "Voice Clinic",
-    "org_slug": "voice-clinic",
+    "org_name": "Voice Org",
+    "org_slug": "voice-org",
     "full_name": "Agent One",
-    "email": "agent@voice-clinic.com",
+    "email": "agent@voice-org.com",
     "password": "supersecret123",
 }
 

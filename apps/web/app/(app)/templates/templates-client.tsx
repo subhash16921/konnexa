@@ -131,7 +131,7 @@ function TemplateModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium">Name</label>
-            <input className={inp} value={name} onChange={(e) => setName(e.target.value)} placeholder="Appointment reminder" autoFocus />
+            <input className={inp} value={name} onChange={(e) => setName(e.target.value)} placeholder="Follow-up reminder" autoFocus />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -154,7 +154,7 @@ function TemplateModal({
               rows={4}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="Hi {{name}}, your appointment is on {{date}}."
+              placeholder="Hi {{name}}, following up on our call — are you free on {{date}}?"
             />
             <p className="mt-1 text-xs text-muted-foreground">Use {"{{variable_name}}"} for placeholders.</p>
           </div>
@@ -162,7 +162,7 @@ function TemplateModal({
             <label className="mb-1.5 block text-sm font-medium">
               Provider template name <span className="font-normal text-muted-foreground">(optional)</span>
             </label>
-            <input className={inp} value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="appointment_reminder_v2" />
+            <input className={inp} value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="follow_up_v2" />
             {kind === "whatsapp" && (
               <p className="mt-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
                 WhatsApp templates require Twilio approval before sending. Submit your template name
@@ -321,7 +321,7 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
     <>
       <PageHeader
         title="Templates"
-        description="Reusable message content for reminders, follow-ups, recalls, and campaigns."
+        description="Reusable message content for reminders, follow-ups, and campaigns."
         action={{ label: "New template", icon: CopyPlus, onClick: () => setNewTemplateOpen(true) }}
       />
 

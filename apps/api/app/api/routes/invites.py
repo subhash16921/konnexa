@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.permissions import ROLE_HIERARCHY
+from app.core.security import generate_url_token
 from app.db.session import get_db
 from app.models.identity import Invite, Membership
 from app.schemas.auth import (
@@ -67,7 +68,7 @@ def create_invite(
     payload: InviteCreate,
     current: tuple = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> Invite:
+) -> InviteRead:
     user, membership = current
     if membership.role not in ("owner", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin or owner required")
@@ -106,16 +107,26 @@ def create_invite(
             detail="A pending invite already exists for this email.",
         )
 
+    raw_token, token_hash = generate_url_token()
     invite = Invite(
         organization_id=membership.organization_id,
         invited_by_user_id=user.id,
         email=payload.email,
         role=payload.role,
+        token_hash=token_hash,
     )
     db.add(invite)
     db.commit()
     db.refresh(invite)
-    return invite
+    # The raw token appears only in this response — it is stored hashed.
+    return InviteRead(
+        id=invite.id,
+        token=raw_token,
+        email=invite.email,
+        role=invite.role,
+        expires_at=invite.expires_at,
+        accepted_at=invite.accepted_at,
+    )
 
 
 @router.post("/bulk", response_model=BulkInviteResponse, status_code=201)
@@ -187,11 +198,13 @@ def bulk_invite(
             )
             continue
 
+        raw_token, token_hash = generate_url_token()
         invite = Invite(
             organization_id=membership.organization_id,
             invited_by_user_id=user.id,
             email=row.email,
             role=row.role,
+            token_hash=token_hash,
         )
         db.add(invite)
         db.flush()
@@ -200,7 +213,7 @@ def bulk_invite(
                 email=row.email,
                 full_name=row.full_name,
                 success=True,
-                token=invite.token,
+                token=raw_token,
             )
         )
 

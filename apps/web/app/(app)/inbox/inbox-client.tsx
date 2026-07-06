@@ -303,7 +303,7 @@ function NewConversationModal({
             </label>
             <Input
               id="subject"
-              placeholder="e.g. Appointment follow-up"
+              placeholder="e.g. Pricing follow-up"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
             />
