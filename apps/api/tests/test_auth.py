@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 REGISTER_PAYLOAD = {
-    "org_name": "Auth Clinic",
-    "org_slug": "auth-clinic",
+    "org_name": "Auth Org",
+    "org_slug": "auth-org",
     "full_name": "Admin User",
-    "email": "admin@auth-clinic.com",
+    "email": "admin@auth-org.com",
     "password": "supersecret123",
 }
 
@@ -25,7 +25,7 @@ def test_register_duplicate_email(client):
 
 def test_register_duplicate_slug(client):
     client.post("/v1/auth/register", json=REGISTER_PAYLOAD)
-    other = {**REGISTER_PAYLOAD, "email": "other@auth-clinic.com"}
+    other = {**REGISTER_PAYLOAD, "email": "other@auth-org.com"}
     r = client.post("/v1/auth/register", json=other)
     assert r.status_code == 409
 

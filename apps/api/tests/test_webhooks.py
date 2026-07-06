@@ -31,11 +31,11 @@ def test_webhook_different_providers(client, db):
     from app.models.ops import WebhookEvent
 
     client.post("/v1/webhooks/whatsapp", json={"id": "wa-1", "type": "status"})
-    client.post("/v1/webhooks/pms", json={"event_id": "pms-1", "event": "appointment.created"})
+    client.post("/v1/webhooks/crm", json={"event_id": "crm-1", "event": "deal.created"})
 
     events = db.query(WebhookEvent).all()
     providers = {e.provider for e in events}
-    assert providers == {"whatsapp", "pms"}
+    assert providers == {"whatsapp", "crm"}
 
 
 def test_webhook_idempotency(client, db):

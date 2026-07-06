@@ -50,9 +50,8 @@ _RLS_TABLES = [
     "dnc_entries",
     "campaign_sessions",
     "campaign_calls",
-    # Dental tables (appointments, appointment_events, recall_rules, recall_instances,
-    # treatment_followups) are not yet in any migration — add RLS when their CREATE TABLE
-    # migration lands.
+    # Any future vertical-specific tables must be added here (with RLS policies)
+    # when their CREATE TABLE migration lands.
 ]
 
 _POLICY_EXPR = "organization_id = NULLIF(current_setting('app.organization_id', TRUE), '')::uuid"

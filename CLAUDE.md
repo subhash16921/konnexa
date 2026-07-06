@@ -55,12 +55,12 @@ Organization → Contact → Conversation → Message
 Dashboard · Inbox · Contacts · Calls · Tasks · Templates · Campaigns · Settings
 
 ## Architecture rules
-- Contacts (not patients) at the core — dental-specific fields live in dental tables
+- Contacts at the core — vertical-specific fields never leak into platform tables
 - Conversations are threads; messages belong to conversations
 - Tasks have their own lifecycle — do not hide follow-up work in message status
 - Campaigns are executions; templates are reusable content
 - Always store raw webhook payloads (`webhook_events`)
-- Platform core = generic; GTM/workflows = dental-specific
+- Platform core = generic; target customers are SMB sales teams
 
 ## Repo layout
 ```

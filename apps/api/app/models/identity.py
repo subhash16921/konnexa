@@ -228,9 +228,9 @@ class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     role: Mapped[str] = mapped_column(String(40), nullable=False, default="agent")
-    token: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False, unique=True, default=uuid.uuid4
-    )
+    # Only the sha256 hash of the raw invite token is stored — the raw value is
+    # returned once at creation and never persisted (same rules as password_tokens).
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(
         nullable=False,
         default=lambda: datetime.now(UTC) + timedelta(days=7),

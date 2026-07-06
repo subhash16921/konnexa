@@ -547,19 +547,19 @@ def test_platform_stats(client, platform_admin):
 
 def test_org_list_search_filter_pagination(client, platform_admin):
     headers = _headers(platform_admin)
-    _create_org(client, headers, slug="alpha-clinic")
-    _create_org(client, headers, slug="beta-clinic")
-    created = _create_org(client, headers, slug="gamma-clinic")
+    _create_org(client, headers, slug="alpha-sales")
+    _create_org(client, headers, slug="beta-sales")
+    created = _create_org(client, headers, slug="gamma-sales")
     client.post(f"/internal/platform/orgs/{created['org']['id']}/approve", headers=headers, json={})
 
     r = client.get("/internal/platform/orgs?q=alpha", headers=headers).json()
     assert r["total"] == 1
-    assert r["items"][0]["slug"] == "alpha-clinic"
+    assert r["items"][0]["slug"] == "alpha-sales"
 
     r = client.get("/internal/platform/orgs?approval_status=approved", headers=headers).json()
-    assert {o["slug"] for o in r["items"]} == {"gamma-clinic"}
+    assert {o["slug"] for o in r["items"]} == {"gamma-sales"}
 
-    # 3 created here + the conftest-seeded Test Clinic = 4 total
+    # 3 created here + the conftest-seeded Test Org = 4 total
     r = client.get("/internal/platform/orgs?page=1&page_size=2", headers=headers).json()
     assert r["total"] == 4
     assert len(r["items"]) == 2

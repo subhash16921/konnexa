@@ -80,7 +80,7 @@ def db(engine):
 @pytest.fixture
 def org(db):
     """Always-available test organization, created before the client is built."""
-    o = Organization(id=TEST_ORG_ID, name="Test Clinic", slug="test-clinic")
+    o = Organization(id=TEST_ORG_ID, name="Test Org", slug="test-org")
     db.add(o)
     db.commit()
     return o

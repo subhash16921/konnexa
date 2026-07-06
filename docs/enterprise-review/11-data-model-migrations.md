@@ -16,9 +16,9 @@ against multi-tenant SaaS data-modeling and Postgres/Alembic discipline.
 | Indexes | **33** (incl. composite list-query indexes `org_id + …`) vs **81 FKs** |
 | Migrations | **linear chain, single head** ✅, **schema-only** ✅, hand-written ✅, run via dedicated job ✅ |
 | Known smell | **FK cycle `calls ↔ campaign_calls`** (SQLAlchemy "unresolvable cycles" warning) |
-| Domain split | dental-specific tables isolated in `dental.py` — platform core stays generic ✅ |
+| Domain split | platform core stays generic — no vertical-specific tables in core ✅ |
 
-**Already strong:** clean normalized model, UUID/timestamptz/JSONB, unique constraints, cascade FKs, **dental separated from core**, linear schema-only migration chain via the migrate job.
+**Already strong:** clean normalized model, UUID/timestamptz/JSONB, unique constraints, cascade FKs, **vertical concerns separated from core**, linear schema-only migration chain via the migrate job.
 
 ---
 

@@ -176,8 +176,8 @@ def retry_provision_twilio(
 @router.get("/invite", response_model=InviteDetails)
 @limiter.limit("20/minute")
 def get_invite(request: Request, token: str, db: Session = Depends(get_db)) -> InviteDetails:
-    """Public: return invite details so the accept page can show clinic name and email."""
-    invite = db.scalar(select(Invite).where(Invite.token == token))
+    """Public: return invite details so the accept page can show workspace name and email."""
+    invite = db.scalar(select(Invite).where(Invite.token_hash == hash_url_token(token)))
     if not invite:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found")
     if invite.accepted_at:
@@ -202,7 +202,9 @@ def accept_invite(
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     """Public: staff member sets their name + password and joins the org."""
-    invite = db.scalar(select(Invite).where(Invite.token == payload.token))
+    invite = db.scalar(
+        select(Invite).where(Invite.token_hash == hash_url_token(payload.token))
+    )
     if not invite:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found")
     if invite.accepted_at:
