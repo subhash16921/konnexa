@@ -136,6 +136,36 @@ def send_owner_invite(*, to: str, owner_name: str, org_name: str, invite_url: st
     )
 
 
+def send_password_reset(*, to: str, user_name: str, reset_url: str) -> None:
+    """Password reset link. Contains a link — never a password."""
+    html = f"""
+    <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
+      <h2 style="margin:0 0 8px;color:#1a1a2e">Reset your Konnexa password</h2>
+      <p style="color:#374151;margin:0 0 24px">
+        Hi {user_name},<br><br>
+        We received a request to reset your password. Click below to choose a new one.
+        If you didn't request this, you can safely ignore this email — your password
+        is unchanged.
+      </p>
+      <p style="margin:0 0 24px">
+        <a href="{reset_url}"
+           style="background:#4f72f8;color:#fff;padding:12px 28px;border-radius:7px;
+                  text-decoration:none;font-weight:600;font-size:14px;display:inline-block">
+          Reset password
+        </a>
+      </p>
+      <p style="color:#6b7280;font-size:13px;margin:0 0 16px">
+        This link can be used once and expires in 1 hour.
+      </p>
+      <p style="color:#9ca3af;font-size:12px;margin:0;word-break:break-all">
+        If the button doesn't work, copy this URL into your browser:<br>
+        {reset_url}
+      </p>
+    </div>
+    """
+    _send(to=to, subject="[Konnexa] Reset your password", html=html)
+
+
 def send_org_rejected(*, org_name: str, owner_email: str) -> None:
     html = f"""
     <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">

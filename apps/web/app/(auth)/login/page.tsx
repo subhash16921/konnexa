@@ -97,6 +97,11 @@ export default function LoginPage() {
               {loading ? "Signing in…" : "Sign in"}
             </Button>
             <p className="text-center text-xs text-muted-foreground">
+              <a href="/forgot-password" className="text-primary underline underline-offset-4">
+                Forgot password?
+              </a>
+            </p>
+            <p className="text-center text-xs text-muted-foreground">
               New to Konnexa?{" "}
               <a href="/register" className="text-primary underline underline-offset-4">
                 Create workspace

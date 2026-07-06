@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.security import (
     create_access_token,
+    generate_url_token,
     hash_password,
     hash_url_token,
     verify_password,
@@ -20,6 +22,7 @@ from app.db.session import get_db
 from app.models.identity import Invite, Membership, Organization, PasswordToken, User
 from app.schemas.auth import (
     AcceptInviteRequest,
+    ForgotPasswordRequest,
     InviteDetails,
     LoginRequest,
     MeResponse,
@@ -28,6 +31,7 @@ from app.schemas.auth import (
     SetPasswordRequest,
     TokenResponse,
 )
+from app.services import email as email_service
 from app.services import twilio_provisioning
 
 log = logging.getLogger(__name__)
@@ -298,3 +302,60 @@ def set_password(
         user_id=str(user.id), org_id=str(pt.organization_id), role=membership.role
     )
     return TokenResponse(access_token=token)
+
+
+# Reset links are short-lived — unlike owner invites, the account already has
+# a password, so the window for the emailed link should be tight.
+_RESET_TTL_HOURS = 1
+
+
+@router.post("/forgot-password")
+@limiter.limit("5/minute")
+def forgot_password(
+    request: Request,
+    payload: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Public: email a single-use reset link. Always returns the same response
+    whether or not the account exists (no user enumeration)."""
+    response = {"detail": "If the account exists, a reset link has been sent"}
+
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if not user or not user.is_active:
+        return response
+    membership = db.scalar(
+        select(Membership)
+        .where(Membership.user_id == user.id, Membership.status == "active")
+        .order_by(Membership.created_at)
+    )
+    if not membership:
+        return response
+
+    # One live reset link at a time — reusing the invite-token rules.
+    db.execute(
+        delete(PasswordToken).where(
+            PasswordToken.user_id == user.id,
+            PasswordToken.purpose == "password_reset",
+            PasswordToken.used_at.is_(None),
+        )
+    )
+    raw, token_hash = generate_url_token()
+    db.add(
+        PasswordToken(
+            user_id=user.id,
+            organization_id=membership.organization_id,
+            token_hash=token_hash,
+            purpose="password_reset",
+            expires_at=datetime.now(UTC) + timedelta(hours=_RESET_TTL_HOURS),
+        )
+    )
+    db.commit()
+
+    background_tasks.add_task(
+        email_service.send_password_reset,
+        to=user.email,
+        user_name=user.full_name,
+        reset_url=f"{settings.web_base_url}/set-password?token={raw}",
+    )
+    return response
