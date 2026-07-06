@@ -41,7 +41,9 @@ class InviteCreate(BaseModel):
 
 class InviteRead(BaseModel):
     id: uuid.UUID
-    token: uuid.UUID
+    # Raw token — present ONLY in the creation response (used to build the
+    # invite link). Stored hashed; list endpoints return None.
+    token: str | None = None
     email: str
     role: str
     expires_at: datetime
@@ -60,7 +62,7 @@ class InviteDetails(BaseModel):
 
 
 class AcceptInviteRequest(BaseModel):
-    token: uuid.UUID
+    token: str = Field(min_length=20, max_length=120)
     full_name: str = Field(min_length=1, max_length=180)
     password: str = Field(min_length=8)
 
@@ -126,7 +128,7 @@ class BulkInviteRowResult(BaseModel):
     email: str
     full_name: str
     success: bool
-    token: uuid.UUID | None = None
+    token: str | None = None
     error: str | None = None
 
 

@@ -334,3 +334,24 @@ class TestActiveSeatsCount:
             headers=_auth(owner_token),
         )
         assert r.status_code == 201
+
+
+def test_invite_tokens_stored_hashed(client, db):
+    """The raw invite token appears only in the creation response — at rest only
+    the sha256 hash is stored, and list endpoints never expose a usable token."""
+    from sqlalchemy import select
+
+    from app.models.identity import Invite
+
+    owner_token = _register(client)
+    raw = _create_invite(client, owner_token, "hashcheck@example.com")
+
+    invite = db.scalar(select(Invite).where(Invite.email == "hashcheck@example.com"))
+    assert invite.token_hash != raw
+    assert len(invite.token_hash) == 64
+
+    listed = client.get("/v1/invites", headers=_auth(owner_token)).json()
+    assert all(i["token"] is None for i in listed)
+
+    # The raw token still accepts (lookup by hash)
+    _accept_invite(client, raw, "Hash Check")

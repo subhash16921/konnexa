@@ -36,14 +36,14 @@ def admin_headers(platform_admin):
     return {"Authorization": f"Bearer {token}"}
 
 
-def _create_org(client, admin_headers, slug="acme-dental"):
+def _create_org(client, admin_headers, slug="acme-sales"):
     res = client.post(
         "/internal/platform/orgs",
         headers=admin_headers,
         json={
-            "org_name": "Acme Dental",
+            "org_name": "Acme Sales",
             "org_slug": slug,
-            "owner_full_name": "Dr. Jane Smith",
+            "owner_full_name": "Jane Smith",
             "owner_email": f"owner-{slug}@example.com",
             "seat_limit": 5,
         },
@@ -111,7 +111,7 @@ def test_set_password_happy_path(client, admin_headers):
     details = client.get(f"/v1/auth/set-password?token={raw}")
     assert details.status_code == 200
     assert details.json()["email"] == created["owner_email"]
-    assert details.json()["org_name"] == "Acme Dental"
+    assert details.json()["org_name"] == "Acme Sales"
 
     # Set the password — returns a logged-in customer token
     res = client.post("/v1/auth/set-password", json={"token": raw, "password": "new-secret-123"})
@@ -210,14 +210,14 @@ def test_org_list_reports_owner_activation(client, admin_headers):
 
     listing = client.get("/internal/platform/orgs", headers=admin_headers).json()["items"]
     orgs = {o["slug"]: o for o in listing}
-    assert orgs["acme-dental"]["owner_activated"] is False
-    assert orgs["acme-dental"]["owner_email"] == created["owner_email"]
+    assert orgs["acme-sales"]["owner_activated"] is False
+    assert orgs["acme-sales"]["owner_email"] == created["owner_email"]
 
     client.post("/v1/auth/set-password", json={"token": raw, "password": "secret-123"})
 
     listing = client.get("/internal/platform/orgs", headers=admin_headers).json()["items"]
     orgs = {o["slug"]: o for o in listing}
-    assert orgs["acme-dental"]["owner_activated"] is True
+    assert orgs["acme-sales"]["owner_activated"] is True
 
 
 def test_owner_created_without_password(client, admin_headers, db):

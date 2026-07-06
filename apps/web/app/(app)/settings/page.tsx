@@ -1224,7 +1224,7 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">
-                Webhook configuration coming soon — WhatsApp, appointment sync, and event log.
+                Webhook configuration coming soon — WhatsApp, CRM sync, and event log.
               </p>
             </CardContent>
           </Card>

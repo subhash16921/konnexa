@@ -34,7 +34,6 @@ import { cn } from "@/lib/utils";
 const LIFECYCLE_TONES: Record<string, "cyan" | "emerald" | "slate"> = {
   lead: "cyan",
   customer: "emerald",
-  patient: "emerald",
   inactive: "slate",
 };
 

@@ -60,7 +60,7 @@ def test_create_outbound_message(client):
     ).json()
     payload = {
         "conversation_id": conv["id"],
-        "body": "Hello, your appointment is confirmed.",
+        "body": "Hello, your order is confirmed.",
         "direction": "outbound",
     }
     r = client.post("/v1/conversations/messages", json=payload, headers=ORG_HEADERS)
@@ -68,7 +68,7 @@ def test_create_outbound_message(client):
     msg = r.json()
     assert msg["direction"] == "outbound"
     assert msg["status"] == "queued"
-    assert msg["body"] == "Hello, your appointment is confirmed."
+    assert msg["body"] == "Hello, your order is confirmed."
 
 
 def test_outbound_sms_is_dispatched_via_twilio(client, db, monkeypatch):

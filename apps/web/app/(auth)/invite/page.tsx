@@ -101,7 +101,7 @@ function InviteForm() {
                 </label>
                 <Input
                   id="full-name"
-                  placeholder="Dr. Priya Rao"
+                  placeholder="Priya Rao"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required

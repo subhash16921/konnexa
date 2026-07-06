@@ -3,11 +3,11 @@ from __future__ import annotations
 from .conftest import ORG_HEADERS, TEST_ORG_ID
 
 TEMPLATE_PAYLOAD = {
-    "name": "Appointment reminder",
-    "kind": "appointment_reminder",
-    "body": "Hi {{patient_name}}, your appointment is on {{date}}.",
+    "name": "Follow-up reminder",
+    "kind": "follow_up_reminder",
+    "body": "Hi {{contact_name}}, following up — are you free on {{date}}?",
     "language": "en",
-    "variables": {"patient_name": "string", "date": "string"},
+    "variables": {"contact_name": "string", "date": "string"},
 }
 
 
@@ -21,11 +21,11 @@ def test_create_template(client):
     r = client.post("/v1/templates", json=TEMPLATE_PAYLOAD, headers=ORG_HEADERS)
     assert r.status_code == 201
     data = r.json()
-    assert data["name"] == "Appointment reminder"
-    assert data["kind"] == "appointment_reminder"
+    assert data["name"] == "Follow-up reminder"
+    assert data["kind"] == "follow_up_reminder"
     assert data["organization_id"] == str(TEST_ORG_ID)
     assert data["status"] == "draft"
-    assert data["variables"] == {"patient_name": "string", "date": "string"}
+    assert data["variables"] == {"contact_name": "string", "date": "string"}
 
 
 def test_list_templates_returns_created(client):
