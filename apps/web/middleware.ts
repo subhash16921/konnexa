@@ -6,7 +6,12 @@ export function middleware(req: NextRequest) {
 
   // ── Platform admin section (separate identity plane) ──────────────────────
   if (pathname.startsWith("/platform-admin")) {
-    if (pathname === "/platform-admin/login") return NextResponse.next();
+    if (
+      pathname === "/platform-admin/login" ||
+      pathname.startsWith("/platform-admin/set-password") ||
+      pathname.startsWith("/platform-admin/forgot-password")
+    )
+      return NextResponse.next();
 
     const platformToken = req.cookies.get("platform_token");
     if (!platformToken) {

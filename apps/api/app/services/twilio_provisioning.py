@@ -107,9 +107,12 @@ def run_provisioning(org_id: str, *, session: Session | None = None) -> None:
             result = provision_org_subaccount(org_id=str(org.id))
             org.twilio_subaccount_sid = result.subaccount_sid
             org.twilio_status = "active"
-        except TwilioProvisioningError:
+            org.twilio_last_error = None
+        except TwilioProvisioningError as exc:
             log.exception("run_provisioning: provisioning failed for org %s", org_id)
             org.twilio_status = "failed"
+            # Surfaced in platform admin so ops can diagnose + retry from the UI.
+            org.twilio_last_error = str(exc)[:500]
         db.commit()
     finally:
         if owns_session:
