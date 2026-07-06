@@ -54,5 +54,7 @@ jobs:
       - name: No model/migration drift
         run: alembic check
 
-      - name: Pytest
-        run: pytest -q
+      - name: Pytest (with coverage floor)
+        # Floor sits a few points under current coverage (~68%) — it exists to
+        # catch large untested additions, not to fight every small change.
+        run: pytest -q --cov=app --cov-report=term --cov-fail-under=65

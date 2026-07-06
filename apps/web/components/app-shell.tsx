@@ -25,6 +25,7 @@ import { Softphone } from "@/components/softphone";
 import { SoftphoneProvider } from "@/components/softphone-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { UserMenu } from "@/components/user-menu";
 import { cn } from "@/lib/utils";
 
 const nav = [
@@ -161,6 +162,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Button variant="ghost" size="icon" aria-label="Notifications">
               <Bell className="h-4 w-4" />
             </Button>
+            <UserMenu />
           </header>
 
           <main id="main-content" className="px-4 py-5 lg:px-6">
