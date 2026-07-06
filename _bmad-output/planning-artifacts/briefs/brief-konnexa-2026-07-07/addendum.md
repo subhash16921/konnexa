@@ -42,6 +42,22 @@ Priority order, by cost-to-build vs. value for India SMB sales teams:
 6. **India portal integrations** (segment-driven, post-MVP): IndiaMART Push API, JustDial, TradeIndia; for real-estate teams 99acres/MagicBricks/Housing.com. High willingness-to-pay; build per beachhead-customer demand.
 7. **Public API keys per org**: programmatic lead push for customers with developers — falls out of route 1's endpoint design.
 
+## WhatsApp conversational automation roadmap (PRD input, 2026-07-07)
+
+"Customer clicks → inputs → gets answered" flows, in three layers:
+
+1. **Layer 1 (first slice, sequence after lead webhook + CTWA)**: interactive messages via Twilio Content API — quick-reply buttons (≤3) and list menus (≤10). Build: conversation state machine (table/Redis), 2–3 **canned org-configurable flow templates** (lead qualification, office-hours auto-reply, menu routing) — explicitly NOT a visual builder (multi-month product); human-handoff rule (flow ends or off-script input → bot silent, conversation assigned, normal inbox thread). Button taps arrive on the existing inbound webhook.
+2. **Layer 2 (on customer demand)**: Meta WhatsApp Flows (multi-screen in-chat forms) — supported via Twilio Content API; heavier build + approval.
+3. **Layer 3 (post-trust)**: AI-answered conversations (Claude within guardrails, confidence-based human handoff) — slots into the AI ladder next to missed-call AI first-touch.
+
+Constraint: WhatsApp 24-hour session window — freeform + buttons inside 24h of last customer message; outside it only approved templates re-open. Click-triggered qualification flows live inside the window.
+
+## Voice AI position (decided 2026-07-07 — do not relitigate without trigger)
+
+**Autonomous outbound AI cold-calling: explicitly deferred, likely never as a cold-list feature.** Rationale: TRAI UCC/DND regime (140-series, DLT) in India; US FCC ruling makes AI-voice robocalls illegal under TCPA without prior express consent; carrier number-reputation risk lands on Konnexa; contradicts the beachhead pitch (dialler = maximize human talk time). Power dialler stays human-centric through beachhead.
+
+Safer voice-AI ladder instead (post-revenue): (1) AI assist during human calls (live coaching, extends call-notes pipeline); (2) **inbound AI voice agent** — missed/after-hours calls, qualify + book callback (customer-initiated = clean consent; see existing `docs/enterprise-review/backlog-voice-agent-desktop.md`); (3) warm outbound only with explicit consent (e.g. appointment confirmations); (4) autonomous cold outbound last, if ever, with per-campaign consent mechanics.
+
 ## Deferred-by-decision items (do not re-raise without trigger)
 
 - Email as a channel: net-new (provider, threading model) — post-MVP.
