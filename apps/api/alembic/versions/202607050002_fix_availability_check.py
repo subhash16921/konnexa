@@ -24,19 +24,26 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+# Raw SQL: op.drop_constraint applies the metadata naming convention
+# inconsistently across alembic versions/environments (doubling the ck_ prefix
+# on fresh databases), so drop every name the constraint has ever had.
+_DROP = """
+ALTER TABLE memberships DROP CONSTRAINT IF EXISTS ck_memberships_availability_status;
+ALTER TABLE memberships DROP CONSTRAINT IF EXISTS ck_memberships_ck_memberships_availability_status;
+"""
+
+
 def upgrade() -> None:
-    op.drop_constraint("ck_memberships_availability_status", "memberships", type_="check")
-    op.create_check_constraint(
-        "ck_memberships_availability_status",
-        "memberships",
-        "availability_status IN ('available', 'busy', 'break', 'offline')",
+    op.execute(_DROP)
+    op.execute(
+        "ALTER TABLE memberships ADD CONSTRAINT ck_memberships_availability_status "
+        "CHECK (availability_status IN ('available', 'busy', 'break', 'offline'))"
     )
 
 
 def downgrade() -> None:
-    op.drop_constraint("ck_memberships_availability_status", "memberships", type_="check")
-    op.create_check_constraint(
-        "ck_memberships_availability_status",
-        "memberships",
-        "availability_status IN ('online', 'offline', 'break')",
+    op.execute(_DROP)
+    op.execute(
+        "ALTER TABLE memberships ADD CONSTRAINT ck_memberships_availability_status "
+        "CHECK (availability_status IN ('online', 'offline', 'break'))"
     )
