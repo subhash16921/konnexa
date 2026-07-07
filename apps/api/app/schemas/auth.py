@@ -12,7 +12,14 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=180)
     email: EmailStr
     password: str = Field(min_length=8)
-    seat_limit: int = Field(default=5, ge=1, le=100)
+    seat_limit: int = Field(
+        default=5,
+        ge=1,
+        le=100,
+        deprecated=True,
+        description="Ignored: self-serve orgs always start on the 2-seat trial; "
+        "Konnexa staff raise seats after purchase.",
+    )
 
 
 class LoginRequest(BaseModel):

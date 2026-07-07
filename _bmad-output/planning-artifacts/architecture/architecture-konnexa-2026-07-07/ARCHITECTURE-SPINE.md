@@ -86,7 +86,7 @@ graph TD
 
 | Concern | Convention |
 | --- | --- |
-| New tables | UUID PK + created/updated timestamps + `organization_id` FK + RLS policy (matches every existing tenant table) |
+| New tables | UUID PK (with `gen_random_uuid()` server default) + created/updated timestamps + `organization_id` FK + RLS policy — **except pre-auth/config-plane tables** (`org_entitlements` follows the `memberships`/`invites` exemption: written pre-auth, read without tenant GUC; its single reader filters by org id explicitly) |
 | Entitlement service ids | `channel:direction` strings + `ai_assist`; never enums in Postgres — check constraints, per platform norm |
 | Tokens/secrets | sha256 at rest, raw returned once (`lead_webhooks.token_hash` follows `invites`/`password_tokens`); provider keys in per-env Key Vault via pydantic-settings |
 | Errors | existing `http_exception_handler` envelope; new machine-readable codes: `entitlement_missing`, `dlt_template_unregistered` |

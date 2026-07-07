@@ -33,7 +33,7 @@ from app.schemas.auth import (
 )
 from app.services import email as email_service
 from app.services import twilio_provisioning
-from app.services.entitlements import grant_trial_entitlements
+from app.services.entitlements import grant_trial_entitlements, invalidate_entitlements
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +84,8 @@ def register(
     grant_trial_entitlements(db, org.id)
     _schedule_provisioning(background_tasks, org)
     db.commit()
+    # Bust any stale cached grants (e.g. a pre-registration deny snapshot).
+    invalidate_entitlements(org.id)
 
     token = create_access_token(user_id=str(user.id), org_id=str(org.id), role="owner")
     return TokenResponse(access_token=token)

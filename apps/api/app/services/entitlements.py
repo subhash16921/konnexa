@@ -39,6 +39,9 @@ SERVICES: frozenset[str] = frozenset(
     }
 )
 
+# Trial scope is a product decision (PRD Q3, 2026-07-07): WhatsApp both ways +
+# outbound calling only. voice:inbound and SMS are deliberately excluded — they
+# require number/DLT onboarding that trials don't get.
 TRIAL_SERVICES: tuple[str, ...] = (SERVICE_WHATSAPP_IN, SERVICE_WHATSAPP_OUT, SERVICE_VOICE_OUT)
 TRIAL_DAYS = 14
 
@@ -54,20 +57,44 @@ def _cache_key(org_id: uuid.UUID) -> str:
 def _effective_grants(rows: list[OrgEntitlement]) -> dict[str, bool]:
     now = datetime.now(UTC)
     return {
-        row.service: bool(row.granted and (row.expires_at is None or row.expires_at > now))
+        row.service: bool(
+            row.granted
+            and (row.effective_at is None or row.effective_at <= now)
+            and (row.expires_at is None or row.expires_at > now)
+        )
         for row in rows
     }
 
 
+def _cache_ttl(rows: list[OrgEntitlement]) -> int:
+    """TTL never outlives the nearest future expiry or start, so a cached snapshot
+    can't keep honoring a grant past its expiry (or hiding one past its start)."""
+    now = datetime.now(UTC)
+    boundaries = [r.expires_at for r in rows if r.expires_at is not None and r.expires_at > now]
+    boundaries += [
+        r.effective_at for r in rows if r.effective_at is not None and r.effective_at > now
+    ]
+    if not boundaries:
+        return _CACHE_TTL_SECONDS
+    return max(1, min(_CACHE_TTL_SECONDS, int((min(boundaries) - now).total_seconds())))
+
+
 def check_entitlement(db: Session, org_id: uuid.UUID, service: str) -> bool:
-    """Return whether the org holds the service. Absent, expired, or unknown state = deny."""
+    """Return whether the org holds the service. Absent, expired, or unknown state = deny.
+
+    An unknown *service id* raises ValueError instead of denying: service ids only
+    ever come from this module's constants, so a mismatch is a programmer error to
+    surface loudly, not a policy answer (Story 1.2 boundaries pass constants only).
+    """
     if service not in SERVICES:
         raise ValueError(f"unknown entitlement service: {service!r}")
 
     try:
         cached = get_redis().get(_cache_key(org_id))
         if cached is not None:
-            return bool(json.loads(cached).get(service, False))
+            # Strict identity check: anything but literal true in the cached JSON
+            # (poisoned value, version skew) falls back to deny, never to grant.
+            return json.loads(cached).get(service, False) is True
     except Exception:  # noqa: BLE001 — cache trouble must never decide policy
         log.warning("entitlement cache read failed for org %s; using DB", org_id)
 
@@ -78,10 +105,14 @@ def check_entitlement(db: Session, org_id: uuid.UUID, service: str) -> bool:
         grants = _effective_grants(rows)
     except Exception:  # noqa: BLE001 — fail-closed on any uncertainty (AD-2)
         log.warning("entitlement DB read failed for org %s; denying %s", org_id, service)
+        try:
+            db.rollback()  # leave the shared request session usable after our failure
+        except Exception:  # noqa: BLE001
+            pass
         return False
 
     try:
-        get_redis().set(_cache_key(org_id), json.dumps(grants), ex=_CACHE_TTL_SECONDS)
+        get_redis().set(_cache_key(org_id), json.dumps(grants), ex=_cache_ttl(rows))
     except Exception:  # noqa: BLE001 — caching is best-effort
         log.warning("entitlement cache write failed for org %s", org_id)
 

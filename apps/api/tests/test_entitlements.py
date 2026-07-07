@@ -136,6 +136,58 @@ def test_expired_grant_is_not_granted(db, org):
     assert check_entitlement(db, org.id, "voice:outbound") is False
 
 
+def test_future_effective_at_is_not_yet_granted(db, org):
+    db.add(
+        OrgEntitlement(
+            organization_id=org.id,
+            service="sms:outbound",
+            granted=True,
+            effective_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    db.commit()
+    assert check_entitlement(db, org.id, "sms:outbound") is False
+
+
+def test_cache_ttl_capped_at_nearest_expiry(db, org, fake_redis):
+    db.add(
+        OrgEntitlement(
+            organization_id=org.id,
+            service="voice:outbound",
+            granted=True,
+            expires_at=datetime.now(UTC) + timedelta(seconds=60),
+        )
+    )
+    db.commit()
+    assert check_entitlement(db, org.id, "voice:outbound") is True
+    assert 0 < fake_redis.ttl(f"ent:{org.id}") <= 60  # never honored past expiry
+
+
+def test_poisoned_cache_value_denies(fake_redis, org):
+    fake_redis.set(f"ent:{org.id}", json.dumps({"sms:outbound": "yes"}))
+    assert check_entitlement(_ExplodingDB(), org.id, "sms:outbound") is False
+
+
+def test_db_failure_rolls_back_session(monkeypatch):
+    def _broken_redis():
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(ent, "get_redis", _broken_redis)
+
+    class _BrokenDB:
+        rolled_back = False
+
+        def scalars(self, *_a, **_k):
+            raise RuntimeError("db down")
+
+        def rollback(self):
+            self.rolled_back = True
+
+    broken = _BrokenDB()
+    assert check_entitlement(broken, uuid.uuid4(), "sms:outbound") is False
+    assert broken.rolled_back  # shared request session left usable (no aborted tx)
+
+
 def test_redis_down_falls_through_to_db(db, org, monkeypatch):
     db.add(OrgEntitlement(organization_id=org.id, service="ai_assist", granted=True))
     db.commit()

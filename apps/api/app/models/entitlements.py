@@ -21,9 +21,15 @@ from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class OrgEntitlement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A single Service grant for an Org — absence of a row means not granted.
 
-    Service ids are `channel:direction` pairs plus the `ai_assist` add-on.
+    Service ids are `channel:direction` pairs plus the `ai_assist` add-on;
+    the canonical list lives in app.services.entitlements.SERVICES and must
+    stay in sync with this model's CHECK constraint and the table migration.
     The only reader is app.services.entitlements.check_entitlement (AD-2);
     never query this table directly from routes.
+
+    No RLS on this table (memberships/invites precedent): it is written
+    pre-auth at registration and read without a tenant GUC by the platform
+    console and workers; the single reader always filters by organization_id.
     """
 
     __tablename__ = "org_entitlements"

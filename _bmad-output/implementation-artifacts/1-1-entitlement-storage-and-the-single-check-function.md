@@ -3,7 +3,7 @@ baseline_commit: 7dc7aa3daae9632d87e9fa21fc9c9ad805a539ff
 ---
 # Story 1.1: Entitlement storage and the single check function
 
-Status: review
+Status: done
 
 ## Story
 
@@ -87,6 +87,35 @@ pytest under `apps/api/tests/`, httpx TestClient via `client` fixture, fakeredis
 - [Source: apps/api/app/core/redis.py] (shared client)
 - [Source: apps/api/app/api/routes/auth.py#register] (creation path being modified)
 
+## Senior Developer Review (AI)
+
+**Date:** 2026-07-07 · **Outcome:** Changes Requested → all items resolved · **Layers:** Blind Hunter, Edge Case Hunter, Acceptance Auditor (parallel, fresh-context)
+
+### Action Items
+
+- [x] [HIGH][blind+edge+auditor] RLS WITH CHECK on org_entitlements rejects the pre-auth trial insert in register() — **empirically confirmed** (psycopg InsufficientPrivilege as non-superuser role). Fix: removed RLS from the table per the memberships/invites pre-auth precedent (202606290001 docstring); single reader filters by organization_id explicitly. Also unblocks Story 1.3 staff console and de-poisons the cache design. Re-verified empirically: insert as app role with no org GUC succeeds.
+- [x] [HIGH][blind+edge+auditor] Context-dependent cache poisoning (ent:{org_id} written from RLS-scoped reads) — resolved by the same fix: DB reads are now context-independent.
+- [x] [MED][all] effective_at stored but never evaluated — now enforced in _effective_grants (+ test).
+- [x] [MED][blind+edge] Cached snapshot honors grants past expires_at for up to 300s — TTL now capped at the nearest future expiry/start boundary (+ test).
+- [x] [MED][blind] DB-read failure left shared session in aborted-transaction state — rollback added in the fail-closed path (+ test).
+- [x] [MED][edge] Migration id column lacked gen_random_uuid() server default (initial_domain_model precedent) — added; verified by raw-SQL insert omitting id.
+- [x] [LOW][edge] Truthy non-boolean cache value granted access — strict `is True` check (+ poisoned-cache test).
+- [x] [LOW][auditor] Task 4 schema note never done — RegisterRequest.seat_limit now marked deprecated with description; register() invalidates cache post-commit.
+- [x] [LOW][blind] Trial excludes voice:inbound/SMS undocumented — rationale comment added (PRD Q3 decision).
+- [x] [LOW][blind] Service ids in three places — cross-reference note added in model docstring.
+
+### Deferred (logged, owned)
+
+- Invalidation wiring for staff grant writes → Story 1.3 (already in its ACs). Revoke semantics (delete vs granted=False) → Story 1.3.
+- Org-lifecycle cache invalidation → TTL self-heals ≤300s; revisit if org suspension ships.
+- ValueError-vs-deny for unknown service ids → intentional fail-loud, documented in docstring.
+
+### Dismissed (false positives)
+
+- Constraint naming divergence (metadata naming_convention produces ck_org_entitlements_service — verified in pg_constraint; alembic check clean).
+- core/cache.py reuse (helpers are list-typed with different semantics).
+- tz-naive comparison (timestamptz always returns aware). RLS-in-tests gap (moot after RLS removal). test_members identity-map fragility (deterministic; monitored).
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -116,7 +145,9 @@ claude-fable-5
 - apps/api/app/db/base.py (modified — model registry)
 - apps/api/app/api/routes/auth.py (modified — trial grants + seat_limit=2 in register)
 - apps/api/tests/test_members.py (modified — _register helper lifts trial seat limit)
+- apps/api/app/schemas/auth.py (modified — seat_limit deprecated + described)
 
 ## Change Log
 
 - 2026-07-07: Story 1.1 implemented — entitlement storage, single check function, trial defaults on self-serve registration, fail-closed cache/DB contract. 12 new tests; full suite 219 green.
+- 2026-07-07: Addressed code review findings — 10 items resolved (2 High incl. empirically-confirmed RLS registration break, 4 Med, 4 Low). RLS removed from org_entitlements (memberships/invites precedent), effective_at enforced, TTL expiry-capped, session rollback on failure, strict cache booleans, schema deprecation, id server default. Full suite 223 green; migration re-verified on clean DB as non-superuser app role.
