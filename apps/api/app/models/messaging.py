@@ -83,6 +83,7 @@ class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_messages_conversation_sent", "conversation_id", "sent_at"),
         Index("ix_messages_provider_message_id", "provider_message_id"),
+        Index("ix_messages_org_created", "organization_id", "created_at"),
         CheckConstraint("direction IN ('inbound', 'outbound')", name="direction"),
         CheckConstraint(
             "channel_type IN ('voice', 'sms', 'whatsapp')",

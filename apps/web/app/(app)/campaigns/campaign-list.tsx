@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Megaphone, Phone, MessageSquare, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { isServiceMissing, upgradePrompt, useOrg } from "@/components/org-context";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ interface Props {
 
 export function CampaignList({ initialCampaigns }: Props) {
   const router = useRouter();
+  const { entitlements } = useOrg();
   const [campaigns, setCampaigns] = useState<Campaign[]>(initialCampaigns);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -60,6 +62,22 @@ export function CampaignList({ initialCampaigns }: Props) {
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
+
+  const selectedTypeMissing = isServiceMissing(entitlements, `${form.campaign_type}:outbound`);
+
+  // Default the select to the first entitled type once entitlements load —
+  // never leave a disabled option pre-selected (display only; server enforces).
+  useEffect(() => {
+    if (entitlements === null) return;
+    setForm((f) => {
+      if (!isServiceMissing(entitlements, `${f.campaign_type}:outbound`)) return f;
+      const firstEntitled = ["voice", "sms", "whatsapp"].find(
+        (t) => !isServiceMissing(entitlements, `${t}:outbound`),
+      );
+      return firstEntitled ? { ...f, campaign_type: firstEntitled } : f;
+    });
+    // form.campaign_type in deps re-normalizes after the post-create reset to "voice"
+  }, [entitlements, form.campaign_type]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -176,10 +194,30 @@ export function CampaignList({ initialCampaigns }: Props) {
                     value={form.campaign_type}
                     onChange={(e) => set("campaign_type", e.target.value)}
                   >
-                    <option value="voice">Voice (power dialler)</option>
-                    <option value="sms">SMS</option>
-                    <option value="whatsapp">WhatsApp</option>
+                    {/* Display gating only (AD-3) — activation is enforced server-side */}
+                    <option
+                      value="voice"
+                      disabled={isServiceMissing(entitlements, "voice:outbound")}
+                    >
+                      Voice (power dialler)
+                      {isServiceMissing(entitlements, "voice:outbound") ? " — not in your subscription" : ""}
+                    </option>
+                    <option value="sms" disabled={isServiceMissing(entitlements, "sms:outbound")}>
+                      SMS{isServiceMissing(entitlements, "sms:outbound") ? " — not in your subscription" : ""}
+                    </option>
+                    <option
+                      value="whatsapp"
+                      disabled={isServiceMissing(entitlements, "whatsapp:outbound")}
+                    >
+                      WhatsApp
+                      {isServiceMissing(entitlements, "whatsapp:outbound") ? " — not in your subscription" : ""}
+                    </option>
                   </select>
+                  {isServiceMissing(entitlements, `${form.campaign_type}:outbound`) && (
+                    <p className="text-xs font-medium text-amber-600">
+                      {upgradePrompt(form.campaign_type)}
+                    </p>
+                  )}
                 </div>
 
                 {form.campaign_type === "voice" && (
@@ -274,7 +312,7 @@ export function CampaignList({ initialCampaigns }: Props) {
                 <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" disabled={saving || selectedTypeMissing}>
                   {saving ? "Creating…" : "Create campaign"}
                 </Button>
               </div>

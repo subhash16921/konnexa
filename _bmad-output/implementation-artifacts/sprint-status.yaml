@@ -1,0 +1,78 @@
+# generated: 2026-07-07
+# last_updated: 2026-07-07
+# project: Konnexa
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: _bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# Action Item Status:
+#   - open: Committed during a retrospective, not yet addressed
+#   - in-progress: Actively being worked on
+#   - done: Completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Retrospective appends its action items to action_items; sprint-status surfaces open ones
+
+generated: 2026-07-07
+last_updated: 2026-07-07
+project: Konnexa
+project_key: NOKEY
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts
+
+development_status:
+  epic-1: done
+  1-1-entitlement-storage-and-the-single-check-function: done
+  1-2-fail-closed-enforcement-at-the-six-action-boundaries: done
+  1-3-platform-admin-entitlement-management: done
+  1-4-tenants-can-see-what-theyre-subscribed-to: done
+  1-5-usage-counters-for-invoicing: done
+  epic-1-retrospective: optional
+  epic-2: backlog
+  2-1-transcription-provider-interface-and-bake-off: backlog
+  2-2-ai-pipeline-worker-and-call-ai-notes-persistence: backlog
+  2-3-acw-pre-fill-experience: backlog
+  2-4-ai-metering-surfaced-and-controllable: backlog
+  epic-2-retrospective: optional
+  epic-3: backlog
+  3-1-lead-webhook-endpoint-with-dedupe-and-raw-storage: backlog
+  3-2-post-ingestion-automation: backlog
+  3-3-webhook-configuration-ui: backlog
+  3-4-ctwa-ad-attribution-on-inbound-whatsapp: backlog
+  epic-3-retrospective: optional
+  epic-4: backlog
+  4-1-dlt-metadata-and-campaign-activation-gating: backlog
+  4-2-india-onboarding-runbooks: backlog
+  epic-4-retrospective: optional
+  epic-5: backlog
+  5-1-pricing-page-on-the-marketing-site: backlog
+  5-2-seed-content-for-new-sales-team-orgs: backlog
+  5-3-customer-zero-runs-real-outreach-on-production: backlog
+  epic-5-retrospective: optional

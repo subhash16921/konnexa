@@ -239,7 +239,7 @@ export function Softphone() {
     await device.register();
     deviceRef.current = device;
     return device;
-  }, [notifyCallEnded, stopTimer]);
+  }, [notifyCallEnded, stopTimer, clearInboundCallId]);
 
   // Register the device when the agent goes available; tear down when offline.
   // deviceKey increment (from the 31205 error handler) also triggers a reinit here.

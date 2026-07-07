@@ -14,9 +14,23 @@ OWNER = {
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 
-def _register(client, payload=OWNER):
+def _register(client, payload=OWNER, seats=50):
+    """Register an org and lift it off the self-serve trial seat limit (2).
+
+    Member tests need room to invite; in production staff raise seat_limit
+    after a sale (Story 1.3), so the DB bump here mirrors the real flow.
+    """
     r = client.post("/v1/auth/register", json=payload)
     assert r.status_code == 201, r.text
+    from sqlalchemy import select
+
+    from app.db.session import SessionLocal
+    from app.models.identity import Organization
+
+    with SessionLocal() as s:
+        org = s.scalar(select(Organization).where(Organization.slug == payload["org_slug"]))
+        org.seat_limit = seats
+        s.commit()
     return r.json()["access_token"]
 
 

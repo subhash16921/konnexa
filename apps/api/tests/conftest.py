@@ -71,6 +71,21 @@ def reset_db(engine):
             conn.execute(table.delete())
 
 
+@pytest.fixture(autouse=True)
+def _entitlement_fake_redis(monkeypatch):
+    """Per-test in-memory Redis for the entitlement cache.
+
+    The real Redis would leak cached grants across tests (fixed TEST_ORG_ID +
+    300s TTL); a fresh FakeRedis per test keeps entitlement state hermetic.
+    """
+    import fakeredis
+
+    from app.services import entitlements as _ent
+
+    r = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(_ent, "get_redis", lambda: r)
+
+
 @pytest.fixture
 def db(engine):
     with Session(engine, expire_on_commit=False) as session:
@@ -79,9 +94,19 @@ def db(engine):
 
 @pytest.fixture
 def org(db):
-    """Always-available test organization, created before the client is built."""
+    """Always-available test organization with ALL services granted.
+
+    Enforcement (Story 1.2) would otherwise 403 every existing endpoint test;
+    denial tests build their own orgs without grants (see test_entitlement_enforcement).
+    """
+    from app.models.entitlements import OrgEntitlement
+    from app.services.entitlements import SERVICES
+
     o = Organization(id=TEST_ORG_ID, name="Test Org", slug="test-org")
     db.add(o)
+    db.flush()  # parent row must exist before FK'd grants (no ORM relationship)
+    for service in sorted(SERVICES):
+        db.add(OrgEntitlement(organization_id=o.id, service=service, granted=True))
     db.commit()
     return o
 

@@ -66,6 +66,7 @@ from app.services.dialler import (
     dial_next,
     load_campaign_queue,
 )
+from app.services.entitlements import SERVICE_VOICE_OUT, ensure_entitled
 from app.workers.service_bus import schedule_dialler_retry
 
 router = APIRouter(tags=["dialler"])
@@ -472,6 +473,7 @@ def create_session(
     r: redis_lib.Redis = Depends(get_redis),
 ) -> CampaignSession:
     user, membership = auth
+    ensure_entitled(db, membership.organization_id, SERVICE_VOICE_OUT)
 
     # One active/paused session per agent at a time
     existing = db.scalar(
@@ -632,6 +634,9 @@ def update_campaign_status(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot transition from '{campaign.status}' to '{new_status}'",
         )
+
+    if new_status == "active":
+        ensure_entitled(db, campaign.organization_id, f"{campaign.campaign_type}:outbound")
 
     campaign.status = new_status
     db.commit()
