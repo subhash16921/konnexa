@@ -10,10 +10,16 @@ import logging
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape as html_escape
 
 from app.core.config import settings
 
 log = logging.getLogger(__name__)
+
+
+def _safe(value: str) -> str:
+    """Tenant-controlled strings → HTML-escaped, header-safe (no CR/LF)."""
+    return html_escape(value or "").replace("\r", " ").replace("\n", " ")
 
 
 def _send(*, to: str, subject: str, html: str) -> None:
@@ -48,6 +54,10 @@ def send_org_approval_request(
     owner_email: str,
     submitted_by: str,
 ) -> None:
+    org_name = _safe(org_name)
+    org_slug = _safe(org_slug)
+    owner_email = _safe(owner_email)
+    submitted_by = _safe(submitted_by)
     approve_url = f"{settings.platform_admin_url}/orgs?action=approve&id={org_id}"
     reject_url = f"{settings.platform_admin_url}/orgs?action=reject&id={org_id}"
     portal_url = f"{settings.platform_admin_url}/orgs"
@@ -104,6 +114,8 @@ def send_org_approval_request(
 
 def send_owner_invite(*, to: str, owner_name: str, org_name: str, invite_url: str) -> None:
     """Invite the org owner to set their password. Contains a link — never a password."""
+    owner_name = _safe(owner_name)
+    org_name = _safe(org_name)
     html = f"""
     <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
       <h2 style="margin:0 0 8px;color:#1a1a2e">Your Konnexa workspace is ready</h2>
@@ -226,6 +238,8 @@ def send_password_reset(*, to: str, user_name: str, reset_url: str) -> None:
 
 
 def send_org_rejected(*, org_name: str, owner_email: str) -> None:
+    org_name = _safe(org_name)
+    owner_email = _safe(owner_email)
     html = f"""
     <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
       <h2 style="margin:0 0 8px;color:#ef4444">Organisation rejected</h2>
@@ -239,4 +253,24 @@ def send_org_rejected(*, org_name: str, owner_email: str) -> None:
         to=settings.approval_notification_email,
         subject=f"[Konnexa] Rejected: {org_name}",
         html=html,
+    )
+
+
+def send_ai_spend_alert(*, org_name: str, org_id: str, mtd_inr: str, threshold_inr: int) -> None:
+    """Staff alert: an org crossed the monthly AI spend threshold (FR-8, NFR-5)."""
+    # Org names are tenant-controlled: escape for the HTML body and strip
+    # newlines for the subject header (MIME header-injection guard).
+    safe_name = _safe(org_name)
+    _send(
+        to=settings.approval_notification_email,
+        subject=f"AI spend alert: {safe_name} crossed ₹{threshold_inr} this month",
+        html=(
+            f"<p>Organization <strong>{safe_name}</strong> ({org_id}) has an estimated "
+            f"month-to-date AI spend of <strong>₹{mtd_inr}</strong>, crossing the "
+            f"₹{threshold_inr} alert threshold.</p>"
+            f"<p>Review the Usage panel in the platform console (hit Refresh there — "
+            f"the panel is served from a daily rollup and may lag this alert): "
+            f'<a href="{settings.platform_admin_url}/orgs/{org_id}">org detail</a>.</p>'
+            f"<p>This alert fires once per org per calendar month.</p>"
+        ),
     )

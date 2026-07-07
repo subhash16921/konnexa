@@ -1,3 +1,4 @@
+from app.models.ai import AIUsage, CallAINote
 from app.models.base import Base
 from app.models.calls import Call
 from app.models.crm import (
@@ -17,10 +18,12 @@ from app.models.ops import AuditLog, WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient, Template
 
 __all__ = [
+    "AIUsage",
     "Assignment",
     "AuditLog",
     "Base",
     "Call",
+    "CallAINote",
     "Campaign",
     "CampaignCall",
     "CampaignRecipient",

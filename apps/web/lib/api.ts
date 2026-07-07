@@ -198,6 +198,19 @@ export interface AgentState {
   current_campaign_call_id: string | null;
   current_contact_name: string | null;
   current_contact_phone: string | null;
+  // Empty string = not yet known (Redis hash merge semantics) — treat falsy as absent.
+  current_call_id?: string | null;
+  current_contact_id?: string | null;
+}
+
+/** AI call notes (Story 2.2/2.3) — GET /api/calls/{id}/ai-notes. */
+export interface CallAINotes {
+  status: "pending" | "completed" | "failed";
+  summary: string | null;
+  suggested_disposition: string | null;
+  task_draft: { title: string; description: string | null; due_hint: string | null } | null;
+  language: string | null;
+  latency_ms: number | null;
 }
 
 export interface AgentSessionSnapshot {

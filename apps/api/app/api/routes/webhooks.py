@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -31,6 +31,8 @@ from app.services.dialler import (
     agent_state_set,
     dial_next,
 )
+from app.services.entitlements import SERVICE_AI_ASSIST, check_entitlement
+from app.workers.service_bus import enqueue_workflow
 
 log = logging.getLogger(__name__)
 
@@ -457,6 +459,8 @@ async def dialler_twiml(
         wait_url="",  # silence while waiting for agent
         muted=False,
         record="record-from-start" if settings.twilio_validate_webhooks else "do-not-record",
+        recording_status_callback=f"{base}/v1/webhooks/twilio/recording-status",
+        recording_status_callback_method="POST",
         status_callback=f"{base}/v1/webhooks/twilio/dialler/conference-status",
         status_callback_event="start join leave end",
         status_callback_method="POST",
@@ -561,11 +565,14 @@ async def dialler_status_callback(request: Request) -> Response:
             if recipient:
                 recipient.last_attempt_at = datetime.now(UTC)
 
+            state_call_id = campaign_call.call_id or (existing_call.id if existing_call else None)
             agent_state_set(
                 r,
                 session.agent_user_id,
                 status=AgentStatus.on_call.value,
                 current_campaign_call_id=str(campaign_call_id),
+                # ACW polls GET /v1/calls/{id}/ai-notes by Call id (AD-4).
+                current_call_id=str(state_call_id) if state_call_id else "",
             )
             r.hincrby(STATS_KEY.format(session.campaign_id), "connected", 1)
 
@@ -595,12 +602,13 @@ async def dialler_status_callback(request: Request) -> Response:
             # Start ACW timer — expiry will trigger dial_next via worker (B9)
             r.set(ACW_KEY.format(org_id, campaign_call_id), "1", ex=acw_timeout)
 
-            agent_state_set(
-                r,
-                session.agent_user_id,
-                status=AgentStatus.acw.value,
-                current_campaign_call_id=str(campaign_call_id),
-            )
+            acw_fields = {
+                "status": AgentStatus.acw.value,
+                "current_campaign_call_id": str(campaign_call_id),
+            }
+            if call:
+                acw_fields["current_call_id"] = str(call.id)
+            agent_state_set(r, session.agent_user_id, **acw_fields)
 
             duration = int(form.get("CallDuration", 0) or 0)
             _publish(
@@ -737,6 +745,17 @@ async def dialler_conference_status(request: Request) -> Response:
         meta = r.hgetall(f"dialler:twilio:{participant_call_sid}") if participant_call_sid else {}
         org_id = uuid.UUID(meta["org_id"]) if meta.get("org_id") else None
 
+        # The conference recording callback carries no To/From/CallSid to resolve
+        # the org from — record the mapping now, while we know it (Story 2.2).
+        if org_id:
+            r.set(f"dialler:conf-org:{conference_sid}", str(org_id), ex=86400)
+        else:
+            log.warning(
+                "dialler: no org resolvable for conference %s — its recording "
+                "callback will be dropped",
+                conference_sid,
+            )
+
         with system_db_session(org_id) as db:
             campaign_call = db.get(CampaignCall, campaign_call_id)
             if campaign_call and campaign_call.call_id:
@@ -744,6 +763,101 @@ async def dialler_conference_status(request: Request) -> Response:
                 if call and not call.conference_sid:
                     call.conference_sid = conference_sid
                     db.commit()
+
+    return Response(status_code=204)
+
+
+@router.post("/twilio/recording-status", status_code=204)
+async def twilio_recording_status(request: Request, background_tasks: BackgroundTasks) -> Response:
+    """
+    Recording-ready callback (conference recordings; Story 2.2, AD-4).
+
+    Stores the RecordingSid/RecordingUrl on the Call, then — if the org holds
+    ai_assist — triggers the AI call-notes pipeline (workflows queue; dev
+    fallback BackgroundTask). Recording-ready, not call-completed, is the
+    trigger: the RecordingUrl only exists once Twilio finishes the recording.
+    """
+    form = dict(await request.form())
+
+    # This callback feeds a stored URL that the pipeline later fetches with the
+    # org's Twilio subaccount credentials attached — it MUST be authenticated.
+    if not _validate_signature(request, form):
+        log.warning("Invalid Twilio signature on recording-status webhook")
+        return Response(status_code=403)
+
+    recording_sid = form.get("RecordingSid", "")
+    recording_status = form.get("RecordingStatus", "")
+    recording_url = form.get("RecordingUrl", "")
+    conference_sid = form.get("ConferenceSid", "")
+    call_sid = form.get("CallSid", "")
+
+    if not recording_sid:
+        return Response(status_code=204)
+    # Defense in depth: never store (and later credential-fetch) a non-Twilio URL.
+    if recording_url and not recording_url.startswith("https://api.twilio.com/"):
+        log.warning("Rejecting non-Twilio RecordingUrl for %s", recording_sid)
+        return Response(status_code=204)
+
+    # Resolve the org: conference recordings carry no To/From/CallSid, so use
+    # the conf-org mapping written at conference start; leg recordings (future)
+    # can fall back to the dialler call meta.
+    r = get_redis()
+    org_raw = r.get(f"dialler:conf-org:{conference_sid}") if conference_sid else None
+    if not org_raw and call_sid:
+        meta = r.hgetall(f"dialler:twilio:{call_sid}")
+        org_raw = meta.get("org_id") if meta else None
+    org_id = uuid.UUID(org_raw) if org_raw else None
+
+    with system_db_session(org_id) as db:
+        # Raw payload is the debug trail even when we can't resolve the org.
+        event = _store_webhook(
+            db,
+            provider_event_id=f"{recording_sid}-{recording_status}",
+            event_type="voice.recording",
+            raw=form,
+            organization_id=org_id,
+        )
+        db.commit()
+        if event is None:
+            # Twilio replay of an already-processed callback — never re-enqueue
+            # (a second pipeline run is a second paid run).
+            return Response(status_code=204)
+
+        if recording_status != "completed" or not org_id or not recording_url:
+            return Response(status_code=204)
+
+        call = None
+        if conference_sid:
+            call = db.scalars(select(Call).where(Call.conference_sid == conference_sid)).first()
+        if call is None and call_sid:
+            call = db.scalars(select(Call).where(Call.twilio_call_sid == call_sid)).first()
+        if call is None:
+            return Response(status_code=204)
+
+        call.recording_sid = recording_sid
+        call.recording_url = recording_url
+        db.commit()
+
+        # Pipeline entry gate (AD-6): non-entitled orgs enqueue nothing.
+        if not check_entitlement(db, org_id, SERVICE_AI_ASSIST):
+            return Response(status_code=204)
+
+        from app.services import ai_notes  # noqa: PLC0415 — keep AI deps off webhook import path
+
+        triggered_at = datetime.now(UTC).timestamp()
+        if settings.azure_service_bus_namespace or settings.azure_service_bus_connection_string:
+            enqueue_workflow(
+                {
+                    "type": "ai_call_notes",
+                    "call_id": str(call.id),
+                    "org_id": str(org_id),
+                    "triggered_at": triggered_at,
+                }
+            )
+        else:
+            background_tasks.add_task(
+                ai_notes.run_ai_notes_pipeline, str(call.id), str(org_id), triggered_at
+            )
 
     return Response(status_code=204)
 
