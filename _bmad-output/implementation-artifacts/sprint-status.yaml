@@ -55,11 +55,11 @@ development_status:
   1-4-tenants-can-see-what-theyre-subscribed-to: done
   1-5-usage-counters-for-invoicing: done
   epic-1-retrospective: optional
-  epic-2: in-progress
+  epic-2: done
   2-1-transcription-provider-interface-and-bake-off: done
   2-2-ai-pipeline-worker-and-call-ai-notes-persistence: done
   2-3-acw-pre-fill-experience: done
-  2-4-ai-metering-surfaced-and-controllable: backlog
+  2-4-ai-metering-surfaced-and-controllable: done
   epic-2-retrospective: optional
   epic-3: backlog
   3-1-lead-webhook-endpoint-with-dedupe-and-raw-storage: backlog

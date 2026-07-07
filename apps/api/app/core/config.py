@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     # decision — swappable by settings, not by code.
     anthropic_api_key: str | None = None  # Key Vault: anthropic-api-key → env ANTHROPIC_API_KEY
     ai_notes_model: str = "claude-haiku-4-5"
+    # Staff alert when an org's estimated AI spend crosses this in a calendar
+    # month (NFR-5); fires once per org per month.
+    ai_spend_alert_inr: int = 2000
 
     # Zoho SMTP — org approval email notifications
     smtp_host: str = "smtppro.zoho.in"

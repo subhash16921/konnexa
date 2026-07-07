@@ -24,10 +24,11 @@ import time
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
+from app.core.redis import get_redis
 from app.db.session import SessionLocal, reset_rls_org_id, set_rls_org_id
 from app.models.ai import AIUsage, CallAINote
 from app.models.calls import Call
@@ -141,6 +142,58 @@ def _llm_cost_inr(input_tokens: int, output_tokens: int) -> Decimal:
     return usd * USD_INR
 
 
+def _maybe_fire_spend_alert(db, org_uuid: uuid.UUID) -> None:
+    """Staff alert when MTD estimated AI spend crosses the threshold (FR-8).
+
+    Fires once per org per calendar month (Redis SET NX). Best-effort
+    everywhere: alerting must never affect the pipeline outcome (NFR-2).
+    The epic's "daily rollup" is lazy/on-demand, so the spend-write — the only
+    moment spend increases — is the reliable hook.
+    """
+    from datetime import UTC, datetime
+
+    if settings.ai_spend_alert_inr <= 0:
+        return  # explicit off switch — 0 must disable, not alert-on-everything
+
+    now = datetime.now(UTC)
+    mtd_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    mtd = db.execute(
+        select(func.coalesce(func.sum(AIUsage.cost_estimate), 0)).where(
+            AIUsage.organization_id == org_uuid, AIUsage.created_at >= mtd_start
+        )
+    ).scalar_one()
+    if Decimal(mtd) < settings.ai_spend_alert_inr:
+        return
+
+    # NX = atomic once-per-month claim; TTL comfortably outlives the month.
+    flag = f"ai-spend-alert:{org_uuid}:{now.strftime('%Y-%m')}"
+    try:
+        claimed = get_redis().set(flag, "1", nx=True, ex=45 * 86400)
+    except Exception:  # noqa: BLE001 — a missed alert is tolerable; a broken pipeline is not
+        log.warning("ai_notes: spend-alert flag unavailable for org %s", org_uuid)
+        return
+    if not claimed:
+        return
+
+    mtd_str = f"{Decimal(mtd).quantize(_TWO_DP)}"
+    # Stable message — the App Insights alert rule keys on it (deploy-time config).
+    log.warning(
+        "konnexa.ai.spend_alert org=%s mtd_inr=%s threshold=%s",
+        org_uuid,
+        mtd_str,
+        settings.ai_spend_alert_inr,
+    )
+    org = db.get(Organization, org_uuid)
+    from app.services import email
+
+    email.send_ai_spend_alert(
+        org_name=org.name if org else str(org_uuid),
+        org_id=str(org_uuid),
+        mtd_inr=mtd_str,
+        threshold_inr=settings.ai_spend_alert_inr,
+    )
+
+
 def run_ai_notes_pipeline(call_id: str, org_id: str, triggered_at: float | None = None) -> None:
     """Recording → transcript → notes. Writes call_ai_notes + ai_usage, nothing else.
 
@@ -252,5 +305,10 @@ def run_ai_notes_pipeline(call_id: str, org_id: str, triggered_at: float | None 
                     # stay silent rather than crash the consumer (NFR-2).
                     log.exception("ai_notes: could not persist usage/status for call %s", call_id)
                     db.rollback()
+                else:
+                    try:
+                        _maybe_fire_spend_alert(db, org_uuid)
+                    except Exception:  # noqa: BLE001 — alerting never affects the pipeline
+                        log.exception("ai_notes: spend-alert check failed for org %s", org_id)
     finally:
         reset_rls_org_id(rls_token)

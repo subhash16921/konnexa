@@ -461,3 +461,157 @@ def test_get_ai_notes_404_cross_org(client, db, org, recorded_call):
 def test_get_ai_notes_requires_auth(client, recorded_call):
     response = client.get(f"/v1/calls/{recorded_call.id}/ai-notes")
     assert response.status_code in (401, 422)
+
+
+# ---------------------------------------------------------------------------
+# Story 2.4 — spend alert + toggle-off
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def ai_redis(monkeypatch):
+    """FakeRedis for the ai_notes module (spend-alert NX flag)."""
+    r = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(ai_notes, "get_redis", lambda: r)
+    return r
+
+
+@pytest.fixture()
+def alert_email(monkeypatch):
+    from app.services import email
+
+    calls: list[dict] = []
+    monkeypatch.setattr(email, "send_ai_spend_alert", lambda **kw: calls.append(kw))
+    return calls
+
+
+def _second_recorded_call(db, org):
+    call = Call(
+        organization_id=org.id,
+        direction="outbound",
+        call_type="pstn",
+        status="completed",
+        twilio_call_sid="CA" + uuid.uuid4().hex,
+        recording_url="https://api.twilio.com/rec/RE-second",
+    )
+    db.add(call)
+    db.commit()
+    return call
+
+
+def _seed_mtd_spend(db, org, total="2100.00"):
+    from decimal import Decimal as D
+
+    call = _second_recorded_call(db, org)
+    db.add(
+        AIUsage(
+            organization_id=org.id,
+            call_id=call.id,
+            stt_seconds=D("600.00"),
+            input_tokens=100,
+            output_tokens=10,
+            cost_estimate=D(total),
+        )
+    )
+    db.commit()
+
+
+def test_spend_alert_fires_once_per_month(
+    db, org, url_on_call, stt_ok, llm, disposition_codes, ai_redis, alert_email, caplog
+):
+    import logging as _logging
+
+    _seed_mtd_spend(db, org)  # already over ₹2,000 this month
+
+    with caplog.at_level(_logging.WARNING, logger="app.services.ai_notes"):
+        _run(url_on_call)
+        # A second pipeline run the same month must not re-alert (NX flag).
+        second = _second_recorded_call(db, org)
+        _run(second)
+
+    assert len(alert_email) == 1
+    assert alert_email[0]["org_id"] == str(org.id)
+    assert float(alert_email[0]["mtd_inr"]) >= 2000
+    warnings = [r for r in caplog.records if "konnexa.ai.spend_alert" in r.getMessage()]
+    assert len(warnings) == 1  # the App Insights hook fires exactly once too
+
+
+def test_spend_alert_not_fired_below_threshold(
+    db, org, url_on_call, stt_ok, llm, disposition_codes, ai_redis, alert_email
+):
+    _run(url_on_call)  # one call's spend (~₹2.74) — nowhere near the threshold
+    assert alert_email == []
+
+
+def test_spend_alert_redis_down_never_breaks_pipeline(
+    db, org, url_on_call, stt_ok, llm, disposition_codes, alert_email, monkeypatch
+):
+    def boom():
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(ai_notes, "get_redis", boom)
+    _seed_mtd_spend(db, org)
+
+    _run(url_on_call)  # must not raise
+
+    note = db.get(CallAINote, url_on_call.id)
+    assert note.status == "completed"
+    assert alert_email == []  # alert skipped, not crashed
+
+
+def test_recording_webhook_toggle_off_stops_pipeline(
+    client, db, org, recorded_call, webhook_redis, pipeline_recorder
+):
+    """AC-3: staff disables ai_assist → the next completed call enqueues nothing.
+    Revokes exactly like the platform PATCH does (write + cache invalidation)."""
+    from app.services.entitlements import (
+        check_entitlement,
+        invalidate_entitlements,
+        set_entitlements,
+    )
+
+    webhook_redis.set(f"dialler:conf-org:{CONF_SID}", str(TEST_ORG_ID))
+
+    # Prime the entitlement cache first — the test must prove the PATCH-style
+    # invalidation defeats the 300s cached grant, not merely a cold cache.
+    assert check_entitlement(db, org.id, "ai_assist") is True
+
+    set_entitlements(db, org.id, {"ai_assist": False})
+    db.commit()
+    invalidate_entitlements(org.id)
+
+    response = _post_recording(client)
+    assert response.status_code == 204
+    db.expire_all()
+    assert db.get(Call, recorded_call.id).recording_sid == REC_SID  # recording still lands
+    assert pipeline_recorder == []  # but the pipeline is off
+
+
+def test_send_ai_spend_alert_escapes_and_targets_staff(monkeypatch):
+    from app.services import email as email_module
+
+    sent: list[dict] = []
+    monkeypatch.setattr(email_module, "_send", lambda **kw: sent.append(kw))
+
+    email_module.send_ai_spend_alert(
+        org_name='<a href="https://evil.example">Click</a>\r\nBcc: x',
+        org_id="11111111-1111-1111-1111-111111111111",
+        mtd_inr="2100.00",
+        threshold_inr=2000,
+    )
+
+    assert len(sent) == 1
+    assert sent[0]["to"] == settings.approval_notification_email
+    assert "\n" not in sent[0]["subject"] and "\r" not in sent[0]["subject"]
+    assert '<a href="https://evil.example">' not in sent[0]["html"]  # escaped
+    assert "&lt;a href=" in sent[0]["html"]
+    assert "/orgs/11111111-1111-1111-1111-111111111111" in sent[0]["html"]
+
+
+def test_spend_alert_threshold_zero_disables(
+    db, org, url_on_call, stt_ok, llm, disposition_codes, ai_redis, alert_email, monkeypatch
+):
+    monkeypatch.setattr(settings, "ai_spend_alert_inr", 0)
+    _seed_mtd_spend(db, org)
+    _run(url_on_call)
+    assert alert_email == []  # 0 = off switch, not alert-on-everything
