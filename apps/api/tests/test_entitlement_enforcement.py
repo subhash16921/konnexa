@@ -188,3 +188,101 @@ def test_grant_toggle_takes_effect_on_next_request(client, db, bare_org):
     invalidate_entitlements(bare_org.id)
 
     assert client.post("/v1/calls", json=payload, headers=_hdr(bare_org)).status_code == 403
+
+
+# ── Review fixes: real send/dial paths, not just bookkeeping ─────────────────
+
+
+def test_voice_token_outbound_grant_gated(client, db, bare_org, bare_auth):
+    """Inbound-only org gets a token but WITHOUT the outbound-dial grant."""
+    import base64
+    import json as _json
+    from unittest.mock import patch
+
+    db.add(OrgEntitlement(organization_id=bare_org.id, service="voice:inbound", granted=True))
+    db.commit()
+    invalidate_entitlements(bare_org.id)
+
+    with (
+        patch("app.api.routes.voice.settings.twilio_account_sid", "AC0"),
+        patch("app.api.routes.voice.settings.twilio_api_key_sid", "SK0"),
+        patch("app.api.routes.voice.settings.twilio_api_key_secret", "secret"),
+        patch("app.api.routes.voice.settings.twilio_twiml_app_sid", "AP0"),
+    ):
+        resp = client.get("/v1/voice/token", headers=bare_auth)
+    assert resp.status_code == 200, resp.text
+    jwt_body = resp.json()["token"].split(".")[1]
+    claims = _json.loads(base64.urlsafe_b64decode(jwt_body + "=="))
+    voice_grant = claims["grants"]["voice"]
+    # incoming allowed, but no outgoing application → SDK cannot dial out
+    assert voice_grant.get("outgoing", {}).get("application_sid") in (None, "")
+
+
+def test_twiml_direct_dial_refused_without_voice_out(client, bare_org):
+    """The actual dial path refuses even if a token was somehow obtained."""
+    resp = client.post(
+        "/v1/voice/twiml",
+        data={"To": "+911234567890", "OrgId": str(bare_org.id)},
+    )
+    assert resp.status_code == 200  # TwiML always 200
+    assert "not enabled" in resp.text.lower()
+    assert "<Dial>" not in resp.text
+
+
+def test_outbound_message_to_missing_conversation_is_404(client, bare_org):
+    resp = client.post(
+        "/v1/conversations/messages",
+        json={"conversation_id": str(uuid.uuid4()), "direction": "outbound", "body": "x"},
+        headers=_hdr(bare_org),
+    )
+    assert resp.status_code == 404, resp.text
+
+
+def test_invalid_direction_is_422_not_500(client, org):
+    resp = client.post(
+        "/v1/calls",
+        json={"direction": "Outbound", "call_type": "pstn", "to_number": "+911234567890"},
+        headers=_hdr(org),
+    )
+    assert resp.status_code == 422, resp.text
+
+
+def test_dial_next_stops_when_entitlement_revoked(db, org):
+    """The single dialler choke point: revoked outbound entitlement pauses the session."""
+    import fakeredis
+
+    from app.models.dialler import CampaignSession
+    from app.models.entitlements import OrgEntitlement
+    from app.models.templates import Campaign
+    from app.services.dialler import dial_next
+
+    # org fixture is fully granted; revoke voice:outbound for this test
+    row = db.scalar(
+        select(OrgEntitlement).where(
+            OrgEntitlement.organization_id == org.id,
+            OrgEntitlement.service == "voice:outbound",
+        )
+    )
+    row.granted = False
+    agent = User(
+        email="agent@dial.example", full_name="Agent", password_hash=hash_password("x" * 10)
+    )
+    campaign = Campaign(organization_id=org.id, name="C", campaign_type="voice", status="active")
+    db.add_all([agent, campaign])
+    db.flush()
+    from datetime import UTC, datetime
+
+    session = CampaignSession(
+        organization_id=org.id,
+        campaign_id=campaign.id,
+        agent_user_id=agent.id,
+        status="active",
+        started_at=datetime.now(UTC),
+        last_active_at=datetime.now(UTC),
+    )
+    db.add(session)
+    db.commit()
+    invalidate_entitlements(org.id)
+
+    result = dial_next(db, fakeredis.FakeRedis(decode_responses=True), session)
+    assert result.action == "entitlement_missing"

@@ -24,6 +24,7 @@ from app.models.identity import Membership, User
 from app.services.entitlements import (
     SERVICE_VOICE_IN,
     SERVICE_VOICE_OUT,
+    check_entitlement,
     ensure_any_entitled,
     ensure_entitled,
 )
@@ -101,8 +102,15 @@ def get_voice_token(
         identity=identity,
         ttl=21600,  # 6 hours — covers a full shift; tokenWillExpire fires before the tab wakes up
     )
+    # Attach the outbound-dial capability only when the org holds voice:outbound.
+    # An inbound-only org still gets a token (incoming), but the browser SDK
+    # cannot place calls — the token IS the softphone's outbound gate.
+    can_dial_out = check_entitlement(db, organization_id, SERVICE_VOICE_OUT)
     token.add_grant(
-        VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=True)
+        VoiceGrant(
+            outgoing_application_sid=settings.twilio_twiml_app_sid if can_dial_out else None,
+            incoming_allow=True,
+        )
     )
 
     return {"token": token.to_jwt(), "identity": identity, "organization_id": str(organization_id)}
@@ -185,6 +193,13 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
         )
         response.append(dial)
     elif to_number:
+        # Defense in depth: even with a token, refuse the direct PSTN dial unless
+        # the org (embedded by the SDK at mint time) holds voice:outbound.
+        if org_id_param:
+            with SessionLocal() as _db:
+                if not check_entitlement(_db, org_id_param, SERVICE_VOICE_OUT):
+                    response.say("Outbound calling is not enabled for this account.")
+                    return PlainTextResponse(str(response), media_type="text/xml")
         caller_id: str = settings.twilio_from_number or ""
         # Embed org_id in the action URL so outbound_call_status can set RLS context.
         action_url = (

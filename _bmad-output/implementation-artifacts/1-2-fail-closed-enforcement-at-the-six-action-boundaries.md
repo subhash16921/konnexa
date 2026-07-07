@@ -3,7 +3,7 @@ baseline_commit: f3e1198
 ---
 # Story 1.2: Fail-closed enforcement at the six action boundaries
 
-Status: review
+Status: done
 
 ## Story
 
@@ -63,6 +63,31 @@ Seventh boundary (lead auto-enrolment) ships with Story 3.2 — it will call `ch
 
 [Source: epics.md#Story 1.2] · [Source: ARCHITECTURE-SPINE.md#AD-2,#AD-3] · [Source: apps/api/app/core/errors.py] · [Source: story 1.1 Dev Agent Record]
 
+## Senior Developer Review (AI)
+
+**Date:** 2026-07-07 · **Outcome:** Changes Requested → all in-scope items resolved · **Layers:** Blind Hunter, Edge Case Hunter, Acceptance Auditor (parallel, fresh-context) — strong convergence on 2 High findings.
+
+### Action Items
+
+- [x] [HIGH][all 3] Voice softphone bypass — token always carried the outbound-dial grant and `/voice/twiml` (the real `<Dial>`) had no check; only the bookkeeping `/voice/calls` was gated. Fix: token attaches `outgoing_application_sid` only when the org holds `voice:outbound` (inbound-only orgs get an incoming-only token); defensive `voice:outbound` check added at `/voice/twiml` on the SDK-embedded OrgId. Tests: token-grant-gated, twiml-refused.
+- [x] [HIGH][blind+edge+auditor] Dialler keeps dialling after revocation — `dial_next`'s 5 continuation paths (session resume, disposition advance, dispatch endpoint, webhook voicemail, ACW worker) were unenforced. Fix: single entitlement choke point inside `dial_next` → pauses the session on revoked/expired `{campaign_type}:outbound`. One fix covers all paths (AD-2 single-choke-point philosophy). Test: dial_next-stops-when-revoked.
+- [x] [MED][all] `create_message` used an un-org-scoped conversation lookup with an `sms` fallback → misleading 403 / FK 500 on a missing/cross-org id. Fix: org-scoped lookup, 404 if absent, then check the real channel. Test: 404-on-missing-conversation.
+- [x] [MED][blind+edge] Unvalidated free-string `direction` dead-skipped the guard then 500'd on the DB CHECK. Fix: `Literal["inbound","outbound"]` on CallCreate + MessageCreate → 422. Test: invalid-direction-422.
+- [x] [LOW][all] `require_entitlement` dependency was dead code (every boundary used inline `ensure_entitled`). Removed; AC-4 met via the single `ensure_entitled`/`ensure_any_entitled` wrappers → `check_entitlement`.
+
+### Deferred (logged, owned — genuinely out of this story's scope)
+
+- **Inbound-service enforcement** (voice:inbound / sms:inbound / whatsapp:inbound never checked): the PRD *requires* non-entitled inbound to be stored **read-only, not rejected** (never lose a customer message) — so not blocking inbound ingestion is correct product behavior. Hiding/limiting inbound is Story 1.4 (tenant read-only UI) + number-provisioning. Not a defect here.
+- **6-hour voice token window**: a token minted while entitled keeps its outbound grant until it expires (≤6h) even after revocation; newly minted tokens respect revocation immediately, and the dial-time `/voice/twiml` check bounds the exposure to that org's honest agents. Acceptable for MVP; revisit if sub-6h revocation is needed.
+- **TOCTOU between check and Twilio dispatch**: inherent to any check-then-act; bounded by the 300s cache. Not fixable without per-send locking.
+
+### Dismissed (false positives / by-design)
+
+- Service layer raising HTTPException (`ensure_entitled`) — deliberate reusable guard, not a layering break.
+- conftest granting all services to the shared org — standard pattern; denial tests use bare orgs.
+- `ensure_any_entitled` multi-service detail string — still `entitlement_missing:` prefixed; acceptable.
+- Cross-tenant conversation read — mitigated in production by RLS (JWT sets `app.organization_id`); nonetheless hardened with the explicit org filter above.
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -94,7 +119,10 @@ claude-fable-5
 - apps/api/tests/conftest.py (modified — full grants on org fixture, fakeredis autouse)
 - apps/api/tests/test_entitlement_enforcement.py (new — 9 tests)
 - apps/api/tests/test_entitlements.py (modified — plain_org fixture for grant-mutation tests)
+- apps/api/app/services/dialler.py (modified — dial_next entitlement choke point)
+- apps/api/app/schemas/calls.py, app/schemas/conversations.py (modified — Literal direction)
 
 ## Change Log
 
-- 2026-07-07: Story 1.2 implemented — fail-closed enforcement wired at all live action boundaries via the single check_entitlement implementation. 232 tests green.
+- 2026-07-07: Story 1.2 implemented — fail-closed enforcement at all live action boundaries. 232 tests green.
+- 2026-07-07: Applied adversarial code-review findings — closed the voice softphone bypass (token + TwiML) and the dialler continuation bypass (single dial_next choke point), org-scoped conversation lookup, Literal direction validation, removed dead dependency. 5 new tests; full suite 237 green; coverage 71%.

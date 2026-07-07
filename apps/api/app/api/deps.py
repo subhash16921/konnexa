@@ -84,21 +84,3 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No active membership")
 
     return user, membership
-
-
-def require_entitlement(service: str):
-    """Dependency factory: 403 `entitlement_missing` unless the org holds `service`.
-
-    For endpoints whose service depends on the request payload, call
-    app.services.entitlements.ensure_entitled inside the handler instead.
-    """
-
-    def _dep(
-        organization_id: uuid.UUID = Depends(get_organization_id),
-        db: Session = Depends(get_db),
-    ) -> None:
-        from app.services.entitlements import ensure_entitled
-
-        ensure_entitled(db, organization_id, service)
-
-    return _dep
