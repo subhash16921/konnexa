@@ -19,3 +19,8 @@ pydantic-settings>=2.4.0
 
 # Redis (dialler retry)
 redis>=5.0.8
+
+# AI call notes pipeline (Story 2.2)
+anthropic>=0.116.0
+httpx>=0.27.2
+sarvamai>=0.1.28

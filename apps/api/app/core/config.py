@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     # Per-attempt deadline, incl. Sarvam batch-job polling
     stt_timeout_seconds: int = Field(default=120, ge=1)
 
+    # AI call notes LLM (AD-5). Model default is the PRD-approved cost envelope
+    # decision — swappable by settings, not by code.
+    anthropic_api_key: str | None = None  # Key Vault: anthropic-api-key → env ANTHROPIC_API_KEY
+    ai_notes_model: str = "claude-haiku-4-5"
+
     # Zoho SMTP — org approval email notifications
     smtp_host: str = "smtppro.zoho.in"
     smtp_port: int = 587
