@@ -37,6 +37,15 @@ def fake_redis(monkeypatch):
     return r
 
 
+@pytest.fixture
+def plain_org(db):
+    """An org with no grants — the shared `org` fixture is fully granted (Story 1.2)."""
+    o = Organization(name="Plain Org", slug="plain-org")
+    db.add(o)
+    db.commit()
+    return o
+
+
 class _ExplodingDB:
     """Sentinel session — any attribute access means an unwanted DB hit."""
 
@@ -113,54 +122,54 @@ def test_cache_hit_serves_without_db_read(fake_redis, org):
     assert check_entitlement(_ExplodingDB(), org.id, "voice:outbound") is False
 
 
-def test_db_fallback_computes_and_caches(db, org, fake_redis):
-    db.add(OrgEntitlement(organization_id=org.id, service="sms:outbound", granted=True))
+def test_db_fallback_computes_and_caches(db, plain_org, fake_redis):
+    db.add(OrgEntitlement(organization_id=plain_org.id, service="sms:outbound", granted=True))
     db.commit()
-    assert check_entitlement(db, org.id, "sms:outbound") is True
-    assert check_entitlement(db, org.id, "whatsapp:inbound") is False
-    cached = json.loads(fake_redis.get(f"ent:{org.id}"))
+    assert check_entitlement(db, plain_org.id, "sms:outbound") is True
+    assert check_entitlement(db, plain_org.id, "whatsapp:inbound") is False
+    cached = json.loads(fake_redis.get(f"ent:{plain_org.id}"))
     assert cached["sms:outbound"] is True
-    assert fake_redis.ttl(f"ent:{org.id}") > 0
+    assert fake_redis.ttl(f"ent:{plain_org.id}") > 0
 
 
-def test_expired_grant_is_not_granted(db, org):
+def test_expired_grant_is_not_granted(db, plain_org):
     db.add(
         OrgEntitlement(
-            organization_id=org.id,
+            organization_id=plain_org.id,
             service="voice:outbound",
             granted=True,
             expires_at=datetime.now(UTC) - timedelta(minutes=1),
         )
     )
     db.commit()
-    assert check_entitlement(db, org.id, "voice:outbound") is False
+    assert check_entitlement(db, plain_org.id, "voice:outbound") is False
 
 
-def test_future_effective_at_is_not_yet_granted(db, org):
+def test_future_effective_at_is_not_yet_granted(db, plain_org):
     db.add(
         OrgEntitlement(
-            organization_id=org.id,
+            organization_id=plain_org.id,
             service="sms:outbound",
             granted=True,
             effective_at=datetime.now(UTC) + timedelta(hours=1),
         )
     )
     db.commit()
-    assert check_entitlement(db, org.id, "sms:outbound") is False
+    assert check_entitlement(db, plain_org.id, "sms:outbound") is False
 
 
-def test_cache_ttl_capped_at_nearest_expiry(db, org, fake_redis):
+def test_cache_ttl_capped_at_nearest_expiry(db, plain_org, fake_redis):
     db.add(
         OrgEntitlement(
-            organization_id=org.id,
+            organization_id=plain_org.id,
             service="voice:outbound",
             granted=True,
             expires_at=datetime.now(UTC) + timedelta(seconds=60),
         )
     )
     db.commit()
-    assert check_entitlement(db, org.id, "voice:outbound") is True
-    assert 0 < fake_redis.ttl(f"ent:{org.id}") <= 60  # never honored past expiry
+    assert check_entitlement(db, plain_org.id, "voice:outbound") is True
+    assert 0 < fake_redis.ttl(f"ent:{plain_org.id}") <= 60  # never honored past expiry
 
 
 def test_poisoned_cache_value_denies(fake_redis, org):
@@ -188,15 +197,15 @@ def test_db_failure_rolls_back_session(monkeypatch):
     assert broken.rolled_back  # shared request session left usable (no aborted tx)
 
 
-def test_redis_down_falls_through_to_db(db, org, monkeypatch):
-    db.add(OrgEntitlement(organization_id=org.id, service="ai_assist", granted=True))
+def test_redis_down_falls_through_to_db(db, plain_org, monkeypatch):
+    db.add(OrgEntitlement(organization_id=plain_org.id, service="ai_assist", granted=True))
     db.commit()
 
     def _broken_redis():
         raise ConnectionError("redis down")
 
     monkeypatch.setattr(ent, "get_redis", _broken_redis)
-    assert check_entitlement(db, org.id, "ai_assist") is True
+    assert check_entitlement(db, plain_org.id, "ai_assist") is True
 
 
 def test_fail_closed_when_redis_and_db_both_fail(monkeypatch, caplog):
@@ -231,13 +240,17 @@ def test_invalidate_swallows_redis_errors(monkeypatch, org):
     invalidate_entitlements(org.id)  # must not raise
 
 
-def test_grant_trial_entitlements_does_not_commit(db, org):
-    grant_trial_entitlements(db, org.id)
+def test_grant_trial_entitlements_does_not_commit(db, plain_org):
+    grant_trial_entitlements(db, plain_org.id)
     db.flush()
-    rows = db.scalars(select(OrgEntitlement).where(OrgEntitlement.organization_id == org.id)).all()
+    rows = db.scalars(
+        select(OrgEntitlement).where(OrgEntitlement.organization_id == plain_org.id)
+    ).all()
     assert {r.service for r in rows} == TRIAL_SERVICES
     db.rollback()  # caller owns the transaction — rollback must erase the grants
-    rows = db.scalars(select(OrgEntitlement).where(OrgEntitlement.organization_id == org.id)).all()
+    rows = db.scalars(
+        select(OrgEntitlement).where(OrgEntitlement.organization_id == plain_org.id)
+    ).all()
     assert rows == []
 
 

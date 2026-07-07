@@ -13,6 +13,7 @@ from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.schemas.calls import CallCreate, CallRead, CallStatusUpdate
 from app.schemas.common import decode_cursor
+from app.services.entitlements import SERVICE_VOICE_OUT, ensure_entitled
 
 router = APIRouter(prefix="/calls", tags=["calls"])
 
@@ -89,6 +90,8 @@ def create_call(
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
 ) -> Call:
+    if payload.direction == "outbound":
+        ensure_entitled(db, organization_id, SERVICE_VOICE_OUT)
     call = Call(organization_id=organization_id, **payload.model_dump())
     db.add(call)
     db.commit()

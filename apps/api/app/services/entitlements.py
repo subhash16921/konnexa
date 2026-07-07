@@ -119,6 +119,26 @@ def check_entitlement(db: Session, org_id: uuid.UUID, service: str) -> bool:
     return grants.get(service, False)
 
 
+def ensure_entitled(db: Session, org_id: uuid.UUID, service: str) -> None:
+    """Raise the standard 403 when the org lacks the service (AD-3 envelope).
+
+    Use directly in endpoints whose service depends on the payload; use the
+    require_entitlement() dependency in app.api.deps for fixed-service routes.
+    """
+    from fastapi import HTTPException
+
+    if not check_entitlement(db, org_id, service):
+        raise HTTPException(status_code=403, detail=f"entitlement_missing: {service}")
+
+
+def ensure_any_entitled(db: Session, org_id: uuid.UUID, services: tuple[str, ...]) -> None:
+    """Raise 403 unless the org holds at least one of the services (voice token rule)."""
+    from fastapi import HTTPException
+
+    if not any(check_entitlement(db, org_id, s) for s in services):
+        raise HTTPException(status_code=403, detail=f"entitlement_missing: {' or '.join(services)}")
+
+
 def invalidate_entitlements(org_id: uuid.UUID) -> None:
     """Drop the org's cached grants; next check re-reads the DB."""
     try:

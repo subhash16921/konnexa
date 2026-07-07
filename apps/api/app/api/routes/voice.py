@@ -21,6 +21,12 @@ from app.core.redis import get_async_redis, get_redis
 from app.db.session import SessionLocal, get_db, set_org_context
 from app.models.calls import Call
 from app.models.identity import Membership, User
+from app.services.entitlements import (
+    SERVICE_VOICE_IN,
+    SERVICE_VOICE_OUT,
+    ensure_any_entitled,
+    ensure_entitled,
+)
 
 router = APIRouter(prefix="/voice", tags=["voice"])  # P2: inbound ACW
 
@@ -67,6 +73,8 @@ def get_voice_token(
     db: Session = Depends(get_db),
 ) -> dict:
     """Return a short-lived Twilio Access Token for the browser Voice SDK."""
+    # The token serves both directions; any voice service qualifies (trial = outbound only).
+    ensure_any_entitled(db, organization_id, (SERVICE_VOICE_IN, SERVICE_VOICE_OUT))
     missing = [
         k
         for k, v in {
@@ -405,6 +413,7 @@ def create_outbound_call(
     r: redis_lib.Redis = Depends(get_redis),
 ) -> dict:
     """Record an outbound call initiated from the browser softphone."""
+    ensure_entitled(db, organization_id, SERVICE_VOICE_OUT)
     call = Call(
         organization_id=organization_id,
         contact_id=payload.get("contact_id"),

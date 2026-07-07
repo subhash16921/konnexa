@@ -29,6 +29,7 @@ from app.schemas.conversations import (
 )
 from app.schemas.notes import NoteCreate, NoteRead
 from app.services import twilio as twilio_svc
+from app.services.entitlements import ensure_entitled
 
 log = logging.getLogger(__name__)
 
@@ -353,6 +354,9 @@ def create_message(
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Message:
     conversation = db.get(Conversation, payload.conversation_id)
+    if payload.direction == "outbound":
+        channel = conversation.channel_type if conversation else "sms"
+        ensure_entitled(db, organization_id, f"{channel}:outbound")
     now = datetime.now(UTC)
     message = Message(
         organization_id=organization_id,
