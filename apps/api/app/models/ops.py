@@ -16,6 +16,13 @@ class WebhookEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint("provider", "provider_event_id", name="uq_webhook_provider_event"),
         Index("ix_webhook_events_status", "status"),
         Index("ix_webhook_events_organization_id", "organization_id"),
+        # Serves the lead-webhook deliveries LIKE '{config_id}:%' prefix query
+        # (the unique btree can't under a non-C collation).
+        Index(
+            "ix_webhook_events_provider_event_id_pattern",
+            "provider_event_id",
+            postgresql_ops={"provider_event_id": "varchar_pattern_ops"},
+        ),
         CheckConstraint(
             "status IN ('received', 'processed', 'failed')",
             name="status",

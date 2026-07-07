@@ -26,6 +26,7 @@ from app.api.routes import (
     dialler,
     health,
     invites,
+    leads,
     members,
     numbers,
     organizations,
@@ -166,6 +167,7 @@ app.include_router(campaigns.router, prefix="/v1")
 app.include_router(dialler.router, prefix="/v1")
 app.include_router(calls.router, prefix="/v1")
 app.include_router(ai_notes.router, prefix="/v1")
+app.include_router(leads.router, prefix="/v1")
 app.include_router(voice.router, prefix="/v1")
 app.include_router(webhooks.router, prefix="/v1")
 app.include_router(organizations.router, prefix="/v1")

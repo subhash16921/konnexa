@@ -840,6 +840,41 @@ function ChannelsPanel({
 
 // ── Contact Detail Panel ──────────────────────────────────────────────────────
 
+function AdAttribution({ contact }: { contact: Contact }) {
+  // CTWA (click-to-WhatsApp ad) attribution, stamped by the inbound handler
+  // (Story 3.4). Keys are lowercased Twilio Referral* params. Gated on the
+  // metadata alone: the backend keeps an earlier source (webhook:/csv) while
+  // still stamping ctwa — that attribution must stay visible.
+  const ctwa = contact.metadata?.ctwa as Record<string, string> | undefined;
+  if (!ctwa) return null;
+  // The URL is ad-creative-controlled: only ever link http(s), never
+  // javascript:/data: schemes.
+  const sourceUrl = /^https?:\/\//i.test(ctwa.sourceurl ?? "") ? ctwa.sourceurl : undefined;
+  return (
+    <div className="sm:col-span-2">
+      <p className="text-xs font-medium uppercase text-muted-foreground">Ad attribution</p>
+      <div className="mt-0.5 space-y-0.5">
+        {ctwa.headline && <p>{ctwa.headline}</p>}
+        {ctwa.sourceid && (
+          <p className="text-xs text-muted-foreground">
+            {ctwa.sourcetype ? `${ctwa.sourcetype} · ` : ""}id {ctwa.sourceid}
+          </p>
+        )}
+        {sourceUrl && (
+          <a
+            href={sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block truncate text-xs text-primary hover:underline"
+          >
+            {sourceUrl}
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ContactDetail({
   contact,
   allTags,
@@ -936,6 +971,7 @@ function ContactDetail({
               <p className="text-xs font-medium uppercase text-muted-foreground">Source</p>
               <p className="mt-0.5">{contact.source ?? "—"}</p>
             </div>
+            <AdAttribution contact={contact} />
             <div>
               <p className="text-xs font-medium uppercase text-muted-foreground">Added</p>
               <p className="mt-0.5">

@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -43,6 +43,21 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 # ---------------------------------------------------------------------------
 
 TWILIO_PROVIDER = "twilio"
+
+# Twilio CTWA referral params → metadata keys (Story 3.4). Allowlisted: these
+# values are attacker-influenced (ad creative / unsigned DEV posts) and render
+# in the contact UI, so unknown keys are dropped rather than persisted.
+_CTWA_REFERRAL_PARAMS = {
+    "ReferralSourceId": "sourceid",
+    "ReferralSourceType": "sourcetype",
+    "ReferralSourceUrl": "sourceurl",
+    "ReferralHeadline": "headline",
+    "ReferralBody": "body",
+    "ReferralCtwaClid": "ctwaclid",
+    "ReferralMediaId": "mediaid",
+    "ReferralMediaContentType": "mediacontenttype",
+    "ReferralMediaUrl": "mediaurl",
+}
 
 
 def _store_webhook(
@@ -223,6 +238,31 @@ async def twilio_messaging(request: Request) -> Response:
             channel_account_id=account.id,
             channel_type=channel_type,
         )
+
+        # CTWA ad attribution (Story 3.4, FR-11, AD-7): a click-to-WhatsApp ad
+        # lands as a normal inbound message carrying Referral* params. Only the
+        # known param set is persisted, length-capped — these values render in
+        # the contact UI and reach us unauthenticated when signature validation
+        # is off (review finding). The raw form is already in webhook_events.
+        # Strictly additive — no referral, no change.
+        if is_whatsapp:
+            referral = {
+                key: str(form[param])[:512]
+                for param, key in _CTWA_REFERRAL_PARAMS.items()
+                if form.get(param)
+            }
+            if referral:
+                if contact.source is None:
+                    # First-touch attribution only — never overwrite
+                    # webhook:/csv/manual, nor a deliberately blanked "".
+                    contact.source = "ctwa"
+                # First-touch for the payload too: a later ad click must not
+                # silently rewrite which ad acquired this lead/thread.
+                # Reassign (not mutate): in-place JSONB edits aren't tracked.
+                if "ctwa" not in (contact.metadata_ or {}):
+                    contact.metadata_ = {**(contact.metadata_ or {}), "ctwa": referral}
+                if "ctwa" not in (conv.metadata_ or {}):
+                    conv.metadata_ = {**(conv.metadata_ or {}), "ctwa": referral}
 
         db.add(
             Message(
@@ -869,6 +909,11 @@ async def twilio_recording_status(request: Request, background_tasks: Background
 
 @router.post("/{provider}", response_model=WebhookAccepted, status_code=202)
 async def receive_webhook(provider: str, request: Request) -> WebhookAccepted:
+    # 'lead_webhook' rows key the lead endpoint's idempotency (uq provider +
+    # provider_event_id); letting anonymous callers insert them here would let
+    # anyone pre-squat keys so genuine lead deliveries get swallowed as replays.
+    if provider == "lead_webhook":
+        raise HTTPException(status_code=404, detail="Unknown provider")
     payload = await request.json()
     provider_event_id = str(
         payload.get("id") or payload.get("event_id") or payload.get("message_id") or uuid4()
