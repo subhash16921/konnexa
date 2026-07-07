@@ -565,11 +565,14 @@ async def dialler_status_callback(request: Request) -> Response:
             if recipient:
                 recipient.last_attempt_at = datetime.now(UTC)
 
+            state_call_id = campaign_call.call_id or (existing_call.id if existing_call else None)
             agent_state_set(
                 r,
                 session.agent_user_id,
                 status=AgentStatus.on_call.value,
                 current_campaign_call_id=str(campaign_call_id),
+                # ACW polls GET /v1/calls/{id}/ai-notes by Call id (AD-4).
+                current_call_id=str(state_call_id) if state_call_id else "",
             )
             r.hincrby(STATS_KEY.format(session.campaign_id), "connected", 1)
 
@@ -599,12 +602,13 @@ async def dialler_status_callback(request: Request) -> Response:
             # Start ACW timer — expiry will trigger dial_next via worker (B9)
             r.set(ACW_KEY.format(org_id, campaign_call_id), "1", ex=acw_timeout)
 
-            agent_state_set(
-                r,
-                session.agent_user_id,
-                status=AgentStatus.acw.value,
-                current_campaign_call_id=str(campaign_call_id),
-            )
+            acw_fields = {
+                "status": AgentStatus.acw.value,
+                "current_campaign_call_id": str(campaign_call_id),
+            }
+            if call:
+                acw_fields["current_call_id"] = str(call.id)
+            agent_state_set(r, session.agent_user_id, **acw_fields)
 
             duration = int(form.get("CallDuration", 0) or 0)
             _publish(

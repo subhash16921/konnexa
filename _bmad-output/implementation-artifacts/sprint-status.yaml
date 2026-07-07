@@ -58,7 +58,7 @@ development_status:
   epic-2: in-progress
   2-1-transcription-provider-interface-and-bake-off: done
   2-2-ai-pipeline-worker-and-call-ai-notes-persistence: done
-  2-3-acw-pre-fill-experience: backlog
+  2-3-acw-pre-fill-experience: done
   2-4-ai-metering-surfaced-and-controllable: backlog
   epic-2-retrospective: optional
   epic-3: backlog
