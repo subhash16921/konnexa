@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { Softphone } from "@/components/softphone";
+import { hasNoMessaging, isServiceMissing, useOrg } from "@/components/org-context";
 import { SoftphoneProvider } from "@/components/softphone-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { entitlements } = useOrg();
+
+  // Display state only (AD-3): hide nav for whole absent channels once
+  // entitlements are loaded; while loading (null) everything stays visible.
+  // The active route's item never vanishes under the user's feet.
+  const visibleNav = nav.filter((item) => {
+    if (pathname === item.href || pathname.startsWith(`${item.href}/`)) return true;
+    if (item.href === "/inbox") return !hasNoMessaging(entitlements);
+    if (item.href === "/dialler/dashboard") return !isServiceMissing(entitlements, "voice:outbound");
+    return true;
+  });
 
   async function handleLogout() {
     await fetch("/api/logout", { method: "POST" });
@@ -65,7 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <nav className="flex h-[calc(100vh-4rem)] flex-col justify-between p-3">
         <div className="space-y-1">
-          {nav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (

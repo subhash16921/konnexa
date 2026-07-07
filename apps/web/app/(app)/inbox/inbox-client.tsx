@@ -19,6 +19,12 @@ import {
 
 import type { Contact, Conversation, Member, Message, Task, Template } from "@/lib/api";
 import { useKeyboard } from "@/hooks/use-keyboard";
+import {
+  hasNoOutboundMessaging,
+  isServiceMissing,
+  upgradePrompt,
+  useOrg,
+} from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -715,6 +721,14 @@ export function InboxClient({
   }, [messages, notes]);
 
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
+  const { entitlements } = useOrg();
+  // Display state only (AD-3): the server already rejects non-entitled sends.
+  // Thread stays readable; only the Reply composer is gated. Notes never are.
+  const replyBlocked =
+    selected !== null &&
+    (selected.channel_type === "sms" || selected.channel_type === "whatsapp") &&
+    isServiceMissing(entitlements, `${selected.channel_type}:outbound`);
+  const composeBlocked = composeMode === "reply" && replyBlocked;
   const activeContact = selected
     ? initialContacts.find((c) => c.id === selected.contact_id) ?? null
     : null;
@@ -776,6 +790,7 @@ export function InboxClient({
     if (composeMode === "note") {
       void sendNote();
     } else {
+      if (composeBlocked) return; // Enter key path; button is already disabled
       void sendReply();
     }
   }
@@ -826,10 +841,24 @@ export function InboxClient({
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-normal">Inbox</h1>
-        <Button size="sm" onClick={() => setShowModal(true)}>
-          <MessageSquarePlus className="h-4 w-4" />
-          New conversation
-        </Button>
+        {/* title lives on the wrapper: the Button's disabled style sets
+            pointer-events-none, which suppresses tooltips on the button itself */}
+        <span
+          title={
+            hasNoOutboundMessaging(entitlements)
+              ? "Messaging is not part of your subscription — contact Konnexa"
+              : undefined
+          }
+        >
+          <Button
+            size="sm"
+            onClick={() => setShowModal(true)}
+            disabled={hasNoOutboundMessaging(entitlements)}
+          >
+            <MessageSquarePlus className="h-4 w-4" />
+            New conversation
+          </Button>
+        </span>
       </div>
 
       {showModal && (
@@ -1137,11 +1166,13 @@ export function InboxClient({
                     ? "Select a conversation first"
                     : composeMode === "note"
                       ? "Add an internal note — only visible to your team…"
-                      : "Type a message…"
+                      : composeBlocked
+                        ? upgradePrompt(selected.channel_type)
+                        : "Type a message…"
                 }
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                disabled={!selected}
+                disabled={!selected || composeBlocked}
                 aria-label={composeMode === "note" ? "Internal note body" : "Message body"}
                 className={cn(
                   "resize-none",
@@ -1159,11 +1190,18 @@ export function InboxClient({
               <div className="mt-2 flex items-center justify-between gap-2">
                 {composeMode === "reply" ? (
                   <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-                      24h service window
-                    </div>
-                    {selected && (
+                    {composeBlocked && selected ? (
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-amber-600">
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {upgradePrompt(selected.channel_type)}
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        24h service window
+                      </div>
+                    )}
+                    {selected && !composeBlocked && (
                       <button
                         type="button"
                         onClick={() => setShowTemplatePicker(true)}
@@ -1184,7 +1222,7 @@ export function InboxClient({
                 <Button
                   size="sm"
                   onClick={handleSend}
-                  disabled={!draft.trim() || !selected || sending}
+                  disabled={!draft.trim() || !selected || sending || composeBlocked}
                   aria-label={composeMode === "note" ? "Save internal note" : "Send message"}
                   className={
                     composeMode === "note"

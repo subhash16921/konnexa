@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -37,7 +38,7 @@ class ConversationRead(Timestamped):
 class MessageCreate(BaseModel):
     conversation_id: uuid.UUID
     body: str = Field(min_length=1)
-    direction: str = "outbound"
+    direction: Literal["inbound", "outbound"] = "outbound"
     message_type: str = "text"
 
 

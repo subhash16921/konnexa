@@ -152,14 +152,18 @@ jobs:
           NEW_REV="${APP}--${SUFFIX}"
           echo "New revision: $NEW_REV (old revision still serving 100% traffic)"
 
-          # Wait for new revision to reach Running state
+          # Wait for the new revision to provision. A scale-to-zero app
+          # (minReplicas=0) settles at ScaledToZero, not Running, once its
+          # startup replica idles out — that is a healthy state, not a failure,
+          # so accept it and let the health check below be the real readiness
+          # gate (it wakes the revision via its per-revision FQDN).
           for i in $(seq 1 20); do
             STATE=$(az containerapp revision show --name "$APP" -g "$RG" \
               --revision "$NEW_REV" --query "properties.runningState" -o tsv 2>/dev/null)
             echo "  [$i] $NEW_REV: ${STATE:-Provisioning}"
             case "$STATE" in
-              Running) echo "✅ New revision is running"; break ;;
-              Failed)  echo "::error::New revision failed to start"; exit 1 ;;
+              Running|ScaledToZero) echo "✅ New revision provisioned ($STATE)"; break ;;
+              Failed|Degraded)      echo "::error::New revision failed to start ($STATE)"; exit 1 ;;
             esac
             [ "$i" -eq 20 ] && { echo "::error::Timed out waiting for new revision"; exit 1; }
             sleep 10
@@ -168,14 +172,17 @@ jobs:
           # Health-check the new revision at its per-revision URL before shifting traffic
           REV_FQDN=$(az containerapp revision show --name "$APP" -g "$RG" \
             --revision "$NEW_REV" --query "properties.fqdn" -o tsv 2>/dev/null)
+          # The first request cold-starts a scaled-to-zero revision (image is
+          # already local, but the app still has to boot), so allow generous
+          # per-attempt time and several retries before declaring failure.
           echo "Health-checking https://${REV_FQDN}/healthz"
-          for i in $(seq 1 5); do
-            if curl -sf --max-time 10 "https://${REV_FQDN}/healthz" > /dev/null; then
+          for i in $(seq 1 8); do
+            if curl -sf --max-time 30 "https://${REV_FQDN}/healthz" > /dev/null; then
               echo "✅ Health check passed"; break
             fi
-            [ "$i" -eq 5 ] && { echo "::error::Health check failed — aborting traffic shift"; exit 1; }
-            echo "  attempt $i failed, retrying in 10s..."
-            sleep 10
+            [ "$i" -eq 8 ] && { echo "::error::Health check failed — aborting traffic shift"; exit 1; }
+            echo "  attempt $i failed, retrying in 15s..."
+            sleep 15
           done
 
           # Shift 100% traffic to the new (green) revision

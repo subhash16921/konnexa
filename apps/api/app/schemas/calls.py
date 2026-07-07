@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -11,7 +12,7 @@ from app.schemas.common import Timestamped
 class CallCreate(BaseModel):
     contact_id: uuid.UUID | None = None
     channel_account_id: uuid.UUID | None = None
-    direction: str = "outbound"
+    direction: Literal["inbound", "outbound"] = "outbound"
     call_type: str = "pstn"
     to_number: str | None = Field(default=None, max_length=40)
     from_number: str | None = Field(default=None, max_length=40)
