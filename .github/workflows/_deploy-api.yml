@@ -162,8 +162,12 @@ jobs:
               --revision "$NEW_REV" --query "properties.runningState" -o tsv 2>/dev/null)
             echo "  [$i] $NEW_REV: ${STATE:-Provisioning}"
             case "$STATE" in
-              Running|ScaledToZero) echo "✅ New revision provisioned ($STATE)"; break ;;
-              Failed|Degraded)      echo "::error::New revision failed to start ($STATE)"; exit 1 ;;
+              # Running* covers both Running and RunningAtMaxScale (scaled up
+              # under the concurrency rule); ScaledToZero is the idle-healthy
+              # state. All three mean "provisioned" — the health check is the
+              # real readiness gate.
+              Running*|ScaledToZero) echo "✅ New revision provisioned ($STATE)"; break ;;
+              Failed|Degraded|Stopped) echo "::error::New revision failed to start ($STATE)"; exit 1 ;;
             esac
             [ "$i" -eq 20 ] && { echo "::error::Timed out waiting for new revision"; exit 1; }
             sleep 10
