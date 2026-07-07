@@ -800,3 +800,135 @@ class TestDashboard:
         sessions = r.json()
         assert len(sessions) == 1
         assert sessions[0]["session_status"] == "active"
+
+
+# ═══════════════════════ Agent state call ids (Story 2.3) ════════════════════
+
+
+class TestAgentStateCallIds:
+    def test_status_webhook_puts_call_id_on_agent_state(
+        self, dclient, db, disposition_setup, fake_redis, monkeypatch
+    ):
+        """ACW polls GET /v1/calls/{id}/ai-notes by Call id (AD-4) — the dialler
+        status webhook must expose it on the agent state hash."""
+        from app.api.routes import webhooks as webhooks_module
+        from app.services.dialler import agent_state_get
+
+        env = disposition_setup
+        monkeypatch.setattr(webhooks_module, "get_redis", lambda: fake_redis)
+
+        call_sid = "CA" + "7" * 32
+        fake_redis.hset(
+            f"dialler:twilio:{call_sid}",
+            mapping={
+                "campaign_call_id": str(env["campaign_call"].id),
+                "session_id": str(env["session"].id),
+                "org_id": env["org_id"],
+                "recipient_id": str(env["recipient"].id),
+            },
+        )
+
+        r = dclient.post(
+            "/v1/webhooks/twilio/dialler/status",
+            data={"CallSid": call_sid, "CallStatus": "in-progress", "From": "+1", "To": "+2"},
+        )
+        assert r.status_code == 204
+
+        state = agent_state_get(fake_redis, env["user_id"])
+        assert state["status"] == "on_call"
+        call_id = state["current_call_id"]
+        assert call_id  # non-empty — the created Call's id
+
+        # …and it survives the completed transition (ACW state).
+        r = dclient.post(
+            "/v1/webhooks/twilio/dialler/status",
+            data={
+                "CallSid": call_sid,
+                "CallStatus": "completed",
+                "CallDuration": "60",
+                "From": "+1",
+                "To": "+2",
+            },
+        )
+        assert r.status_code == 204
+        state = agent_state_get(fake_redis, env["user_id"])
+        assert state["status"] == "acw"
+        assert state["current_call_id"] == call_id
+
+    def test_sessions_me_exposes_new_fields(self, dclient, disposition_setup, fake_redis):
+        from app.services.dialler import agent_state_set
+
+        env = disposition_setup
+        agent_state_set(
+            fake_redis,
+            env["user_id"],
+            current_call_id="11111111-1111-1111-1111-111111111111",
+            current_contact_id=str(env["contact"].id),
+        )
+        r = dclient.get("/v1/dialler/sessions/me", headers=env["headers"])
+        assert r.status_code == 200
+        body = r.json()
+        assert body["current_call_id"] == "11111111-1111-1111-1111-111111111111"
+        assert body["current_contact_id"] == str(env["contact"].id)
+
+    def test_completed_without_call_row_leaves_call_id_blank(
+        self, dclient, db, disposition_setup, fake_redis, monkeypatch
+    ):
+        """busy/no-answer can complete without an in-progress event — the ACW
+        state must not carry a call id that was never set for this call."""
+        from app.api.routes import webhooks as webhooks_module
+        from app.services.dialler import agent_state_get
+
+        env = disposition_setup
+        monkeypatch.setattr(webhooks_module, "get_redis", lambda: fake_redis)
+
+        call_sid = "CA" + "8" * 32
+        fake_redis.hset(
+            f"dialler:twilio:{call_sid}",
+            mapping={
+                "campaign_call_id": str(env["campaign_call"].id),
+                "session_id": str(env["session"].id),
+                "org_id": env["org_id"],
+                "recipient_id": str(env["recipient"].id),
+            },
+        )
+
+        r = dclient.post(
+            "/v1/webhooks/twilio/dialler/status",
+            data={"CallSid": call_sid, "CallStatus": "no-answer", "From": "+1", "To": "+2"},
+        )
+        assert r.status_code == 204
+        state = agent_state_get(fake_redis, env["user_id"])
+        assert state["status"] == "acw"
+        assert state.get("current_call_id", "") == ""  # never set, never invented
+
+    def test_dial_next_blanks_previous_call_id(
+        self, db, disposition_setup, fake_redis, monkeypatch
+    ):
+        """The hash merges fields — dial_next must blank the previous call's id
+        so it can't leak into the new call's ACW (anti-leak invariant)."""
+        from types import SimpleNamespace
+
+        from app.core.config import settings
+        from app.services import dialler as dialler_svc
+
+        env = disposition_setup
+        dialler_svc.agent_state_set(
+            fake_redis, env["user_id"], current_call_id="stale-previous-call"
+        )
+        fake_redis.rpush(dialler_svc.QUEUE_KEY.format(env["campaign"].id), str(env["recipient"].id))
+        monkeypatch.setattr(settings, "twilio_from_number", "+15550001111")
+
+        with (
+            patch("app.services.dialler.calling_hours_ok", return_value=True),
+            patch(
+                "app.services.dialler.twilio_svc.initiate_dialler_call",
+                return_value=SimpleNamespace(twilio_call_sid="CA" + "6" * 32, status="queued"),
+            ),
+        ):
+            result = dialler_svc.dial_next(db, fake_redis, env["session"])
+
+        assert result.action == "dialling"
+        state = dialler_svc.agent_state_get(fake_redis, env["user_id"])
+        assert state["current_call_id"] == ""
+        assert state["current_contact_id"] == str(env["contact"].id)

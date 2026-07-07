@@ -228,3 +228,65 @@ def test_usage_org_guards(client, sales_user):
 
 def test_usage_requires_staff_token(client, traffic_org):
     assert _get(client, {}, traffic_org.id).status_code == 401
+
+
+def test_usage_ai_section_exact_sums(client, sales_user, db, traffic_org):
+    """AI spend joins the panel (Story 2.4, FR-8) — exact sums per UTC period,
+    cross-org decoys excluded."""
+    import uuid as _uuid
+    from decimal import Decimal
+
+    from app.models.ai import AIUsage
+
+    mtd = _mtd_start() + timedelta(days=1)
+    last_month = _mtd_start() - timedelta(days=5)
+
+    def ai(org_id, at, stt, tokens_in, tokens_out, cost):
+        row = AIUsage(
+            organization_id=org_id,
+            call_id=_call_for(org_id, at),
+            stt_seconds=Decimal(stt),
+            input_tokens=tokens_in,
+            output_tokens=tokens_out,
+            cost_estimate=Decimal(cost),
+        )
+        db.add(row)
+        db.flush()
+        db.execute(
+            AIUsage.__table__.update().where(AIUsage.__table__.c.id == row.id).values(created_at=at)
+        )
+
+    def _call_for(org_id, at):
+        call = Call(
+            organization_id=org_id,
+            direction="outbound",
+            call_type="pstn",
+            status="completed",
+            twilio_call_sid="CA" + _uuid.uuid4().hex,
+        )
+        db.add(call)
+        db.flush()
+        return call.id
+
+    org_id = traffic_org.id
+    ai(org_id, mtd, "300.00", 1200, 300, "2.74")
+    ai(org_id, mtd, "60.00", 500, 100, "1.26")
+    ai(org_id, last_month, "600.00", 2000, 400, "5.50")
+
+    # Decoy in the shared conftest org — must not bleed in.
+    from tests.conftest import TEST_ORG_ID
+
+    ai(TEST_ORG_ID, mtd, "999.00", 9999, 9999, "99.99")
+    db.commit()
+
+    res = _get(client, _headers(sales_user), org_id)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["mtd"]["ai"] == {"stt_minutes": 6.0, "tokens": 2100, "cost_inr": 4.0}
+    assert body["last_month"]["ai"] == {"stt_minutes": 10.0, "tokens": 2400, "cost_inr": 5.5}
+
+
+def test_usage_rollup_key_is_v2(client, sales_user, traffic_org, _usage_fake_redis):
+    _get(client, _headers(sales_user), traffic_org.id)
+    keys = _usage_fake_redis.keys("usage:*")
+    assert keys and all(k.startswith("usage:v2:") for k in keys)

@@ -32,7 +32,7 @@ from app.core.security import (
     hash_url_token,
     verify_password,
 )
-from app.db.session import get_db
+from app.db.session import get_db, set_org_context
 from app.models.identity import (
     Membership,
     Organization,
@@ -885,9 +885,16 @@ def update_org_entitlements(
     return entitlements_service.entitlement_panel(db, org.id)
 
 
+class AIUsagePeriodRead(BaseModel):
+    stt_minutes: float
+    tokens: int
+    cost_inr: float
+
+
 class UsagePeriod(BaseModel):
     messages: dict[str, dict[str, int]]
     call_minutes: dict[str, float]
+    ai: AIUsagePeriodRead
 
 
 class OrgUsageRead(BaseModel):
@@ -907,6 +914,10 @@ def get_org_usage(
     """MTD + last-month message/call/seat counters for invoicing (FR-17, AD-9).
     Served from a daily Redis rollup; ?refresh=true recomputes."""
     org = _org_or_404(db, org_id)
+    # Staff tokens carry no org claim, so the RLS GUC is empty and the
+    # messages/calls/ai_usage policies would hide every row. Staff is
+    # explicitly inspecting THIS org — scope the transaction to it.
+    set_org_context(db, org.id)
     return usage_service.org_usage_summary(db, org.id, refresh=refresh)
 
 

@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.redis import get_redis
+from app.models.ai import AIUsage
 from app.models.calls import Call
 from app.models.identity import Membership
 from app.models.messaging import Message
@@ -28,10 +29,11 @@ DIRECTIONS = ("inbound", "outbound")
 
 
 def _cache_key(org_id: uuid.UUID) -> str:
-    # v1: bump on payload shape changes so a stale rollup can't fail response
-    # validation after a deploy. UTC date — the key must roll with the UTC
-    # month boundaries the summary is computed in, not the container's TZ.
-    return f"usage:v1:{org_id}:{datetime.now(UTC).date().isoformat()}"
+    # v2 (Story 2.4 added the ai section): bump on payload shape changes so a
+    # stale rollup can't fail response validation after a deploy. UTC date —
+    # the key must roll with the UTC month boundaries the summary is computed
+    # in, not the container's TZ.
+    return f"usage:v2:{org_id}:{datetime.now(UTC).date().isoformat()}"
 
 
 def _month_starts(now: datetime) -> tuple[datetime, datetime]:
@@ -59,9 +61,17 @@ def _period(db: Session, org_id: uuid.UUID, start: datetime, end: datetime | Non
         .where(Call.organization_id == org_id, Call.created_at >= start)
         .group_by(Call.direction)
     )
+    # AI spend (Story 2.4, FR-8): same estimates the pipeline metered — one truth.
+    ai_q = select(
+        func.coalesce(func.sum(AIUsage.stt_seconds), 0),
+        func.coalesce(func.sum(AIUsage.input_tokens + AIUsage.output_tokens), 0),
+        func.coalesce(func.sum(AIUsage.cost_estimate), 0),
+    ).where(AIUsage.organization_id == org_id, AIUsage.created_at >= start)
+
     if end is not None:
         msg_q = msg_q.where(Message.created_at < end)
         call_q = call_q.where(Call.created_at < end)
+        ai_q = ai_q.where(AIUsage.created_at < end)
 
     messages: dict[str, dict[str, int]] = {}
     for channel, direction, count in db.execute(msg_q):
@@ -71,7 +81,14 @@ def _period(db: Session, org_id: uuid.UUID, start: datetime, end: datetime | Non
     for direction, seconds in db.execute(call_q):
         call_minutes[direction] = round((seconds or 0) / 60, 1)
 
-    return {"messages": messages, "call_minutes": call_minutes}
+    stt_seconds, tokens, cost = db.execute(ai_q).one()
+    ai = {
+        "stt_minutes": round(float(stt_seconds or 0) / 60, 1),
+        "tokens": int(tokens or 0),
+        "cost_inr": round(float(cost or 0), 2),
+    }
+
+    return {"messages": messages, "call_minutes": call_minutes, "ai": ai}
 
 
 def _compute(db: Session, org_id: uuid.UUID) -> dict:
