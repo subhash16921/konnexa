@@ -36,6 +36,24 @@ interface Member {
   joined_at: string;
 }
 
+interface Entitlement {
+  service: string;
+  granted: boolean;
+  effective: boolean;
+  effective_at: string | null;
+  expires_at: string | null;
+}
+
+const SERVICE_LABELS: Record<string, string> = {
+  "voice:inbound": "Voice · Inbound",
+  "voice:outbound": "Voice · Outbound",
+  "sms:inbound": "SMS · Inbound",
+  "sms:outbound": "SMS · Outbound",
+  "whatsapp:inbound": "WhatsApp · Inbound",
+  "whatsapp:outbound": "WhatsApp · Outbound",
+  ai_assist: "AI Assist",
+};
+
 interface AuditEntry {
   id: string;
   actor_email: string;
@@ -48,6 +66,7 @@ export default function OrgDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [org, setOrg] = useState<OrgDetail | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
+  const [entitlements, setEntitlements] = useState<Entitlement[] | null>(null);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [role, setRole] = useState("sales");
   const [notFound, setNotFound] = useState(false);
@@ -71,6 +90,8 @@ export default function OrgDetailPage() {
       timezone: detail.timezone,
       is_active: detail.is_active,
     });
+    const ents = await paFetch(`/api/platform-admin/orgs/${id}/entitlements`);
+    if (ents.ok) setEntitlements((await ents.json()) as Entitlement[]);
     const m = await paFetch(`/api/platform-admin/orgs/${id}/members`);
     if (m.ok) setMembers((await m.json()) as Member[]);
     const a = await paFetch(`/api/platform-admin/orgs/${id}/audit`);
@@ -95,6 +116,32 @@ export default function OrgDetailPage() {
     }
     await load();
     setBusy(null);
+  }
+
+  async function toggleEntitlement(service: string, granted: boolean) {
+    setBusy(`ent:${service}`);
+    setError(null);
+    try {
+      const res = await paFetch(`/api/platform-admin/orgs/${id}/entitlements`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ changes: { [service]: granted } }),
+      });
+      if (res.ok) {
+        // The PATCH response is the fresh panel — apply it even if the reload below fails.
+        setEntitlements((await res.json()) as Entitlement[]);
+      } else {
+        const data = (await res.json().catch(() => ({}))) as { detail?: unknown };
+        setError(
+          typeof data.detail === "string" ? data.detail : "Entitlement update failed",
+        );
+      }
+      await load(); // refresh audit trail alongside
+    } catch {
+      setError("Entitlement update failed — check your connection");
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function saveEdit(e: React.FormEvent) {
@@ -250,6 +297,75 @@ export default function OrgDetailPage() {
         </div>
       </div>
 
+      {entitlements !== null && (
+        <div className="pa-section">
+          <h3 className="pa-section-title">
+            Entitlements
+            <span className="pa-ent-seats">Seats: {org.member_count} / {org.seat_limit} (change via Edit)</span>
+          </h3>
+          <div className="pa-table-wrap">
+            <table className="pa-table">
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Status</th>
+                  <th>Effective</th>
+                  <th>Expires</th>
+                  {isAdmin && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {entitlements.map((ent) => (
+                  <tr key={ent.service}>
+                    <td className="pa-td-name">{SERVICE_LABELS[ent.service] ?? ent.service}</td>
+                    <td>
+                      {ent.effective ? (
+                        ent.expires_at ? (
+                          <span className="pa-pill pa-pill-pending">Trial</span>
+                        ) : (
+                          <span className="pa-pill pa-pill-active">Active</span>
+                        )
+                      ) : ent.granted ? (
+                        ent.effective_at && new Date(ent.effective_at) > new Date() ? (
+                          <span className="pa-pill pa-pill-pending">Scheduled</span>
+                        ) : (
+                          <span className="pa-pill pa-pill-rejected">Expired</span>
+                        )
+                      ) : (
+                        <span className="pa-pill pa-pill-inactive">Off</span>
+                      )}
+                    </td>
+                    <td className="pa-td-dim">{ent.effective_at ? formatDateTime(ent.effective_at) : "—"}</td>
+                    <td className="pa-td-dim">{ent.expires_at ? formatDateTime(ent.expires_at) : "—"}</td>
+                    {isAdmin && (
+                      <td className="pa-ent-action">
+                        {ent.granted && ent.effective ? (
+                          <button
+                            className="pa-btn-secondary pa-btn-sm"
+                            disabled={busy !== null}
+                            onClick={() => void toggleEntitlement(ent.service, false)}
+                          >
+                            {busy === `ent:${ent.service}` ? "Saving…" : "Revoke"}
+                          </button>
+                        ) : (
+                          <button
+                            className="pa-btn-primary pa-btn-sm"
+                            disabled={busy !== null}
+                            onClick={() => void toggleEntitlement(ent.service, true)}
+                          >
+                            {busy === `ent:${ent.service}` ? "Saving…" : "Grant"}
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div className="pa-section">
         <h3 className="pa-section-title">Members ({members.length})</h3>
         <div className="pa-table-wrap">
@@ -350,6 +466,9 @@ const styles = `
   .pa-audit-actor { color: #d1d5db; }
   .pa-audit-time { color: #6b7280; margin-left: auto; white-space: nowrap; }
   .pa-audit-meta { color: #4b5563; width: 100%; word-break: break-all; }
+  .pa-ent-seats { float: right; font-weight: 400; text-transform: none; letter-spacing: 0; color: #6b7280; }
+  .pa-ent-action { text-align: right; white-space: nowrap; }
+  .pa-btn-sm { padding: 5px 12px; font-size: 12px; }
   .pa-loading { color: #6b7280; font-size: 13px; padding: 12px 0; }
   .pa-error { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.25); border-radius: 6px; padding: 9px 12px; font-size: 13px; color: #f87171; margin-bottom: 16px; }
   .pa-btn-primary { background: #4f72f8; color: #fff; border: none; border-radius: 7px; padding: 9px 16px; font-size: 13px; font-weight: 500; cursor: pointer; transition: background 0.15s, opacity 0.15s; }

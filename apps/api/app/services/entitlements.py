@@ -27,17 +27,18 @@ SERVICE_WHATSAPP_IN = "whatsapp:inbound"
 SERVICE_WHATSAPP_OUT = "whatsapp:outbound"
 SERVICE_AI_ASSIST = "ai_assist"
 
-SERVICES: frozenset[str] = frozenset(
-    {
-        SERVICE_VOICE_IN,
-        SERVICE_VOICE_OUT,
-        SERVICE_SMS_IN,
-        SERVICE_SMS_OUT,
-        SERVICE_WHATSAPP_IN,
-        SERVICE_WHATSAPP_OUT,
-        SERVICE_AI_ASSIST,
-    }
+# Canonical display order (staff console panels); SERVICES is the policy set.
+SERVICE_ORDER: tuple[str, ...] = (
+    SERVICE_VOICE_IN,
+    SERVICE_VOICE_OUT,
+    SERVICE_SMS_IN,
+    SERVICE_SMS_OUT,
+    SERVICE_WHATSAPP_IN,
+    SERVICE_WHATSAPP_OUT,
+    SERVICE_AI_ASSIST,
 )
+
+SERVICES: frozenset[str] = frozenset(SERVICE_ORDER)
 
 # Trial scope is a product decision (PRD Q3, 2026-07-07): WhatsApp both ways +
 # outbound calling only. voice:inbound and SMS are deliberately excluded — they
@@ -145,6 +146,86 @@ def invalidate_entitlements(org_id: uuid.UUID) -> None:
         get_redis().delete(_cache_key(org_id))
     except Exception:  # noqa: BLE001 — TTL is the safety net if this fails
         log.warning("entitlement cache invalidation failed for org %s", org_id)
+
+
+def list_entitlements(db: Session, org_id: uuid.UUID) -> list[OrgEntitlement]:
+    """All stored grant rows for the org (staff console; absent services have no row)."""
+    return list(db.scalars(select(OrgEntitlement).where(OrgEntitlement.organization_id == org_id)))
+
+
+def entitlement_panel(db: Session, org_id: uuid.UUID) -> list[dict]:
+    """The staff-console view: all seven services, stored rows merged over defaults.
+
+    `granted` is the raw stored flag; `effective` is what enforcement computes now
+    (a trial grant past its expiry is granted-but-not-effective).
+    """
+    rows = {row.service: row for row in list_entitlements(db, org_id)}
+    effective = _effective_grants(list(rows.values()))
+    panel = []
+    for service in SERVICE_ORDER:
+        row = rows.get(service)
+        panel.append(
+            {
+                "service": service,
+                "granted": bool(row.granted) if row else False,
+                "effective": effective.get(service, False),
+                "effective_at": row.effective_at if row else None,
+                "expires_at": row.expires_at if row else None,
+            }
+        )
+    return panel
+
+
+def _audit_snapshot(row: OrgEntitlement | None, effective: bool) -> dict:
+    """One side of an audit before/after pair: raw flag, effective answer, expiry."""
+    return {
+        "granted": bool(row.granted) if row else False,
+        "effective": effective,
+        "expires_at": row.expires_at.isoformat() if row and row.expires_at else None,
+    }
+
+
+def set_entitlements(db: Session, org_id: uuid.UUID, changes: dict[str, bool]) -> dict[str, dict]:
+    """Apply staff grant/revoke decisions; return per-service audit before → after.
+
+    Grant = paid: effective now, never expires (overwrites any trial expiry — this
+    is the convert-trial-to-paid path, UJ-1). Re-granting an already-active paid
+    service is a no-op so the original grant date survives. Revoke flips
+    granted=False on the existing row; rows are never deleted.
+    Each audit side records {granted, effective, expires_at} so a trial→paid
+    conversion (effective true→true but expiry cleared) stays distinguishable
+    from a no-op. No commit: the caller owns the transaction and must invalidate
+    the cache after committing.
+    """
+    unknown = set(changes) - SERVICES
+    if unknown:
+        raise ValueError(f"unknown entitlement services: {sorted(unknown)}")
+
+    rows = {row.service: row for row in list_entitlements(db, org_id)}
+    effective = _effective_grants(list(rows.values()))
+    now = datetime.now(UTC)
+    audit: dict[str, dict] = {}
+
+    for service, granted in changes.items():
+        row = rows.get(service)
+        before = _audit_snapshot(row, effective.get(service, False))
+        if granted:
+            if row is None:
+                row = OrgEntitlement(organization_id=org_id, service=service)
+                db.add(row)
+                rows[service] = row
+            already_paid_active = (
+                row.granted and row.expires_at is None and effective.get(service, False)
+            )
+            row.granted = True
+            if not already_paid_active:
+                row.effective_at = now
+            row.expires_at = None
+        elif row is not None:
+            row.granted = False
+        audit[service] = {"before": before, "after": _audit_snapshot(row, granted)}
+
+    return audit
 
 
 def grant_trial_entitlements(db: Session, org_id: uuid.UUID) -> None:

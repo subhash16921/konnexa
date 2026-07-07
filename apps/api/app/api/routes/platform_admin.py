@@ -18,7 +18,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -44,6 +44,7 @@ from app.models.identity import (
 )
 from app.schemas.auth import OrgRead
 from app.services import email as email_service
+from app.services import entitlements as entitlements_service
 from app.services import twilio_provisioning
 from app.workers.service_bus import enqueue_workflow
 
@@ -815,6 +816,72 @@ def org_audit_trail(
         )
         for a in rows
     ]
+
+
+class EntitlementRead(BaseModel):
+    service: str
+    granted: bool
+    effective: bool
+    effective_at: datetime | None
+    expires_at: datetime | None
+
+
+class EntitlementsPatchRequest(BaseModel):
+    changes: dict[str, bool] = Field(min_length=1)
+
+    @field_validator("changes")
+    @classmethod
+    def _known_services(cls, v: dict[str, bool]) -> dict[str, bool]:
+        unknown = set(v) - entitlements_service.SERVICES
+        if unknown:
+            raise ValueError(f"unknown services: {sorted(unknown)}")
+        return v
+
+
+@router.get("/orgs/{org_id}/entitlements", response_model=list[EntitlementRead])
+def get_org_entitlements(
+    org_id: str,
+    current: PlatformUser = Depends(require_sales_or_admin),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """All seven services with granted/effective state and dates. Staff-readable."""
+    org = _org_or_404(db, org_id)
+    return entitlements_service.entitlement_panel(db, org.id)
+
+
+@router.patch("/orgs/{org_id}/entitlements", response_model=list[EntitlementRead])
+def update_org_entitlements(
+    org_id: str,
+    payload: EntitlementsPatchRequest,
+    request: Request,
+    current: PlatformUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """Grant/revoke services for an org. platform_admin only; audited; takes effect
+    on the org's next action (cache invalidated after commit)."""
+    org = _org_or_404(db, org_id)
+    before_after = entitlements_service.set_entitlements(db, org.id, payload.changes)
+    _audit(
+        db,
+        current,
+        "update_entitlements",
+        request,
+        resource_type="organization",
+        resource_id=str(org.id),
+        meta={"changes": before_after},
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        # Two admins granting the same absent service race on the unique constraint.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Entitlements changed concurrently — reload and retry",
+        ) from exc
+    # Post-commit so a failed commit can't leave the cache empty over uncommitted state.
+    entitlements_service.invalidate_entitlements(org.id)
+    return entitlements_service.entitlement_panel(db, org.id)
 
 
 @router.post("/orgs/{org_id}/provision-retry", response_model=OrgRead)
