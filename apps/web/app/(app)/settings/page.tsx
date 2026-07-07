@@ -51,7 +51,19 @@ interface OrgData {
   name: string;
   timezone: string;
   seat_limit: number;
+  entitlements?: Record<string, boolean>;
 }
+
+// Same seven service ids as the platform (channel:direction + ai_assist).
+const SERVICE_LABELS: [string, string][] = [
+  ["voice:inbound", "Voice · Inbound"],
+  ["voice:outbound", "Voice · Outbound"],
+  ["sms:inbound", "SMS · Inbound"],
+  ["sms:outbound", "SMS · Outbound"],
+  ["whatsapp:inbound", "WhatsApp · Inbound"],
+  ["whatsapp:outbound", "WhatsApp · Outbound"],
+  ["ai_assist", "AI Assist"],
+];
 
 interface Invite {
   id: string;
@@ -104,6 +116,7 @@ interface PhoneNumberList {
 
 export default function SettingsPage() {
   const [org, setOrg] = useState<OrgData | null>(null);
+  const [orgLoadFailed, setOrgLoadFailed] = useState(false);
   const [orgName, setOrgName] = useState("");
   const [orgTimezone, setOrgTimezone] = useState("");
   const [orgEditing, setOrgEditing] = useState(false);
@@ -160,9 +173,11 @@ export default function SettingsPage() {
           setOrg(d);
           setOrgName(d.name ?? "");
           setOrgTimezone(d.timezone ?? "");
+        } else {
+          setOrgLoadFailed(true);
         }
       })
-      .catch(() => {});
+      .catch(() => setOrgLoadFailed(true));
   }, []);
 
   useEffect(() => {
@@ -638,6 +653,46 @@ export default function SettingsPage() {
                     <p className="text-sm">{org?.timezone ?? "—"}</p>
                   </div>
                 </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Subscription — read-only entitlement state (server enforces; this is display) */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Subscription</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {org?.entitlements ? (
+                <>
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {SERVICE_LABELS.map(([service, label]) => {
+                      const active = org.entitlements?.[service] === true;
+                      return (
+                        <li
+                          key={service}
+                          className="flex items-center justify-between rounded-md border px-3 py-2"
+                        >
+                          <span className={active ? "text-sm" : "text-sm text-muted-foreground"}>
+                            {label}
+                          </span>
+                          <Badge tone={active ? "emerald" : "slate"}>
+                            {active ? "Active" : "Not included"}
+                          </Badge>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Contact Konnexa to change your subscription.
+                  </p>
+                </>
+              ) : orgLoadFailed ? (
+                <p className="text-sm text-muted-foreground">
+                  Couldn&apos;t load your subscription — reload the page to retry.
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground">Loading subscription…</p>
               )}
             </CardContent>
           </Card>

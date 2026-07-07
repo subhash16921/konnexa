@@ -119,6 +119,13 @@ class OrgRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class OrgMeRead(OrgRead):
+    """Org payload for tenant self-views — adds the effective entitlement map
+    the web UI renders (AD-3: display only, never enforcement)."""
+
+    entitlements: dict[str, bool]
+
+
 class OrgUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=180)
     timezone: str | None = Field(default=None, max_length=80)

@@ -185,6 +185,16 @@ def _audit_snapshot(row: OrgEntitlement | None, effective: bool) -> dict:
     }
 
 
+def effective_entitlements(db: Session, org_id: uuid.UUID) -> dict[str, bool]:
+    """Tenant-facing view: all seven services → effective grant, absent = False.
+
+    Display path only (GET /v1/organizations/me) — enforcement stays with
+    check_entitlement and its cache (AD-2).
+    """
+    effective = _effective_grants(list_entitlements(db, org_id))
+    return {service: effective.get(service, False) for service in SERVICE_ORDER}
+
+
 def set_entitlements(db: Session, org_id: uuid.UUID, changes: dict[str, bool]) -> dict[str, dict]:
     """Apply staff grant/revoke decisions; return per-service audit before → after.
 
