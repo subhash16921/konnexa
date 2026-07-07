@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     twilio_from_number: str | None = None  # Twilio number used as outbound caller ID
     twilio_validate_webhooks: bool = False  # enable in production
 
+    # Speech-to-text (AI call notes — AD-5). Provider swappable by settings; the
+    # default is provisional pending the measured bake-off (story 2.1, MEMLOG).
+    stt_provider: str = "sarvam"  # "sarvam" | "deepgram"
+    sarvam_api_key: str | None = None  # Key Vault: sarvam-api-key → env SARVAM_API_KEY
+    deepgram_api_key: str | None = None  # Key Vault: deepgram-api-key → env DEEPGRAM_API_KEY
+    # Per-attempt deadline, incl. Sarvam batch-job polling
+    stt_timeout_seconds: int = Field(default=120, ge=1)
+
     # Zoho SMTP — org approval email notifications
     smtp_host: str = "smtppro.zoho.in"
     smtp_port: int = 587
