@@ -43,6 +43,16 @@ def handle_workflow(msg: func.ServiceBusMessage) -> None:
 
         twilio_provisioning.run_provisioning(org_id)
 
+    elif msg_type == "ai_call_notes":
+        call_id = payload.get("call_id")
+        org_id = payload.get("org_id")
+        if not call_id or not org_id:
+            raise ValueError("ai_call_notes message is missing call_id or org_id")
+        logging.info("Running AI call-notes pipeline for call %s", call_id)
+        from app.services import ai_notes  # noqa: PLC0415
+
+        ai_notes.run_ai_notes_pipeline(call_id, org_id, payload.get("triggered_at"))
+
     else:
         # Unknown types: complete without action so they don't block the queue.
         logging.warning("Unknown workflow message type %r — completing without action", msg_type)

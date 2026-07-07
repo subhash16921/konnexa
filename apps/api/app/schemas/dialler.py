@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # ── DNC ───────────────────────────────────────────────────────────────────────
 
@@ -92,6 +92,16 @@ class AgentStateRead(BaseModel):
     current_campaign_call_id: str | None = None
     current_contact_name: str | None = None
     current_contact_phone: str | None = None
+    # Redis hash merge semantics store "" for not-yet-known — coerce it to None
+    # so the API contract is real, not a convention consumers must remember.
+    # call_id keys the ACW ai-notes poll (AD-4, Story 2.3).
+    current_call_id: str | None = None
+    current_contact_id: str | None = None
+
+    @field_validator("current_call_id", "current_contact_id", mode="before")
+    @classmethod
+    def _empty_to_none(cls, v: str | None) -> str | None:
+        return v or None
 
 
 # ── Disposition submission ────────────────────────────────────────────────────

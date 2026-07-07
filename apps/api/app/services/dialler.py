@@ -332,6 +332,10 @@ def dial_next(
             current_campaign_call_id=str(campaign_call.id),
             current_contact_name=contact_display,
             current_contact_phone=contact_phone,
+            current_contact_id=str(contact.id) if contact else "",
+            # hset merges: blank the previous call's id so it can't leak into
+            # this dial's ACW (the status webhook sets the new one).
+            current_call_id="",
         )
 
         # Initiate Twilio call

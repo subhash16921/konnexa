@@ -57,6 +57,7 @@ const SERVICE_LABELS: Record<string, string> = {
 interface UsagePeriod {
   messages: Record<string, { inbound: number; outbound: number }>;
   call_minutes: Record<string, number>;
+  ai?: { stt_minutes: number; tokens: number; cost_inr: number };
 }
 
 interface OrgUsage {
@@ -440,6 +441,38 @@ export default function OrgDetailPage() {
                   <td>{usage.mtd.call_minutes.inbound ?? 0}</td>
                   <td>{usage.last_month.call_minutes.inbound ?? 0}</td>
                 </tr>
+                {(() => {
+                  // Optional-chain with zero defaults: an old API build during a
+                  // deploy window may serve a payload without `ai` — the panel
+                  // must degrade, not white-screen.
+                  const aiMtd = usage.mtd.ai ?? { stt_minutes: 0, tokens: 0, cost_inr: 0 };
+                  const aiLast = usage.last_month.ai ?? { stt_minutes: 0, tokens: 0, cost_inr: 0 };
+                  const hasAi = [aiMtd, aiLast].some(
+                    // cost included: a failed run can carry STT cost with zero
+                    // tokens and unknown duration — spend must never hide.
+                    (p) => p.tokens > 0 || p.stt_minutes > 0 || p.cost_inr > 0,
+                  );
+                  if (!hasAi) return null;
+                  return (
+                    <>
+                      <tr>
+                        <td className="pa-td-name">AI · STT minutes</td>
+                        <td>{aiMtd.stt_minutes}</td>
+                        <td>{aiLast.stt_minutes}</td>
+                      </tr>
+                      <tr>
+                        <td className="pa-td-name">AI · tokens</td>
+                        <td>{aiMtd.tokens.toLocaleString()}</td>
+                        <td>{aiLast.tokens.toLocaleString()}</td>
+                      </tr>
+                      <tr>
+                        <td className="pa-td-name">AI · est. cost (₹)</td>
+                        <td>{aiMtd.cost_inr.toFixed(2)}</td>
+                        <td>{aiLast.cost_inr.toFixed(2)}</td>
+                      </tr>
+                    </>
+                  );
+                })()}
                 <tr>
                   <td className="pa-td-name">Active seats</td>
                   <td colSpan={2}>{usage.active_seats}</td>
