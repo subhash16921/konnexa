@@ -10,6 +10,7 @@ from app.models.crm import (
     Task,
 )
 from app.models.dialler import CampaignCall, CampaignSession, DispositionCode, DNCEntry
+from app.models.entitlements import OrgEntitlement
 from app.models.identity import Membership, Organization, User
 from app.models.messaging import ChannelAccount, Conversation, Message, MessageEvent
 from app.models.ops import AuditLog, WebhookEvent
@@ -34,6 +35,7 @@ __all__ = [
     "MessageEvent",
     "Note",
     "Organization",
+    "OrgEntitlement",
     "DispositionCode",
     "DNCEntry",
     "Tag",

@@ -15,6 +15,7 @@ class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_calls_contact_started", "contact_id", "started_at"),
         Index("ix_calls_org_started", "organization_id", "started_at"),
+        Index("ix_calls_org_created", "organization_id", "created_at"),
         CheckConstraint("direction IN ('inbound', 'outbound')", name="direction"),
         CheckConstraint("call_type IN ('pstn', 'webrtc')", name="call_type"),
         CheckConstraint(

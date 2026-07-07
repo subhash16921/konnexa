@@ -12,7 +12,14 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=180)
     email: EmailStr
     password: str = Field(min_length=8)
-    seat_limit: int = Field(default=5, ge=1, le=100)
+    seat_limit: int = Field(
+        default=5,
+        ge=1,
+        le=100,
+        deprecated=True,
+        description="Ignored: self-serve orgs always start on the 2-seat trial; "
+        "Konnexa staff raise seats after purchase.",
+    )
 
 
 class LoginRequest(BaseModel):
@@ -110,6 +117,13 @@ class OrgRead(BaseModel):
     twilio_status: str
 
     model_config = {"from_attributes": True}
+
+
+class OrgMeRead(OrgRead):
+    """Org payload for tenant self-views — adds the effective entitlement map
+    the web UI renders (AD-3: display only, never enforcement)."""
+
+    entitlements: dict[str, bool]
 
 
 class OrgUpdate(BaseModel):

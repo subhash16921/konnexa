@@ -124,11 +124,14 @@ jobs:
           # infra deploys never disturb the apps. deploy-api/web still own image
           # rollouts; on a brand-new env (no app yet) we fall back to the default.
           IMG_PARAMS=""
+          # Pick the newest ACTIVE revision's image regardless of runningState:
+          # a scale-to-zero app (minReplicas=0) reports ScaledToZero, not Running,
+          # and filtering on ==Running would return empty and blank the live image.
           API_IMG=$(az containerapp revision list -n konnexa-api -g "$RG" \
-            --query "[?properties.active && properties.runningState=='Running'].properties.template.containers[0].image | [0]" \
+            --query "reverse(sort_by([?properties.active], &properties.createdTime))[0].properties.template.containers[0].image" \
             -o tsv 2>/dev/null || true)
           WEB_IMG=$(az containerapp revision list -n konnexa-web -g "$RG" \
-            --query "[?properties.active && properties.runningState=='Running'].properties.template.containers[0].image | [0]" \
+            --query "reverse(sort_by([?properties.active], &properties.createdTime))[0].properties.template.containers[0].image" \
             -o tsv 2>/dev/null || true)
           case "$API_IMG" in *konnexa-api:*) IMG_PARAMS="$IMG_PARAMS apiImage=$API_IMG" ;; esac
           case "$WEB_IMG" in *konnexa-web:*) IMG_PARAMS="$IMG_PARAMS webImage=$WEB_IMG" ;; esac

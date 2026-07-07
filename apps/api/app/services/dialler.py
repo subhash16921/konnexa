@@ -200,6 +200,15 @@ def dial_next(
     if not campaign:
         return DialResult(action="queue_empty", reason="Campaign not found")
 
+    # Single choke point: every continuation path (resume, disposition advance,
+    # webhook voicemail, ACW worker) funnels through here, so a revoked or
+    # expired outbound entitlement stops the dialler mid-session.
+    from app.services.entitlements import check_entitlement
+
+    if not check_entitlement(db, session.organization_id, f"{campaign.campaign_type}:outbound"):
+        agent_state_set(r, session.agent_user_id, status=AgentStatus.paused.value)
+        return DialResult(action="entitlement_missing", reason="Outbound entitlement revoked")
+
     # B5: calling hours gate
     if not calling_hours_ok(campaign):
         agent_state_set(r, session.agent_user_id, status=AgentStatus.paused.value)
