@@ -46,6 +46,7 @@ from app.schemas.auth import OrgRead
 from app.services import email as email_service
 from app.services import entitlements as entitlements_service
 from app.services import twilio_provisioning
+from app.services import usage as usage_service
 from app.workers.service_bus import enqueue_workflow
 
 log = logging.getLogger(__name__)
@@ -882,6 +883,31 @@ def update_org_entitlements(
     # Post-commit so a failed commit can't leave the cache empty over uncommitted state.
     entitlements_service.invalidate_entitlements(org.id)
     return entitlements_service.entitlement_panel(db, org.id)
+
+
+class UsagePeriod(BaseModel):
+    messages: dict[str, dict[str, int]]
+    call_minutes: dict[str, float]
+
+
+class OrgUsageRead(BaseModel):
+    generated_at: datetime
+    active_seats: int
+    mtd: UsagePeriod
+    last_month: UsagePeriod
+
+
+@router.get("/orgs/{org_id}/usage", response_model=OrgUsageRead)
+def get_org_usage(
+    org_id: str,
+    refresh: bool = False,
+    current: PlatformUser = Depends(require_sales_or_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """MTD + last-month message/call/seat counters for invoicing (FR-17, AD-9).
+    Served from a daily Redis rollup; ?refresh=true recomputes."""
+    org = _org_or_404(db, org_id)
+    return usage_service.org_usage_summary(db, org.id, refresh=refresh)
 
 
 @router.post("/orgs/{org_id}/provision-retry", response_model=OrgRead)

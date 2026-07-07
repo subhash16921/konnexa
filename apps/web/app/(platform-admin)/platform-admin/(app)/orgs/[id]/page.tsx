@@ -54,6 +54,25 @@ const SERVICE_LABELS: Record<string, string> = {
   ai_assist: "AI Assist",
 };
 
+interface UsagePeriod {
+  messages: Record<string, { inbound: number; outbound: number }>;
+  call_minutes: Record<string, number>;
+}
+
+interface OrgUsage {
+  generated_at: string;
+  active_seats: number;
+  mtd: UsagePeriod;
+  last_month: UsagePeriod;
+}
+
+const USAGE_CHANNELS = ["whatsapp", "sms", "voice"] as const;
+const USAGE_CHANNEL_LABELS: Record<(typeof USAGE_CHANNELS)[number], string> = {
+  whatsapp: "WhatsApp",
+  sms: "SMS",
+  voice: "Voice",
+};
+
 interface AuditEntry {
   id: string;
   actor_email: string;
@@ -67,6 +86,8 @@ export default function OrgDetailPage() {
   const [org, setOrg] = useState<OrgDetail | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [entitlements, setEntitlements] = useState<Entitlement[] | null>(null);
+  const [usage, setUsage] = useState<OrgUsage | null>(null);
+  const [usageError, setUsageError] = useState(false);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [role, setRole] = useState("sales");
   const [notFound, setNotFound] = useState(false);
@@ -92,6 +113,17 @@ export default function OrgDetailPage() {
     });
     const ents = await paFetch(`/api/platform-admin/orgs/${id}/entitlements`);
     if (ents.ok) setEntitlements((await ents.json()) as Entitlement[]);
+    try {
+      const u = await paFetch(`/api/platform-admin/orgs/${id}/usage`);
+      if (u.ok) {
+        setUsage((await u.json()) as OrgUsage);
+        setUsageError(false);
+      } else {
+        setUsageError(true);
+      }
+    } catch {
+      setUsageError(true);
+    }
     const m = await paFetch(`/api/platform-admin/orgs/${id}/members`);
     if (m.ok) setMembers((await m.json()) as Member[]);
     const a = await paFetch(`/api/platform-admin/orgs/${id}/audit`);
@@ -367,6 +399,92 @@ export default function OrgDetailPage() {
       )}
 
       <div className="pa-section">
+        <h3 className="pa-section-title">
+          Usage
+          <span className="pa-ent-seats">for invoicing — UTC months</span>
+        </h3>
+        {usage ? (
+          <div className="pa-table-wrap">
+            <table className="pa-table">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Month to date</th>
+                  <th>Last month</th>
+                </tr>
+              </thead>
+              <tbody>
+                {USAGE_CHANNELS.filter(
+                  (channel) =>
+                    channel !== "voice" ||
+                    Object.values(usage.mtd.messages[channel] ?? {}).some((n) => n > 0) ||
+                    Object.values(usage.last_month.messages[channel] ?? {}).some((n) => n > 0),
+                ).flatMap((channel) =>
+                  (["outbound", "inbound"] as const).map((direction) => (
+                    <tr key={`${channel}-${direction}`}>
+                      <td className="pa-td-name">
+                        {USAGE_CHANNEL_LABELS[channel]} messages · {direction}
+                      </td>
+                      <td>{usage.mtd.messages[channel]?.[direction] ?? 0}</td>
+                      <td>{usage.last_month.messages[channel]?.[direction] ?? 0}</td>
+                    </tr>
+                  )),
+                )}
+                <tr>
+                  <td className="pa-td-name">Call minutes · outbound</td>
+                  <td>{usage.mtd.call_minutes.outbound ?? 0}</td>
+                  <td>{usage.last_month.call_minutes.outbound ?? 0}</td>
+                </tr>
+                <tr>
+                  <td className="pa-td-name">Call minutes · inbound</td>
+                  <td>{usage.mtd.call_minutes.inbound ?? 0}</td>
+                  <td>{usage.last_month.call_minutes.inbound ?? 0}</td>
+                </tr>
+                <tr>
+                  <td className="pa-td-name">Active seats</td>
+                  <td colSpan={2}>{usage.active_seats}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ) : usageError ? (
+          <p className="pa-loading">Couldn&apos;t load usage — try Refresh.</p>
+        ) : (
+          <p className="pa-loading">Loading usage…</p>
+        )}
+        {/* refresh failure must stay visible even when a stale table is rendered */}
+        {usage && usageError && (
+          <p className="pa-usage-error">Refresh failed — the numbers above may be stale.</p>
+        )}
+        <div className="pa-usage-footer">
+          {usage && (
+            <span className="pa-usage-asof">as of {formatDateTime(usage.generated_at)}</span>
+          )}
+          <button
+            className="pa-btn-secondary pa-btn-sm"
+            disabled={busy !== null}
+            onClick={() => {
+              void (async () => {
+                setBusy("usage");
+                setUsageError(false);
+                try {
+                  const u = await paFetch(`/api/platform-admin/orgs/${id}/usage?refresh=true`);
+                  if (u.ok) setUsage((await u.json()) as OrgUsage);
+                  else setUsageError(true);
+                } catch {
+                  setUsageError(true);
+                } finally {
+                  setBusy(null);
+                }
+              })();
+            }}
+          >
+            {busy === "usage" ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+      </div>
+
+      <div className="pa-section">
         <h3 className="pa-section-title">Members ({members.length})</h3>
         <div className="pa-table-wrap">
           <table className="pa-table">
@@ -467,6 +585,9 @@ const styles = `
   .pa-audit-time { color: #6b7280; margin-left: auto; white-space: nowrap; }
   .pa-audit-meta { color: #4b5563; width: 100%; word-break: break-all; }
   .pa-ent-seats { float: right; font-weight: 400; text-transform: none; letter-spacing: 0; color: #6b7280; }
+  .pa-usage-footer { margin-top: 10px; display: flex; align-items: center; gap: 12px; }
+  .pa-usage-asof { font-size: 11px; color: #6b7280; }
+  .pa-usage-error { margin-top: 8px; font-size: 12px; color: #f59e0b; }
   .pa-ent-action { text-align: right; white-space: nowrap; }
   .pa-btn-sm { padding: 5px 12px; font-size: 12px; }
   .pa-loading { color: #6b7280; font-size: 13px; padding: 12px 0; }

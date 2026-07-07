@@ -7,3 +7,7 @@
 ## Deferred from: code review of 1-4-tenants-can-see-what-theyre-subscribed-to (2026-07-07)
 
 - `PATCH /v1/organizations/me` has no role restriction — any active membership (incl. `viewer`) can rename the org or change its timezone. Pre-existing; fix belongs with a broader tenant-roles pass.
+
+## Deferred from: code review of 1-5-usage-counters-for-invoicing (2026-07-07)
+
+- Usage compute has no single-flight/stampede guard: concurrent cache misses (daily key rollover) each run the full aggregation. Bounded by the new (org, created_at) indexes and a staff-only audience; add a lock only if the panel gains wider traffic.
