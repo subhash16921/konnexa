@@ -61,11 +61,11 @@ development_status:
   2-3-acw-pre-fill-experience: done
   2-4-ai-metering-surfaced-and-controllable: done
   epic-2-retrospective: optional
-  epic-3: backlog
-  3-1-lead-webhook-endpoint-with-dedupe-and-raw-storage: backlog
-  3-2-post-ingestion-automation: backlog
-  3-3-webhook-configuration-ui: backlog
-  3-4-ctwa-ad-attribution-on-inbound-whatsapp: backlog
+  epic-3: done
+  3-1-lead-webhook-endpoint-with-dedupe-and-raw-storage: done
+  3-2-post-ingestion-automation: done
+  3-3-webhook-configuration-ui: done
+  3-4-ctwa-ad-attribution-on-inbound-whatsapp: done
   epic-3-retrospective: optional
   epic-4: backlog
   4-1-dlt-metadata-and-campaign-activation-gating: backlog

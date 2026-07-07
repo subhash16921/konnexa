@@ -22,6 +22,7 @@ export interface Contact {
   lifecycle_stage: string;
   source: string | null;
   consent_status: string;
+  metadata?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
   channels: ContactChannel[];
