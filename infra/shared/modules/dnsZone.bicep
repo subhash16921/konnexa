@@ -11,38 +11,39 @@
 
 param zoneName string = 'getkonnexa.com'
 
+@description('Resource id of the PRD marketing-site Static Web App — apex alias target.')
+param websiteSwaResourceId string = '/subscriptions/88dfa5ae-acc2-4a89-be06-5040ea3d0cb5/resourceGroups/rg-konnexa-prd/providers/Microsoft.Web/staticSites/swa-konnexa-website-prd'
+
+@description('Default hostname of the PRD marketing-site SWA — www CNAME target.')
+param websiteSwaHostname string = 'thankful-rock-0958e4200.7.azurestaticapps.net'
+
 resource zone 'Microsoft.Network/dnsZones@2018-05-01' = {
   name: zoneName
   location: 'global'
 }
 
-// ── Apex website (GitHub Pages) ────────────────────────────────────────────────
+// ── Apex + www website (Azure Static Web App, PRD) ─────────────────────────────
+// Apex uses an Azure DNS alias A record targeting the SWA resource (SWAs have
+// no stable IP); www is a plain CNAME. The old GitHub-Pages A/AAAA records
+// were removed 2026-07-08 — that site never launched (private repo, Free plan).
 
 resource apexA 'Microsoft.Network/dnsZones/A@2018-05-01' = {
   parent: zone
   name: '@'
   properties: {
     TTL: 3600
-    ARecords: [
-      { ipv4Address: '185.199.108.153' }
-      { ipv4Address: '185.199.109.153' }
-      { ipv4Address: '185.199.110.153' }
-      { ipv4Address: '185.199.111.153' }
-    ]
+    targetResource: {
+      id: websiteSwaResourceId
+    }
   }
 }
 
-resource apexAAAA 'Microsoft.Network/dnsZones/AAAA@2018-05-01' = {
+resource wwwCname 'Microsoft.Network/dnsZones/CNAME@2018-05-01' = {
   parent: zone
-  name: '@'
+  name: 'www'
   properties: {
     TTL: 3600
-    AAAARecords: [
-      { ipv6Address: '2606:50c0:8000::153' }
-      { ipv6Address: '2606:50c0:8001::153' }
-      { ipv6Address: '2606:50c0:8002::153' }
-      { ipv6Address: '2606:50c0:8003::153' }
-    ]
+    CNAMERecord: { cname: websiteSwaHostname }
   }
 }
 
@@ -71,6 +72,9 @@ resource apexTXT 'Microsoft.Network/dnsZones/TXT@2018-05-01' = {
       // SPF must include zohomail.in (the India DC include that actually
       // publishes Zoho's sending IPs) — include:zoho.in resolves to nothing.
       { value: ['v=spf1 include:zohomail.in ~all'] }
+      // Static Web App apex custom-domain validation (getkonnexa.com →
+      // swa-konnexa-website-prd). Token minted 2026-07-08; safe to keep.
+      { value: ['_oemn9bu0gqk72n10e0vaphzwx7gtzer'] }
     ]
   }
 }
