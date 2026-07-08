@@ -13,6 +13,13 @@ const NAV_ITEMS = [
   { href: "/platform-admin/orgs", label: "Organisations", roles: ["platform_admin", "sales"] },
   { href: "/platform-admin/orgs/new", label: "New client", roles: ["platform_admin", "sales"] },
   { href: "/platform-admin/team", label: "Team", roles: ["platform_admin"] },
+  // Client-agnostic onboarding reference (Story 4.2) — lands on the first
+  // runbook; the page's own pills switch between the three docs.
+  {
+    href: "/platform-admin/runbooks/dlt-runbook",
+    label: "Runbooks",
+    roles: ["platform_admin", "sales"],
+  },
   { href: "/platform-admin/audit", label: "Audit log", roles: ["platform_admin"] },
 ];
 
@@ -29,6 +36,10 @@ export default function PlatformNav({ platformRole, userEmail }: Props) {
 
   function isActive(href: string): boolean {
     if (pathname === href) return true;
+    // The Runbooks item deep-links to one runbook but owns the whole subtree.
+    if (href.startsWith("/platform-admin/runbooks")) {
+      return pathname.startsWith("/platform-admin/runbooks");
+    }
     // Dashboard and "New client" are exact-match only; Organisations owns its
     // subtree (e.g. the org detail page) except the /new form.
     if (href === "/platform-admin" || href === "/platform-admin/orgs/new") return false;
