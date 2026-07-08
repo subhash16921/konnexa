@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
@@ -296,6 +297,10 @@ async function apiFetch<T>(path: string, revalidate: number | false = 30): Promi
     next: { revalidate: revalidate === false ? 0 : revalidate },
     cache: revalidate === false ? "no-store" : undefined,
   });
+  // Expired/invalid session: send the user back to login instead of surfacing
+  // a generic error page. (The cookie's maxAge matches the JWT TTL, so this
+  // mainly catches skew and revoked tokens.)
+  if (res.status === 401) redirect("/login?expired=1");
   if (!res.ok) throw new Error(`API ${path} returned ${res.status}`);
   return res.json() as Promise<T>;
 }

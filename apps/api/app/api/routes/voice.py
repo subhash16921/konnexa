@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -16,6 +17,7 @@ from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from app.api.deps import get_current_user, get_organization_id
+from app.api.webhook_security import validate_twilio_signature
 from app.core.config import settings
 from app.core.redis import get_async_redis, get_redis
 from app.db.session import SessionLocal, get_db, set_org_context
@@ -28,6 +30,8 @@ from app.services.entitlements import (
     ensure_any_entitled,
     ensure_entitled,
 )
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/voice", tags=["voice"])  # P2: inbound ACW
 
@@ -173,6 +177,9 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
     Standard path: dials the `To` number directly.
     """
     form = dict(await request.form())
+    if not validate_twilio_signature(request, form):
+        log.warning("Invalid Twilio signature on voice TwiML webhook")
+        return PlainTextResponse("", status_code=403)
     to_number: str = form.get("To", "")
     campaign_call_id: str = form.get("campaign_call_id", "")
     # org_id passed by the browser SDK so the action callback can set RLS context
@@ -226,6 +233,9 @@ async def outbound_call_status(request: Request) -> PlainTextResponse:
     """Twilio <Dial> action callback — records the outbound call's final status
     and duration on the Call record (matched by the parent CallSid)."""
     form = dict(await request.form())
+    if not validate_twilio_signature(request, form):
+        log.warning("Invalid Twilio signature on outbound call-status webhook")
+        return PlainTextResponse("", status_code=403)
     call_sid = form.get("CallSid", "")
     dial_status = form.get("DialCallStatus")  # completed|busy|no-answer|failed|canceled
     dial_duration = form.get("DialCallDuration")
@@ -306,6 +316,9 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
     Creates a Call record so the agent can enter ACW after the call ends.
     """
     form = dict(await request.form())
+    if not validate_twilio_signature(request, form):
+        log.warning("Invalid Twilio signature on inbound voice TwiML webhook")
+        return PlainTextResponse("", status_code=403)
     to_number: str = form.get("To", "")
     from_number: str = form.get("From", "")
     call_sid: str = form.get("CallSid", "")
@@ -396,6 +409,9 @@ async def voice_twiml_inbound_complete(request: Request) -> PlainTextResponse:
     can set RLS context without a cross-tenant lookup.
     """
     form = dict(await request.form())
+    if not validate_twilio_signature(request, form):
+        log.warning("Invalid Twilio signature on inbound-complete webhook")
+        return PlainTextResponse("", status_code=403)
     call_sid: str = form.get("CallSid", "")
     dial_status: str = form.get("DialCallStatus", "completed")
     dial_duration: str = form.get("DialCallDuration", "")
