@@ -17,3 +17,15 @@ Deliberately parked — not forgotten. Each entry names its wake-up trigger.
 **Wake-up trigger:** MVP billable AND Epic 2 live with real per-org AI cost/quality telemetry (to price it honestly). First step then: `bmad-technical-research` spike — Twilio ConversationRelay (build) vs voice-agent platforms (buy/pilot).
 
 **Nothing being built forecloses this** — AD-5's provider abstraction and the entitlement model were designed to extend.
+
+## Interactive per-org onboarding checklists (client registration logging) — parked 2026-07-08
+
+**Prompt:** Subhash, reviewing the in-console runbooks: "whatever steps we are doing, like for DLT registration, we click on that particular step and it gets logged on client page."
+
+**The idea:** turn the three India onboarding runbooks from static reference docs into per-org checklists — each step checkable from the org's context, recording who/when (and surfacing in the org detail + audit trail). Answers "where are we with client X's onboarding?" for any staff member, across the multi-day DLT/Meta/number-procurement waits.
+
+**Shape when built:** `org_onboarding_steps` table (org_id, runbook, step_key, checked_by_platform_user, checked_at, note) + platform API + checkbox rendering over the runbook markdown + audit entries. Design questions to settle at build time: step identity when runbook text changes (stable step keys vs. positional), uncheck semantics, partial/blocked states (e.g. "submitted, awaiting Meta"), whether progress % shows on the orgs list.
+
+**Why parked, not built (decided 2026-07-08):** the runbooks are unvalidated drafts — step keys would churn as soon as the portal dry-run corrects them; Customer Zero's friction log (5.3) is the validation input that freezes the real steps. Interim: log onboarding milestones manually in the org's notes/audit trail during Customer Zero — doubles as design research.
+
+**Wake-up trigger:** Customer Zero complete + runbooks corrected from the dry-run (4.2 flipped to done). Then this is a strong first post-MVP story — likely alongside the second client onboarding, when two-staff coordination makes it pay.

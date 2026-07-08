@@ -40,9 +40,9 @@ export default async function RunbookPage({
 
   return (
     <div style={{ maxWidth: "860px" }}>
+      {/* No back button by design: the sidebar owns navigation, and readers
+          arriving from an org page use browser-back to return there. */}
       <p style={{ marginBottom: "1rem" }}>
-        <Link href="/platform-admin/orgs">← Back to orgs</Link>
-        <span style={{ margin: "0 0.5rem", color: "var(--pa-muted, #64748B)" }}>·</span>
         {Object.entries(RUNBOOKS).map(([s, label], i) => (
           <span key={s}>
             {i > 0 && <span style={{ margin: "0 0.35rem" }}>·</span>}
