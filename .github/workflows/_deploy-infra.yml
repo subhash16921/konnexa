@@ -106,7 +106,7 @@ jobs:
           # Map env label to the git branch the SWA watches and per-env custom domains.
           # DNS records (CNAME + asuid TXT) are pre-provisioned in the getkonnexa.com zone.
           case "$ENV_LABEL" in
-            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN=""
+            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN="www.getkonnexa.com"
                  WEB_APP_DOMAIN="app.getkonnexa.com"
                  API_APP_DOMAIN="api.getkonnexa.com" ;;
             svt) WEBSITE_BRANCH="SVT";  WEBSITE_DOMAIN=""
