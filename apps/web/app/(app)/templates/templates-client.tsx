@@ -65,6 +65,8 @@ function TemplateModal({
   const [language, setLanguage] = useState(template?.language ?? "en");
   const [kind, setKind] = useState(template?.kind ?? "whatsapp");
   const [providerName, setProviderName] = useState(template?.provider_template_name ?? "");
+  const [dltTemplateId, setDltTemplateId] = useState(template?.dlt_template_id ?? "");
+  const [dltHeader, setDltHeader] = useState(template?.dlt_header ?? "");
   const [variablesRaw, setVariablesRaw] = useState(
     template?.variables ? JSON.stringify(template.variables, null, 2) : "",
   );
@@ -87,6 +89,8 @@ function TemplateModal({
         language,
         kind,
         provider_template_name: providerName.trim() || null,
+        dlt_template_id: dltTemplateId.trim() || null,
+        dlt_header: dltHeader.trim() || null,
         variables,
       };
       const url = isEdit ? `/api/templates/${template!.id}` : "/api/templates";
@@ -163,6 +167,35 @@ function TemplateModal({
               Provider template name <span className="font-normal text-muted-foreground">(optional)</span>
             </label>
             <input className={inp} value={providerName} onChange={(e) => setProviderName(e.target.value)} placeholder="follow_up_v2" />
+            {kind === "sms" && (
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium">DLT template ID</label>
+                  <input
+                    className={inp}
+                    value={dltTemplateId}
+                    onChange={(e) => setDltTemplateId(e.target.value)}
+                    placeholder="1107..."
+                    maxLength={40}
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Required to activate SMS campaigns using this template (India DLT).
+                  </p>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium">
+                    DLT header <span className="font-normal text-muted-foreground">(optional)</span>
+                  </label>
+                  <input
+                    className={inp}
+                    value={dltHeader}
+                    onChange={(e) => setDltHeader(e.target.value)}
+                    placeholder="KNNEXA"
+                    maxLength={40}
+                  />
+                </div>
+              </div>
+            )}
             {kind === "whatsapp" && (
               <p className="mt-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
                 WhatsApp templates require Twilio approval before sending. Submit your template name

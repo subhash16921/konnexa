@@ -207,7 +207,10 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_SERVICE_BUS_WORKFLOW_QUEUE', value: workflowQueueName }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
             { name: 'ENVIRONMENT', value: 'production' }
-            { name: 'API_CORS_ORIGINS', value: !empty(webCustomDomain) ? 'https://${webCustomDomain}' : 'https://${webAppName}.${cae.properties.defaultDomain}' }
+            // Marketing-site origins appended so the public pricing-page pilot
+            // form can POST to /v1/leads/inbound from the browser (Story 5.1);
+            // the endpoint itself stays bearer-token gated.
+            { name: 'API_CORS_ORIGINS', value: !empty(webCustomDomain) ? 'https://${webCustomDomain},https://getkonnexa.com,https://www.getkonnexa.com' : 'https://${webAppName}.${cae.properties.defaultDomain}' }
             { name: 'TWILIO_ACCOUNT_SID', secretRef: 'twilio-account-sid' }
             { name: 'TWILIO_AUTH_TOKEN', secretRef: 'twilio-auth-token' }
             { name: 'TWILIO_API_KEY_SID', secretRef: 'twilio-api-key-sid' }

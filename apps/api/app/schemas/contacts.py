@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 from app.schemas.common import Timestamped
 from app.schemas.tags import TagRead
@@ -54,5 +54,14 @@ class ContactRead(Timestamped):
     lifecycle_stage: str
     source: str | None = None
     consent_status: str
+    # ORM attr is metadata_ (SQLAlchemy reserves .metadata); JSON key stays
+    # "metadata". AliasChoices matters: the contacts list cache stores dumped
+    # dicts keyed "metadata" and re-validates them on cache hits — a single
+    # ORM-side alias would silently blank the field on every cached response.
+    metadata: dict = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("metadata_", "metadata"),
+        serialization_alias="metadata",
+    )
     channels: list[ContactChannelRead] = Field(default_factory=list)
     tags: list[TagRead] = Field(default_factory=list)

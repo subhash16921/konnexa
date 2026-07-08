@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -1270,19 +1271,9 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Webhook className="h-4 w-4 text-primary" />
-                <CardTitle>Webhooks</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Webhook configuration coming soon — WhatsApp, CRM sync, and event log.
-              </p>
-            </CardContent>
-          </Card>
+          <LeadSourcesCard
+            canManage={currentUserRole === "owner" || currentUserRole === "admin"}
+          />
 
           <Card>
             <CardHeader>

@@ -243,6 +243,7 @@ class UpdateOrgRequest(BaseModel):
     is_active: bool | None = None
     seat_limit: int | None = Field(default=None, ge=1, le=1000)
     timezone: str | None = Field(default=None, max_length=80)
+    dlt_entity_id: str | None = Field(default=None, max_length=40)
 
 
 class ApproveOrgRequest(BaseModel):
@@ -684,6 +685,7 @@ class OrgDetail(BaseModel):
     twilio_status: str
     twilio_subaccount_sid: str | None = None
     twilio_last_error: str | None = None
+    dlt_entity_id: str | None = None
     created_at: str
     member_count: int = 0
     owner_email: str | None = None
@@ -753,6 +755,7 @@ def get_org_detail(
         twilio_status=org.twilio_status,
         twilio_subaccount_sid=org.twilio_subaccount_sid,
         twilio_last_error=org.twilio_last_error,
+        dlt_entity_id=org.dlt_entity_id,
         created_at=org.created_at.isoformat(),
         member_count=member_count,
         owner_email=owner.email if owner else None,
@@ -1114,6 +1117,11 @@ def create_org(
     )
     db.add(membership)
 
+    # FR-15: every new org gets editable copies of the sales content pack.
+    from app.services.seeds import seed_org_defaults
+
+    seed_org_defaults(db, org.id)
+
     # Org starts in "pending" — Twilio provisioning only begins after owner approval.
     org.approval_status = "pending"
 
@@ -1408,7 +1416,7 @@ def update_org(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org not found")
 
     changes: dict = {}
-    for field in ("name", "is_active", "seat_limit", "timezone"):
+    for field in ("name", "is_active", "seat_limit", "timezone", "dlt_entity_id"):
         val = getattr(payload, field)
         if val is not None:
             setattr(org, field, val)

@@ -22,6 +22,7 @@ export interface Contact {
   lifecycle_stage: string;
   source: string | null;
   consent_status: string;
+  metadata?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
   channels: ContactChannel[];
@@ -120,6 +121,8 @@ export interface Template {
   body: string;
   variables: Record<string, unknown>;
   status: string;
+  dlt_template_id: string | null;
+  dlt_header: string | null;
   created_at: string;
   updated_at: string;
 }
