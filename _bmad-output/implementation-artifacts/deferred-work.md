@@ -47,3 +47,10 @@
 - Next.js `[id]` proxy routes splice the decoded path param into the upstream URL without re-encoding (pre-existing pattern across all dynamic proxies, incl. the new leads routes) — no privilege gain (caller's own token, backend authz holds); worth a platform-wide re-encode pass.
 - Revoked lead webhooks' delivery history persists in webhook_events but has no read surface (config row gone) — add an admin audit view if demanded.
 - `conversations.metadata.ctwa` has no inbox/thread display yet — write-only until a conversation-level attribution UI exists.
+
+## Deferred from: Epic 4/5 build (2026-07-08)
+
+- Campaign create/update accept any `template_id` without org-ownership validation (pre-existing; RLS masks it in prod — foreign templates are invisible to reads, and the DLT gate blocks them as unregistered). Add an ownership check when campaigns get their next touch.
+- Story 4.2 AC-3: runbooks need Subhash's dry-run against the live DLT/Meta/Twilio portals; each doc carries a banner listing exactly what to verify.
+- Story 5.1: `KONNEXA_LEAD_WEBHOOK_URL/TOKEN/WHATSAPP` constants in pricing.html are blank until Customer Zero (5.3) creates the "pricing-page" lead source; form falls back to /contact.html meanwhile.
+- The Epic 4/5 review ran as an inline pass (subagent batch killed by session limit) — optionally run /code-review ultra on the PR for a deeper second opinion.

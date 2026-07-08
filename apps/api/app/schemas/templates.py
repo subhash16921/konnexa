@@ -16,6 +16,8 @@ class TemplateCreate(BaseModel):
     language: str = "en"
     provider_template_name: str | None = None
     variables: dict = Field(default_factory=dict)
+    dlt_template_id: str | None = Field(default=None, max_length=40)
+    dlt_header: str | None = Field(default=None, max_length=40)
 
 
 class TemplateUpdate(BaseModel):
@@ -24,6 +26,8 @@ class TemplateUpdate(BaseModel):
     language: str | None = None
     provider_template_name: str | None = None
     variables: dict | None = None
+    dlt_template_id: str | None = Field(default=None, max_length=40)
+    dlt_header: str | None = Field(default=None, max_length=40)
 
 
 class TemplateRead(Timestamped):
@@ -35,6 +39,8 @@ class TemplateRead(Timestamped):
     provider_template_name: str | None = None
     body: str
     variables: dict
+    dlt_template_id: str | None = None
+    dlt_header: str | None = None
     status: str
 
 

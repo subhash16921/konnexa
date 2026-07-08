@@ -34,6 +34,7 @@ from app.schemas.auth import (
 from app.services import email as email_service
 from app.services import twilio_provisioning
 from app.services.entitlements import grant_trial_entitlements, invalidate_entitlements
+from app.services.seeds import seed_org_defaults
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ def register(
     )
     db.add(membership)
     grant_trial_entitlements(db, org.id)
+    seed_org_defaults(db, org.id)
     _schedule_provisioning(background_tasks, org)
     db.commit()
     # Bust any stale cached grants (e.g. a pre-registration deny snapshot).

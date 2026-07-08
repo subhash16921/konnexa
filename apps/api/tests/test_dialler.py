@@ -68,13 +68,20 @@ def dclient(db, fake_redis):
 
 
 @pytest.fixture
-def auth(dclient):
-    """Register a fresh org+admin and return (headers, org_id)."""
+def auth(dclient, db):
+    """Register a fresh org+admin and return (headers, org_id).
+
+    Strips the FR-15 seeded disposition codes: these tests exercise the
+    disposition CRUD/submit surfaces from a blank slate and predate seeding
+    (seed behavior itself is covered in test_seeds.py).
+    """
     r = dclient.post("/v1/auth/register", json=REGISTER)
     assert r.status_code == 201, r.text
     token = r.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     me = dclient.get("/v1/auth/me", headers=headers).json()
+    db.query(DispositionCode).filter_by(organization_id=me["organization_id"]).delete()
+    db.commit()
     return headers, me["organization_id"]
 
 
