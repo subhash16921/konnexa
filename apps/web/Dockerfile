@@ -13,6 +13,9 @@ FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/public ./public
+# Runbook markdown read at request time (platform-admin/runbooks) — not
+# part of the standalone trace, so copy it explicitly.
+COPY --from=builder /app/content ./content
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 

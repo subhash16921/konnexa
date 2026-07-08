@@ -66,6 +66,7 @@ from app.services.dialler import (
     dial_next,
     load_campaign_queue,
 )
+from app.services.dlt import ensure_dlt_compliant
 from app.services.entitlements import SERVICE_VOICE_OUT, ensure_entitled
 from app.workers.service_bus import schedule_dialler_retry
 
@@ -637,6 +638,8 @@ def update_campaign_status(
 
     if new_status == "active":
         ensure_entitled(db, campaign.organization_id, f"{campaign.campaign_type}:outbound")
+        # FR-12/AD-8: SMS campaigns hard-block on unregistered DLT templates.
+        ensure_dlt_compliant(db, campaign)
 
     campaign.status = new_status
     db.commit()
