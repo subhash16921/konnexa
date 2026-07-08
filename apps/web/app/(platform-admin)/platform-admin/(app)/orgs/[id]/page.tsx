@@ -300,23 +300,18 @@ export default function OrgDetailPage() {
             </div>
           )}
 
-          {/* India onboarding runbooks (Story 4.2, FR-13) */}
+          {/* India onboarding runbooks (Story 4.2, FR-13) — served in-console;
+              staff never need repo access. */}
           <div style={{ marginTop: "0.75rem", fontSize: "0.8rem" }}>
             <strong>Onboarding runbooks:</strong>{" "}
             {[
-              ["DLT (SMS)", "dlt-runbook.md"],
-              ["WhatsApp sender", "whatsapp-sender-runbook.md"],
-              ["India numbers", "number-procurement-india.md"],
-            ].map(([label, file], i) => (
-              <span key={file}>
+              ["DLT (SMS)", "dlt-runbook"],
+              ["WhatsApp sender", "whatsapp-sender-runbook"],
+              ["India numbers", "number-procurement-india"],
+            ].map(([label, slug], i) => (
+              <span key={slug}>
                 {i > 0 && " · "}
-                <a
-                  href={`https://github.com/subhash16921/konnexa/blob/main/docs/onboarding/${file}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {label}
-                </a>
+                <a href={`/platform-admin/runbooks/${slug}`}>{label}</a>
               </span>
             ))}
           </div>
