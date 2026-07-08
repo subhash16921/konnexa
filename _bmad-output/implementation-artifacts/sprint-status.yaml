@@ -1,5 +1,5 @@
 # generated: 2026-07-07
-# last_updated: 2026-07-07
+# last_updated: 2026-07-08
 # project: Konnexa
 # project_key: NOKEY
 # tracking_system: file-system
@@ -41,7 +41,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-07
-last_updated: 2026-07-07
+last_updated: 2026-07-08
 project: Konnexa
 project_key: NOKEY
 tracking_system: file-system
@@ -67,12 +67,12 @@ development_status:
   3-3-webhook-configuration-ui: done
   3-4-ctwa-ad-attribution-on-inbound-whatsapp: done
   epic-3-retrospective: optional
-  epic-4: backlog
-  4-1-dlt-metadata-and-campaign-activation-gating: backlog
-  4-2-india-onboarding-runbooks: backlog
+  epic-4: in-progress
+  4-1-dlt-metadata-and-campaign-activation-gating: done
+  4-2-india-onboarding-runbooks: review
   epic-4-retrospective: optional
-  epic-5: backlog
-  5-1-pricing-page-on-the-marketing-site: backlog
-  5-2-seed-content-for-new-sales-team-orgs: backlog
+  epic-5: in-progress
+  5-1-pricing-page-on-the-marketing-site: done
+  5-2-seed-content-for-new-sales-team-orgs: done
   5-3-customer-zero-runs-real-outreach-on-production: backlog
   epic-5-retrospective: optional

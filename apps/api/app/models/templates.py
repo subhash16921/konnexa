@@ -45,6 +45,10 @@ class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     variables: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="draft")
+    # DLT registration metadata (Story 4.1) — recorded from the external
+    # portal; activation of SMS campaigns is gated on dlt_template_id (AD-8).
+    dlt_template_id: Mapped[str | None] = mapped_column(String(40))
+    dlt_header: Mapped[str | None] = mapped_column(String(40))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

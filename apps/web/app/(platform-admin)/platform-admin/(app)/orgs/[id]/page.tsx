@@ -16,6 +16,7 @@ interface OrgDetail {
   timezone: string;
   is_active: boolean;
   seat_limit: number;
+  dlt_entity_id: string | null;
   approval_status: string;
   twilio_status: string;
   twilio_subaccount_sid: string | null;
@@ -95,7 +96,7 @@ export default function OrgDetailPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [edit, setEdit] = useState({ name: "", seat_limit: "10", timezone: "", is_active: true });
+  const [edit, setEdit] = useState({ name: "", seat_limit: "10", timezone: "", is_active: true, dlt_entity_id: "" });
 
   const load = useCallback(async () => {
     const res = await paFetch(`/api/platform-admin/orgs/${id}`);
@@ -111,6 +112,7 @@ export default function OrgDetailPage() {
       seat_limit: String(detail.seat_limit),
       timezone: detail.timezone,
       is_active: detail.is_active,
+      dlt_entity_id: detail.dlt_entity_id ?? "",
     });
     const ents = await paFetch(`/api/platform-admin/orgs/${id}/entitlements`);
     if (ents.ok) setEntitlements((await ents.json()) as Entitlement[]);
@@ -187,6 +189,7 @@ export default function OrgDetailPage() {
       body: JSON.stringify({
         name: edit.name,
         seat_limit: parseInt(edit.seat_limit, 10),
+        dlt_entity_id: edit.dlt_entity_id.trim() || null,
         timezone: edit.timezone,
         is_active: edit.is_active,
       }),
@@ -259,6 +262,10 @@ export default function OrgDetailPage() {
               <label htmlFor="ed-tz">Timezone</label>
               <input id="ed-tz" value={edit.timezone} maxLength={80} onChange={(e) => setEdit({ ...edit, timezone: e.target.value })} required />
             </div>
+            <div className="pa-field">
+              <label htmlFor="ed-dlt">DLT entity ID</label>
+              <input id="ed-dlt" value={edit.dlt_entity_id} maxLength={40} placeholder="India DLT principal entity" onChange={(e) => setEdit({ ...edit, dlt_entity_id: e.target.value })} />
+            </div>
             <div className="pa-field pa-field-checkbox">
               <label htmlFor="ed-active">
                 <input id="ed-active" type="checkbox" checked={edit.is_active} onChange={(e) => setEdit({ ...edit, is_active: e.target.checked })} /> Org active
@@ -284,6 +291,7 @@ export default function OrgDetailPage() {
             )}
             <div><dt>Seats</dt><dd>{org.member_count} / {org.seat_limit}</dd></div>
             <div><dt>Timezone</dt><dd>{org.timezone}</dd></div>
+            <div><dt>DLT entity</dt><dd>{org.dlt_entity_id ? <span className="pa-mono">{org.dlt_entity_id}</span> : "—"}</dd></div>
           </dl>
 
           {org.twilio_last_error && (
@@ -291,6 +299,27 @@ export default function OrgDetailPage() {
               <strong>Last provisioning error:</strong> {org.twilio_last_error}
             </div>
           )}
+
+          {/* India onboarding runbooks (Story 4.2, FR-13) */}
+          <div style={{ marginTop: "0.75rem", fontSize: "0.8rem" }}>
+            <strong>Onboarding runbooks:</strong>{" "}
+            {[
+              ["DLT (SMS)", "dlt-runbook.md"],
+              ["WhatsApp sender", "whatsapp-sender-runbook.md"],
+              ["India numbers", "number-procurement-india.md"],
+            ].map(([label, file], i) => (
+              <span key={file}>
+                {i > 0 && " · "}
+                <a
+                  href={`https://github.com/subhash16921/konnexa/blob/main/docs/onboarding/${file}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {label}
+                </a>
+              </span>
+            ))}
+          </div>
 
           <div className="pa-card-actions">
             {org.approval_status === "pending" && isAdmin && (

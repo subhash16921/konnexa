@@ -40,6 +40,9 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     timezone: Mapped[str] = mapped_column(String(80), nullable=False, default="Asia/Kolkata")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     seat_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    # India DLT principal-entity id (Story 4.1) — recorded from the DLT portal
+    # by platform staff; informational alongside template-level gating.
+    dlt_entity_id: Mapped[str | None] = mapped_column(String(40))
 
     # Twilio multi-tenancy: each org gets one Twilio subaccount. Only the SID is
     # stored here; the subaccount auth_token lives in Key Vault (see

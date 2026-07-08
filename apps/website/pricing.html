@@ -4,27 +4,29 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pricing — Konnexa</title>
-  <meta name="description" content="Simple, transparent pricing for every business size. Start with Starter and scale to Enterprise.">
+  <meta name="description" content="Per-seat pricing in ₹ for Indian sales teams. Starter ₹499, Sales Pro ₹999, Omni ₹1,499 per seat/month. Usage at cost +15%. Start a pilot today.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="/assets/style.css">
   <style>
     .pricing-hero { padding: 80px 0 0; text-align: center; }
     .pricing-hero h1 { margin-bottom: 16px; }
-    .pricing-hero p { font-size: 1.05rem; max-width: 520px; margin: 0 auto; }
+    .pricing-hero p { font-size: 1.05rem; max-width: 560px; margin: 0 auto; }
     .pricing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: start; }
-    .compare-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 48px; }
-    .compare-table th, .compare-table td { padding: 14px 20px; text-align: left; border-bottom: 1px solid var(--border); }
-    .compare-table th { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--surface); }
-    .compare-table th:first-child { border-radius: var(--radius) 0 0 0; }
-    .compare-table th:last-child { border-radius: 0 var(--radius) 0 0; }
-    .compare-table td { color: var(--text); }
-    .compare-table td:not(:first-child) { text-align: center; }
-    .compare-table tr:hover td { background: rgba(14,196,208,0.03); }
-    .compare-table .category td { color: var(--accent); font-weight: 600; font-size: 12px; letter-spacing: 0.04em; background: rgba(14,196,208,0.04); border-bottom: none; }
-    .compare-check { color: var(--green); font-weight: 700; }
-    .compare-no    { color: var(--muted); }
-    .enterprise-row { background: rgba(14,196,208,0.04) !important; }
+    @media (max-width: 860px) { .pricing-grid { grid-template-columns: 1fr; } }
+    .pilot-form { max-width: 560px; margin: 32px auto 0; text-align: left; display: grid; gap: 12px; }
+    .pilot-form input, .pilot-form textarea {
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font: inherit; font-size: 14px;
+    }
+    .pilot-form input:focus, .pilot-form textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .pilot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 560px) { .pilot-row { grid-template-columns: 1fr; } }
+    .pilot-note { font-size: 12.5px; color: var(--muted); }
+    .pilot-status { font-size: 14px; padding: 10px 14px; border-radius: 10px; display: none; }
+    .pilot-status.ok { display: block; background: rgba(16,185,129,0.12); color: #10B981; }
+    .pilot-status.err { display: block; background: rgba(244,63,94,0.12); color: #F43F5E; }
+    .wa-cta { display: inline-flex; align-items: center; gap: 8px; }
   </style>
 </head>
 <body>
@@ -41,7 +43,7 @@
       </div>
       <div class="nav-cta">
         <a href="https://app.getkonnexa.com/login" class="btn btn-ghost">Sign in</a>
-        <a href="/contact.html" class="btn btn-primary">Book a demo</a>
+        <a href="#pilot" class="btn btn-primary">Start a pilot</a>
       </div>
     </div>
   </div>
@@ -50,96 +52,114 @@
 <section class="pricing-hero">
   <div class="container">
     <div class="eyebrow" style="justify-content:center">Transparent pricing</div>
-    <h1>Straightforward plans,<br>no surprises</h1>
-    <p>All plans include unlimited messages on your channel quota. Usage charges (calls, SMS) are billed at cost pass-through.</p>
-
-    <div class="toggle-wrap" style="margin-top:36px">
-      <span class="toggle-label active" id="monthly-label">Monthly</span>
-      <div class="toggle" id="billing-toggle" onclick="toggleBilling()"></div>
-      <span class="toggle-label" id="annual-label">Annual <span class="annual-save">Save 20%</span></span>
-    </div>
+    <h1>Pay per seat.<br>Subscribe only to what you use.</h1>
+    <p>Every plan is per seat, per month, billed in ₹. Calls, SMS and WhatsApp usage are passed through at provider cost +15% — itemised on every invoice.</p>
   </div>
 </section>
 
-<section class="section" style="padding-top:0">
+<section class="section" style="padding-top:40px">
   <div class="container">
     <div class="pricing-grid">
 
       <!-- Starter -->
       <div class="pricing-card">
         <div class="pricing-tier">Starter</div>
-        <div class="pricing-name">For small teams getting started</div>
+        <div class="pricing-name">WhatsApp-first teams</div>
         <div class="pricing-price">
-          <span class="amount" data-monthly="$49" data-annual="$39">$49</span>
-          <span class="period">/ month</span>
+          <span class="amount">₹499</span>
+          <span class="period">/ seat / month</span>
         </div>
-        <p class="pricing-desc">Up to 5 agents &nbsp;·&nbsp; 2 channels</p>
-        <a href="/contact.html" class="btn btn-outline pricing-cta">Get started</a>
+        <p class="pricing-desc">The shared WhatsApp inbox your whole team works from</p>
+        <a href="#pilot" class="btn btn-outline pricing-cta">Start a pilot</a>
         <div class="pricing-divider"></div>
         <ul class="pricing-features">
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>WhatsApp Business</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>SMS (2-way)</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Shared inbox</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Basic analytics</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Up to 5 team members</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Email support</li>
-          <li style="color:var(--muted)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M4 4l6 6M10 4l-6 6" stroke="#64748B" stroke-width="2" stroke-linecap="round"/></svg>Voice calling</li>
-          <li style="color:var(--muted)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M4 4l6 6M10 4l-6 6" stroke="#64748B" stroke-width="2" stroke-linecap="round"/></svg>Bulk campaigns</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>WhatsApp Business — send &amp; receive</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Shared team inbox</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Contacts, tasks &amp; notes CRM</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Message templates</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Lead webhooks — website &amp; Zapier/Pabbly</li>
+          <li style="color:var(--muted)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M4 4l6 6M10 4l-6 6" stroke="#64748B" stroke-width="2" stroke-linecap="round"/></svg>Voice calling &amp; power dialler</li>
+          <li style="color:var(--muted)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M4 4l6 6M10 4l-6 6" stroke="#64748B" stroke-width="2" stroke-linecap="round"/></svg>SMS campaigns</li>
         </ul>
       </div>
 
-      <!-- Professional (featured) -->
+      <!-- Sales Pro (featured) -->
       <div class="pricing-card featured">
         <div style="display:flex;justify-content:space-between;align-items:center">
-          <div class="pricing-tier" style="color:var(--accent)">Professional</div>
+          <div class="pricing-tier" style="color:var(--accent)">Sales Pro</div>
           <span class="badge badge-cyan" style="font-size:10px">Most popular</span>
         </div>
-        <div class="pricing-name">For growing teams across all channels</div>
+        <div class="pricing-name">Calling teams that live on the phone</div>
         <div class="pricing-price">
-          <span class="amount" data-monthly="$149" data-annual="$119">$149</span>
-          <span class="period">/ month</span>
+          <span class="amount">₹999</span>
+          <span class="period">/ seat / month</span>
         </div>
-        <p class="pricing-desc">Up to 25 agents &nbsp;·&nbsp; All channels</p>
-        <a href="/contact.html" class="btn btn-primary pricing-cta">Get started</a>
+        <p class="pricing-desc">Everything in Starter, plus the dialler and AI notes</p>
+        <a href="#pilot" class="btn btn-primary pricing-cta">Start a pilot</a>
         <div class="pricing-divider"></div>
         <ul class="pricing-features">
           <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Everything in Starter</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Voice — PSTN + WebRTC softphone</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Bulk campaigns</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>CRM — contacts, tasks, notes</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Advanced analytics & reports</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Up to 25 team members</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Priority support</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Dedicated onboarding</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Voice calls — browser softphone, in &amp; out</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Power dialler with call queues</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>AI call notes — summary, disposition, follow-up</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>WhatsApp campaigns</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Click-to-WhatsApp ad attribution</li>
+          <li style="color:var(--muted)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M4 4l6 6M10 4l-6 6" stroke="#64748B" stroke-width="2" stroke-linecap="round"/></svg>SMS campaigns</li>
         </ul>
       </div>
 
-      <!-- Enterprise -->
+      <!-- Omni -->
       <div class="pricing-card">
-        <div class="pricing-tier">Enterprise</div>
-        <div class="pricing-name">For large teams with custom needs</div>
-        <div class="pricing-price" style="margin-bottom:4px">
-          <span class="amount" style="font-size:2rem">Custom</span>
+        <div class="pricing-tier">Omni</div>
+        <div class="pricing-name">Every channel, one workspace</div>
+        <div class="pricing-price">
+          <span class="amount">₹1,499</span>
+          <span class="period">/ seat / month</span>
         </div>
-        <p class="pricing-desc">Unlimited agents &nbsp;·&nbsp; Custom SLA</p>
-        <a href="/contact.html" class="btn btn-outline pricing-cta">Talk to us</a>
+        <p class="pricing-desc">Voice, WhatsApp and DLT-compliant SMS together</p>
+        <a href="#pilot" class="btn btn-outline pricing-cta">Start a pilot</a>
         <div class="pricing-divider"></div>
         <ul class="pricing-features">
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Everything in Professional</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Unlimited agents</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Custom SLA &amp; uptime guarantee</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Dedicated account manager</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>API access &amp; webhooks</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Custom integrations</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>24/7 priority support</li>
-          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Security &amp; compliance review</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Everything in Sales Pro</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>SMS — two-way + bulk campaigns</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>India DLT compliance built in</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Campaign automation across channels</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Usage &amp; spend reporting</li>
+          <li><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7l4 4 6-6" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Priority support &amp; onboarding</li>
         </ul>
       </div>
     </div>
 
     <p style="text-align:center;font-size:13px;color:var(--muted);margin-top:24px">
-      All prices in USD. Voice call and SMS usage billed at Twilio cost pass-through — no markup. <a href="/contact.html" style="color:var(--accent)">Contact us</a> for custom volume discounts.
+      All prices in ₹ (INR), exclusive of GST. Usage — call minutes, SMS and WhatsApp conversation fees — is billed at provider cost +15%, itemised monthly. Billing is by invoice with UPI or bank transfer; no card required.
     </p>
+
+    <!-- Pilot CTA -->
+    <div class="cta-section" id="pilot" style="margin-top:80px">
+      <h2>Start a pilot</h2>
+      <p>Tell us where to reach you — we'll set your team up and run the first campaign with you. Prefer chat? Message us on WhatsApp.</p>
+      <div class="ctas" style="margin-bottom:8px">
+        <a id="wa-link" href="/contact.html" class="btn btn-outline btn-lg wa-cta" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17.5 14.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.96-.94 1.16-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.14-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.5 0 1.47 1.07 2.9 1.22 3.1.15.2 2.1 3.2 5.1 4.49.71.3 1.27.49 1.7.63.72.23 1.37.2 1.88.12.58-.09 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.13-.27-.2-.57-.35z"/><path d="M12 2a10 10 0 0 0-8.53 15.16L2 22l4.98-1.42A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-2.95.84.86-2.87-.2-.3A8.2 8.2 0 1 1 12 20.2z"/></svg>
+          WhatsApp us
+        </a>
+      </div>
+
+      <form class="pilot-form" id="pilot-form">
+        <div class="pilot-row">
+          <input type="text" id="pf-name" name="name" placeholder="Your name" required maxlength="120" autocomplete="name">
+          <input type="tel" id="pf-phone" name="phone" placeholder="Phone (WhatsApp preferred)" required maxlength="20" autocomplete="tel">
+        </div>
+        <div class="pilot-row">
+          <input type="email" id="pf-email" name="email" placeholder="Work email" maxlength="200" autocomplete="email">
+          <input type="text" id="pf-company" name="company" placeholder="Company" maxlength="120" autocomplete="organization">
+        </div>
+        <textarea id="pf-message" name="message" rows="3" placeholder="What does your team sell, and how many seats do you need?" maxlength="1000"></textarea>
+        <button type="submit" class="btn btn-primary btn-lg" id="pf-submit">Request my pilot</button>
+        <div class="pilot-status" id="pf-status" role="status"></div>
+        <p class="pilot-note">We reply within one business day. Your details go straight into our own Konnexa workspace — the same product you're buying.</p>
+      </form>
+    </div>
 
     <!-- FAQ -->
     <div style="max-width:720px;margin:80px auto 0">
@@ -147,26 +167,26 @@
 
       <div class="faq-item open">
         <button class="faq-q" onclick="toggleFaq(this)">
-          What are the usage charges?
+          What exactly are the usage charges?
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="faq-a"><p>Platform fees cover seats and platform access. Voice calls and SMS messages are billed at Twilio's published rates — we pass through the cost with no markup. WhatsApp conversation fees are billed by Meta per the WhatsApp Business API pricing.</p></div>
+        <div class="faq-a"><p>Seat fees cover the platform. Call minutes, SMS and WhatsApp conversation fees are charged at our provider's cost plus 15%, itemised line-by-line on your monthly invoice — no hidden bundles, no expiring credits.</p></div>
       </div>
 
       <div class="faq-item">
         <button class="faq-q" onclick="toggleFaq(this)">
-          Can I change plans later?
+          How does billing work?
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="faq-a"><p>Yes. You can upgrade or downgrade at any time. Upgrades take effect immediately; downgrades apply at the next billing cycle. No lock-in periods.</p></div>
+        <div class="faq-a"><p>Monthly invoice, paid by UPI or bank transfer. No credit card needed, no auto-debits. Add or remove seats any month.</p></div>
       </div>
 
       <div class="faq-item">
         <button class="faq-q" onclick="toggleFaq(this)">
-          How does onboarding work?
+          Is SMS legal to send in India through Konnexa?
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="faq-a"><p>After signing up, our team schedules a 1-hour onboarding call. We connect your channels (WhatsApp number, phone number, SIM), configure your team accounts, and walk you through the inbox. Most clients are live the same day.</p></div>
+        <div class="faq-a"><p>Yes — DLT compliance is built in. Konnexa records your DLT entity, headers and template IDs, and will not let a non-registered SMS campaign go out. We also walk you through the DLT registration itself during onboarding.</p></div>
       </div>
 
       <div class="faq-item">
@@ -174,24 +194,15 @@
           Is there a free trial?
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="faq-a"><p>We offer a 14-day free pilot on the Professional plan. <a href="/contact.html" style="color:var(--accent)">Book a demo</a> to get started — no credit card required for the trial period.</p></div>
+        <div class="faq-a"><p>Yes — a 14-day pilot with WhatsApp and outbound calling for up to 2 seats, no card required. Start it with the form above and we'll have you sending the same day.</p></div>
       </div>
 
       <div class="faq-item">
         <button class="faq-q" onclick="toggleFaq(this)">
-          Do you support Indian phone numbers?
+          Can you get us an Indian phone number and WhatsApp sender?
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="faq-a"><p>Yes. We support phone numbers from 100+ countries including India, UAE, Singapore, UK, and US. Contact us if you have a specific number requirement.</p></div>
-      </div>
-    </div>
-
-    <!-- CTA -->
-    <div class="cta-section" style="margin-top:80px">
-      <h2>Not sure which plan fits?</h2>
-      <p>Talk to our team — we'll recommend the right plan based on your team size and channels.</p>
-      <div class="ctas">
-        <a href="/contact.html" class="btn btn-primary btn-lg">Book a demo</a>
+        <div class="faq-a"><p>Yes. We procure the number, register your WhatsApp sender with Meta, and handle DLT — using the same runbooks we use for our own outreach. Typical time to fully live channels is 1–2 weeks, driven mostly by Meta and DLT approval queues.</p></div>
       </div>
     </div>
   </div>
@@ -217,20 +228,64 @@
 </footer>
 
 <script>
-  // Billing toggle
-  let isAnnual = false;
-  function toggleBilling() {
-    isAnnual = !isAnnual;
-    const toggle = document.getElementById('billing-toggle');
-    const mLabel = document.getElementById('monthly-label');
-    const aLabel = document.getElementById('annual-label');
-    toggle.classList.toggle('annual', isAnnual);
-    mLabel.classList.toggle('active', !isAnnual);
-    aLabel.classList.toggle('active', isAnnual);
-    document.querySelectorAll('.amount').forEach(el => {
-      el.textContent = isAnnual ? el.dataset.annual : el.dataset.monthly;
-    });
+  // ── Pilot form → Konnexa's own lead webhook (Story 5.1 / dogfooding) ──────
+  // KONNEXA_LEAD_WEBHOOK_URL/TOKEN are filled during Customer Zero setup
+  // (Story 5.3): create a "pricing-page" lead source in the Konnexa org's
+  // Settings → Lead sources and paste the URL + token here. Until then the
+  // form falls back to the contact page so no lead is ever dropped.
+  const KONNEXA_LEAD_WEBHOOK_URL = ""; // e.g. "https://api.getkonnexa.com/v1/leads/inbound"
+  const KONNEXA_LEAD_WEBHOOK_TOKEN = ""; // public submit-only token for the pricing-page source
+  const KONNEXA_WHATSAPP = ""; // e.g. "9198xxxxxxxx" — Customer Zero WhatsApp number
+
+  if (KONNEXA_WHATSAPP) {
+    document.getElementById("wa-link").href =
+      "https://wa.me/" + KONNEXA_WHATSAPP + "?text=" +
+      encodeURIComponent("Hi Konnexa, I'd like to start a pilot");
+  } else {
+    // No Customer Zero number yet — never ship a dead/placeholder wa.me link.
+    document.getElementById("wa-link").style.display = "none";
   }
+
+  document.getElementById("pilot-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const status = document.getElementById("pf-status");
+    const btn = document.getElementById("pf-submit");
+    const payload = {
+      name: document.getElementById("pf-name").value.trim(),
+      phone: document.getElementById("pf-phone").value.trim(),
+      email: document.getElementById("pf-email").value.trim(),
+      company: document.getElementById("pf-company").value.trim(),
+      message: document.getElementById("pf-message").value.trim(),
+      source_page: "pricing",
+    };
+
+    if (!KONNEXA_LEAD_WEBHOOK_URL || !KONNEXA_LEAD_WEBHOOK_TOKEN) {
+      // Webhook not wired yet (pre-Customer-Zero) — never drop the lead.
+      window.location.href = "/contact.html";
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+    status.className = "pilot-status";
+    try {
+      const res = await fetch(KONNEXA_LEAD_WEBHOOK_URL + "?token=" + encodeURIComponent(KONNEXA_LEAD_WEBHOOK_TOKEN), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      status.textContent = "Got it — we'll be in touch within one business day.";
+      status.className = "pilot-status ok";
+      e.target.reset();
+    } catch {
+      status.textContent = "Something went wrong — please WhatsApp us or use the contact page.";
+      status.className = "pilot-status err";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Request my pilot";
+    }
+  });
 
   // FAQ accordion
   function toggleFaq(btn) {
