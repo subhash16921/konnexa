@@ -31,3 +31,13 @@ Deliberately parked — not forgotten. Each entry names its wake-up trigger.
 **Wake-up trigger:** Customer Zero complete + runbooks corrected from the dry-run (4.2 flipped to done). Then this is a strong first post-MVP story — likely alongside the second client onboarding, when two-staff coordination makes it pay.
 
 **Document-handling decision (2026-07-08, Subhash):** no formal process for client KYC docs (GST/PAN/LOA) yet — handle case-by-case with early clients and observe comfort levels; formalize (self-serve reframe vs. managed-onboarding add-on) only if a real need emerges. Research findings live in the 2026-07-08 session: sharing is industry-standard (MSG91/Gupshup/Exotel all require the same set); two models = guided self-serve (client uploads directly to operator/Meta, provider custodies nothing) vs managed/done-for-you (paid add-on, DPDP custody obligations). Konnexa stores only resulting IDs either way.
+
+## Per-user channel privileges (org-admin controlled) — parked 2026-07-08
+
+**Prompt:** Subhash, after seeing entitlement enforcement work: "the platform admin gives the org the ability, but the admin in that particular org decides who should have what privileges?"
+
+**The idea:** a third permission layer. Today: (1) platform→org entitlements (what the org pays for, Epic 1, fail-closed) and (2) org→role gates (viewer/agent/supervisor/admin). Layer 3 = org→individual: *this* agent may call, *that* one only messages. Legitimate: real orgs restrict costly channels ("only senior reps dial"); unlocks mixed seat types (2 Sales Pro + 8 Starter seats in one org) — a monetization pattern competitors use.
+
+**Why parked:** beachhead SMB sales teams (5–25 seats, everyone does everything) don't need it; the role layer absorbs most requests; per-user toggles complicate per-seat-per-tier invoicing before invoice #1 exists. Composition when built: effective = org entitlement AND role AND user grant, all fail-closed — the six boundaries already funnel through `check_entitlement(org, service)`, so the layer is one extra lookup at that choke point plus a per-membership flags column + admin UI. The A+B softphone story (deferred-work.md) deliberately adds a `canUseVoice(org, user)` frontend seam so this slots in without rework.
+
+**Wake-up trigger:** first client asking to restrict a channel per user, or first deal where mixed seat pricing would close it (that moment also answers the pricing question).
