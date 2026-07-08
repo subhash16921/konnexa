@@ -54,3 +54,11 @@
 - Story 4.2 AC-3: runbooks need Subhash's dry-run against the live DLT/Meta/Twilio portals; each doc carries a banner listing exactly what to verify.
 - Story 5.1: `KONNEXA_LEAD_WEBHOOK_URL/TOKEN/WHATSAPP` constants in pricing.html are blank until Customer Zero (5.3) creates the "pricing-page" lead source; form falls back to /contact.html meanwhile.
 - The Epic 4/5 review ran as an inline pass (subagent batch killed by session limit) — optionally run /code-review ultra on the PR for a deeper second opinion.
+
+## Queued story: entitlement-aware softphone states (agreed 2026-07-08, "A+B")
+
+The softphone widget shows a generic red "Error — Could not fetch voice token" for three unrelated situations. Agreed design:
+- **A — don't attempt:** when the org lacks both voice services (known from the 1.4 entitlements map on /organizations/me), never fetch a token; render the widget muted/hidden with "Voice calling isn't part of your subscription — contact Konnexa" (same pattern as the 1.4 composer/nav gating; the softphone was the one surface that missed it).
+- **B — map residual failures:** parse the API detail — `entitlement_missing:*` → subscription copy; org unprovisioned/no number → "Voice is being set up for your workspace"; genuine network/5xx → error tone + retry button (the only case that deserves red).
+- **Seam for the future:** route the frontend decision through a single `canUseVoice(org, user)`-style helper (today = org entitlement + role) so the parked per-user-privileges layer becomes one extra condition in one place. API side already funnels through `check_entitlement` — no change needed there.
+- Sizing: small story (widget + copy + tests). Candidate to slot before first paying client on a non-voice tier — every Starter-tier user would otherwise see a permanent red Error chip.
