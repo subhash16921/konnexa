@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -16,7 +16,7 @@ from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel, ContactTag, Tag, Task
 from app.models.messaging import Conversation
 from app.schemas.calls import CallRead
-from app.schemas.common import decode_cursor
+from app.schemas.common import decode_cursor, encode_cursor
 from app.schemas.contacts import (
     ContactChannelCreate,
     ContactChannelRead,
@@ -57,8 +57,21 @@ def get_contact(
 _DEFAULT_LIMIT = 50
 
 
+def _set_next_cursor(response: Response, rows: list, limit: int) -> None:
+    """Emit X-Next-Cursor when a full page came back (there may be more). Keeps
+    the response body a bare array — clients read the header to load the next
+    page via ?after=<cursor>. Accepts ORM Contacts or cached dicts."""
+    if len(rows) < limit:
+        return
+    last = rows[-1]
+    updated_at = last["updated_at"] if isinstance(last, dict) else last.updated_at
+    row_id = last["id"] if isinstance(last, dict) else last.id
+    response.headers["X-Next-Cursor"] = encode_cursor(updated_at, row_id)
+
+
 @router.get("", response_model=list[ContactRead])
 def list_contacts(
+    response: Response,
     q: str | None = Query(default=None),
     lifecycle_stage: str | None = Query(default=None),
     consent_status: str | None = Query(default=None),
@@ -75,6 +88,7 @@ def list_contacts(
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
+            _set_next_cursor(response, cached, limit)
             return cached
 
     stmt = (
@@ -136,6 +150,7 @@ def list_contacts(
             _CACHE_KEY.format(organization_id),
             [ContactRead.model_validate(c).model_dump(mode="json") for c in contacts],
         )
+    _set_next_cursor(response, contacts, limit)
     return contacts
 
 

@@ -72,6 +72,18 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # Redis matches every real environment (local/dev/svt/prd). Without it the
+      # API tolerates a down cache but pays the client's retry/backoff (~0.7s) on
+      # every cache op, which compounds across a data-heavy spec.
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       E2E_PG_HOST: localhost
     steps:
