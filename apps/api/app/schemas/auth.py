@@ -3,7 +3,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.core.passwords import validate_password_strength
 
 
 class RegisterRequest(BaseModel):
@@ -12,6 +14,8 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=180)
     email: EmailStr
     password: str = Field(min_length=8)
+
+    _check_password = field_validator("password")(staticmethod(validate_password_strength))
     seat_limit: int = Field(
         default=5,
         ge=1,
@@ -73,6 +77,8 @@ class AcceptInviteRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=180)
     password: str = Field(min_length=8)
 
+    _check_password = field_validator("password")(staticmethod(validate_password_strength))
+
 
 class SetPasswordDetails(BaseModel):
     """Public details returned when a user opens their set-password link."""
@@ -85,6 +91,8 @@ class SetPasswordDetails(BaseModel):
 class SetPasswordRequest(BaseModel):
     token: str = Field(min_length=20, max_length=120)
     password: str = Field(min_length=8)
+
+    _check_password = field_validator("password")(staticmethod(validate_password_strength))
 
 
 class ForgotPasswordRequest(BaseModel):
