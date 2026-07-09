@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.passwords import validate_password_strength
 from app.core.security import (
     create_platform_token,
     decode_platform_token,
@@ -178,6 +179,8 @@ class BootstrapRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=180)
     password: str = Field(min_length=10)
 
+    _check_password = field_validator("password")(staticmethod(validate_password_strength))
+
 
 class CreatePlatformUserRequest(BaseModel):
     email: EmailStr
@@ -204,6 +207,8 @@ class PlatformForgotPasswordRequest(BaseModel):
 class PlatformSetPasswordRequest(BaseModel):
     token: str = Field(min_length=20, max_length=120)
     password: str = Field(min_length=10)
+
+    _check_password = field_validator("password")(staticmethod(validate_password_strength))
 
 
 class CreateOrgRequest(BaseModel):

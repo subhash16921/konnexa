@@ -21,7 +21,7 @@ OWNER = {
     "org_slug": "lead-org",
     "full_name": "Lena Owner",
     "email": "lena@leadorg.com",
-    "password": "password123",
+    "password": "str0ng-test-pw",
 }
 
 
@@ -106,7 +106,7 @@ class TestCreateWebhookConfig:
         ).json()["token"]
         agent_token = client.post(
             "/v1/auth/accept-invite",
-            json={"token": invite, "full_name": "Bob Agent", "password": "password123"},
+            json={"token": invite, "full_name": "Bob Agent", "password": "str0ng-test-pw"},
         ).json()["access_token"]
 
         r = client.post("/v1/leads/webhooks", json={"name": "nope"}, headers=_auth(agent_token))
@@ -610,7 +610,7 @@ class TestWebhookManagement:
         ).json()["token"]
         agent_token = client.post(
             "/v1/auth/accept-invite",
-            json={"token": invite, "full_name": "Amy Agent", "password": "password123"},
+            json={"token": invite, "full_name": "Amy Agent", "password": "str0ng-test-pw"},
         ).json()["access_token"]
 
         assert client.get("/v1/leads/webhooks", headers=_auth(agent_token)).status_code == 403
