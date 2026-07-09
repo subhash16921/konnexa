@@ -68,7 +68,16 @@ if settings.applicationinsights_connection_string:
     except Exception:  # noqa: BLE001 — never fail startup on telemetry
         logger.exception("Failed to initialize Azure Monitor telemetry")
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+# Interactive docs and the OpenAPI schema are development tools — the deployed
+# API surface (including /internal/platform routes) must not be browsable.
+_docs_enabled = settings.environment in {"local", "test"}
+app = FastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
+)
 
 # Explicitly instrument this app for request/dependency telemetry — configure_azure_monitor
 # exports metrics but doesn't reliably auto-instrument the web framework on its own.

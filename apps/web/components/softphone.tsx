@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Call, Device } from "@twilio/voice-sdk";
 import { ChevronDown, ChevronUp, Phone } from "lucide-react";
 
+import { canUseVoice, isServiceMissing, useOrg } from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,9 @@ type PhoneStatus =
   | "incoming"
   | "wrap-up"
   | "error";
+// Why the softphone can't be used at all — distinct from PhoneStatus so a missing
+// subscription reads as a plan state, never as a phone error. "ok" = fully live.
+type VoiceGate = "ok" | "no-subscription" | "provisioning";
 type AvailabilityStatus = "available" | "busy" | "break" | "offline";
 
 // Call disposition codes for After-Call Work. Kept ≤10, clear names, per the
@@ -50,6 +54,7 @@ export function Softphone() {
   const { collapsed, setCollapsed, pendingDial, clearPendingDial, notifyCallEnded,
     inboundCallId, clearInboundCallId } =
     useSoftphone();
+  const { entitlements, entitlementsLoaded } = useOrg();
 
   const deviceRef = useRef<Device | null>(null);
   const callRef = useRef<Call | null>(null);
@@ -77,6 +82,27 @@ export function Softphone() {
   const hiddenAtRef = useRef<number>(0);
   // Incremented to retrigger the device-init effect after an auto-teardown (e.g. token expiry).
   const [deviceKey, setDeviceKey] = useState(0);
+  // Server-reported gate from a failed token mint (403 entitlement / 503 unprovisioned).
+  const [voiceGate, setVoiceGate] = useState<VoiceGate>("ok");
+
+  // A — don't attempt: entitlements say the org has no voice service at all.
+  // B — the server said so on a token mint. Either way the widget mutes itself.
+  const gateReason: Exclude<VoiceGate, "ok"> | null = !canUseVoice(entitlements)
+    ? "no-subscription"
+    : voiceGate !== "ok"
+      ? voiceGate
+      : null;
+  const outboundMissing = isServiceMissing(entitlements, "voice:outbound");
+  // The gate never preempts a live call or an in-progress wrap-up — yanking the
+  // Hang-up button or the ACW form is worse than any stale entitlement display.
+  // It takes over once the widget is back to rest.
+  const callOrWrapUp =
+    status === "connecting" ||
+    status === "ringing" ||
+    status === "in-call" ||
+    status === "incoming" ||
+    status === "wrap-up";
+  const gateActive = gateReason !== null && !callOrWrapUp;
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
@@ -167,91 +193,178 @@ export function Softphone() {
   }, [status, setCollapsed]);
 
   const initDevice = useCallback(async () => {
-    const { Device: TwilioDevice } = await import("@twilio/voice-sdk");
-
-    const res = await fetch("/api/voice/token");
-    if (!res.ok) {
-      setError("Could not fetch voice token");
+    let res: Response;
+    try {
+      res = await fetch("/api/voice/token");
+    } catch {
+      // Genuine network failure — the only family that deserves red (+ Retry).
+      setError("Could not reach the server");
       setStatus("error");
       return null;
     }
-    const tokenData = await res.json();
-    const { token } = tokenData;
-    // Store org_id so it can be passed as a custom param to Twilio on each call,
-    // allowing the TwiML action URL to carry RLS context for the status callback.
-    orgIdRef.current = tokenData.organization_id ?? null;
-
-    const device = new TwilioDevice(token, { logLevel: "warn" });
-
-    device.on("error", (err: Error & { code?: number }) => {
-      // 31205 = Access Token expired. Tear down silently and reinit so the agent
-      // doesn't see a hard error — the init effect reruns when deviceKey increments.
-      if (err.code === 31205) {
-        device.destroy();
-        deviceRef.current = null;
-        setDeviceKey((k) => k + 1);
-        return;
+    if (!res.ok) {
+      // Map the failure: a missing entitlement or an unprovisioned org is a plan
+      // state, not an error. Body is the API problem envelope ({detail: string}).
+      // Both mappings require the backend's detail marker — a bare 403/503 from
+      // ingress or a proxy during a deploy must stay a retryable error, never a
+      // reassuring plan state. Only reset a resting status: a wrap-up form or a
+      // live-call screen is never clobbered by a background token failure.
+      const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+      const detail = typeof body?.detail === "string" ? body.detail : "";
+      if (res.status === 403 && detail.startsWith("entitlement_missing")) {
+        setVoiceGate("no-subscription");
+        setStatus((s) => (s === "connecting" || s === "error" ? "idle" : s));
+      } else if (res.status === 503 && detail.startsWith("Missing Twilio config")) {
+        setVoiceGate("provisioning");
+        setStatus((s) => (s === "connecting" || s === "error" ? "idle" : s));
+      } else {
+        setError("Could not fetch voice token");
+        setStatus("error");
       }
-      setError(err.message);
-      setStatus("error");
-      stopTimer();
-    });
+      return null;
+    }
 
-    // Proactively refresh the token before it expires (fires 3 min before TTL).
-    device.on("tokenWillExpire", async () => {
-      const res = await fetch("/api/voice/token");
-      if (res.ok) {
-        const data = await res.json();
-        device.updateToken(data.token);
-        if (data.organization_id) orgIdRef.current = data.organization_id;
-      }
-    });
+    // Success path: parse, build, register. Any rejection here must surface as a
+    // retryable red error — never an unhandled rejection or a stuck "Connecting…".
+    try {
+      const tokenData = await res.json();
+      const { token } = tokenData;
+      // Store org_id so it can be passed as a custom param to Twilio on each call,
+      // allowing the TwiML action URL to carry RLS context for the status callback.
+      orgIdRef.current = tokenData.organization_id ?? null;
 
-    // Handle incoming calls
-    device.on("incoming", (call: Call) => {
-      callRef.current = call;
-      setIncomingFrom(call.parameters?.From ?? "Unknown");
-      setActiveContact(call.parameters?.From ?? "Incoming");
-      setStatus("incoming");
+      const { Device: TwilioDevice } = await import("@twilio/voice-sdk");
+      const device = new TwilioDevice(token, { logLevel: "warn" });
 
-      call.on("disconnect", () => {
-        stopTimer();
-        callRef.current = null;
-        notifyCallEnded();
-        // Enter ACW if we have a call record ID (same pattern as outbound).
-        if (callIdRef.current) {
-          setStatus("wrap-up");
-        } else {
-          setStatus("idle");
-          setActiveContact(undefined);
+      device.on("error", (err: Error & { code?: number }) => {
+        // 31205 = Access Token expired. Tear down silently and reinit so the agent
+        // doesn't see a hard error — the init effect reruns when deviceKey increments.
+        if (err.code === 31205) {
+          device.destroy();
+          deviceRef.current = null;
+          setDeviceKey((k) => k + 1);
+          return;
         }
-        setIncomingFrom(null);
+        setError(err.message);
+        setStatus("error");
+        stopTimer();
       });
-      call.on("cancel", () => {
-        setStatus("idle");
-        callRef.current = null;
-        setIncomingFrom(null);
-        callIdRef.current = null;
-        clearInboundCallId();
-      });
-    });
 
-    await device.register();
-    deviceRef.current = device;
-    return device;
+      // Proactively refresh the token before it expires (fires 3 min before TTL).
+      device.on("tokenWillExpire", async () => {
+        const res = await fetch("/api/voice/token");
+        if (res.ok) {
+          const data = await res.json();
+          device.updateToken(data.token);
+          if (data.organization_id) orgIdRef.current = data.organization_id;
+        }
+      });
+
+      // Handle incoming calls
+      device.on("incoming", (call: Call) => {
+        callRef.current = call;
+        setIncomingFrom(call.parameters?.From ?? "Unknown");
+        setActiveContact(call.parameters?.From ?? "Incoming");
+        setStatus("incoming");
+
+        call.on("disconnect", () => {
+          stopTimer();
+          callRef.current = null;
+          notifyCallEnded();
+          // Enter ACW if we have a call record ID (same pattern as outbound).
+          if (callIdRef.current) {
+            setStatus("wrap-up");
+          } else {
+            setStatus("idle");
+            setActiveContact(undefined);
+          }
+          setIncomingFrom(null);
+        });
+        call.on("cancel", () => {
+          setStatus("idle");
+          callRef.current = null;
+          setIncomingFrom(null);
+          callIdRef.current = null;
+          clearInboundCallId();
+        });
+      });
+
+      try {
+        await device.register();
+      } catch (err) {
+        device.destroy();
+        throw err;
+      }
+      deviceRef.current = device;
+      return device;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start the softphone");
+      setStatus("error");
+      return null;
+    }
   }, [notifyCallEnded, stopTimer, clearInboundCallId]);
 
-  // Register the device when the agent goes available; tear down when offline.
-  // deviceKey increment (from the 31205 error handler) also triggers a reinit here.
+  // Register the device when the agent goes available; tear down when offline
+  // or when the gate takes over (a registered device behind a muted widget would
+  // ring with no UI to answer). deviceKey increment (from the 31205 error handler
+  // or Retry) also triggers a reinit here. Device init additionally waits for the
+  // entitlements fetch to settle so a voice-less org never fires a token fetch;
+  // a failed load settles as null and initializes anyway (fail-open).
   useEffect(() => {
-    if (availability === "available" && !deviceRef.current) {
+    if (gateActive) {
+      if (deviceRef.current) {
+        deviceRef.current.destroy();
+        deviceRef.current = null;
+      }
+      return;
+    }
+    if (
+      gateReason === null &&
+      entitlementsLoaded &&
+      availability === "available" &&
+      !deviceRef.current
+    ) {
       void initDevice();
     }
     if (availability === "offline" && deviceRef.current) {
       deviceRef.current.destroy();
       deviceRef.current = null;
     }
-  }, [availability, initDevice, deviceKey]);
+  }, [availability, initDevice, deviceKey, gateReason, gateActive, entitlementsLoaded]);
+
+  // A gated agent must not stay routable: inbound routing matches on the
+  // persisted availability_status, and the gated panel has no toggle to fix it
+  // manually. Deferred while a call/wrap-up is live (gateActive handles that).
+  useEffect(() => {
+    if (gateActive && availability !== "offline") {
+      void setAvailabilityRemote("offline");
+    }
+  }, [gateActive, availability, setAvailabilityRemote]);
+
+  // A server-set gate (403/503 on token mint) is re-checked when the tab regains
+  // focus, so completed provisioning or a fresh grant doesn't require a page
+  // reload. The agent is offline by then — clearing the gate can't fetch-storm;
+  // the next attempt happens when they go Available.
+  useEffect(() => {
+    if (voiceGate === "ok") return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setVoiceGate("ok");
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [voiceGate]);
+
+  // Retry after a red failure: a broken Device may still exist (SDK transport
+  // error) and the init effect only fires on !deviceRef.current — drop it and
+  // any stale call before re-running init via the deviceKey mechanism.
+  const handleRetry = () => {
+    deviceRef.current?.destroy();
+    deviceRef.current = null;
+    callRef.current = null;
+    setError(null);
+    setStatus("idle");
+    setDeviceKey((k) => k + 1);
+  };
 
   // Refresh the voice token when the tab regains focus after being hidden >30 min.
   // Covers the case where the browser throttled tokenWillExpire while backgrounded.
@@ -355,15 +468,30 @@ export function Softphone() {
 
   // Click-to-call from elsewhere (Contacts "Call", Calls "Call back"): expand,
   // prefill, and dial immediately when the agent can. Never interrupt a live call.
+  // Held (not dropped) until entitlements settle — acting early could auto-dial
+  // on an org whose token can't dial out, surfacing a raw Twilio SDK error.
+  // While gated or outbound-missing, still expand — the widget body explains why
+  // nothing dials — but don't prefill controls that can't use the number.
   useEffect(() => {
-    if (!pendingDial || status !== "idle") return;
+    if (!pendingDial || status !== "idle" || !entitlementsLoaded) return;
     const { number, contactName } = pendingDial;
-    setDialNumber(number);
-    setActiveContact(contactName);
     clearPendingDial();
     setCollapsed(false);
+    if (gateActive || outboundMissing) return;
+    setDialNumber(number);
+    setActiveContact(contactName);
     if (availability !== "offline") void dial(number);
-  }, [pendingDial, status, clearPendingDial, setCollapsed, availability, dial]);
+  }, [
+    pendingDial,
+    status,
+    clearPendingDial,
+    setCollapsed,
+    availability,
+    dial,
+    gateActive,
+    outboundMissing,
+    entitlementsLoaded,
+  ]);
 
   const handleAccept = () => {
     callRef.current?.accept();
@@ -459,8 +587,11 @@ export function Softphone() {
           ? `Break · ${availabilityReason}`
           : "On break"
         : "Offline";
-  const headerLabel =
-    status === "error"
+  const headerLabel = gateActive
+    ? gateReason === "provisioning"
+      ? "Setting up"
+      : "Unavailable"
+    : status === "error"
       ? "Error"
       : status === "wrap-up"
         ? `Wrap-up ${formatDuration(acwSeconds)}`
@@ -470,19 +601,26 @@ export function Softphone() {
             ? statusLabel[status]
             : presenceLabel;
   const headerTone =
-    status === "error"
-      ? "rose"
-      : status === "wrap-up"
-        ? "orange"
-        : onCall
-          ? "cyan"
-          : availability === "available"
-            ? "emerald"
-            : availability === "break"
-              ? "orange"
-              : "slate";
-  const headerDot =
-    status === "wrap-up" ? "bg-orange-400" : onCall ? "bg-cyan-500" : AVAILABILITY_DOT[availability];
+    gateActive
+      ? "slate"
+      : status === "error"
+        ? "rose"
+        : status === "wrap-up"
+          ? "orange"
+          : onCall
+            ? "cyan"
+            : availability === "available"
+              ? "emerald"
+              : availability === "break"
+                ? "orange"
+                : "slate";
+  const headerDot = gateActive
+    ? "bg-slate-400"
+    : status === "wrap-up"
+      ? "bg-orange-400"
+      : onCall
+        ? "bg-cyan-500"
+        : AVAILABILITY_DOT[availability];
 
   return (
     <div className="fixed bottom-4 right-4 z-50 w-72 overflow-hidden rounded-xl border bg-card shadow-lg">
@@ -494,7 +632,9 @@ export function Softphone() {
       >
         <div className="flex min-w-0 items-center gap-2">
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${headerDot}`} />
-          <span className="truncate text-sm font-semibold">{activeContact ?? "Softphone"}</span>
+          <span className="truncate text-sm font-semibold">
+            {gateActive ? "Softphone" : (activeContact ?? "Softphone")}
+          </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Badge tone={headerTone}>{headerLabel}</Badge>
@@ -506,7 +646,19 @@ export function Softphone() {
         </div>
       </button>
 
-      {!collapsed && (
+      {/* Muted gate state — a plan/provisioning fact, not a phone error. No
+          availability toggle, no dial pad, nothing red. */}
+      {!collapsed && gateActive && (
+        <div className="p-3">
+          <p className="text-center text-xs text-muted-foreground">
+            {gateReason === "provisioning"
+              ? "Voice is being set up for your workspace"
+              : "Voice calling isn't part of your subscription — contact Konnexa"}
+          </p>
+        </div>
+      )}
+
+      {!collapsed && !gateActive && (
         <div className="flex flex-col gap-3 p-3">
           {/* Availability toggle */}
           <div className="flex gap-1.5">
@@ -622,7 +774,7 @@ export function Softphone() {
                 placeholder="+1 (555) 000-0000"
                 value={dialNumber}
                 onChange={(e) => setDialNumber(e.target.value)}
-                disabled={status === "connecting"}
+                disabled={status === "connecting" || outboundMissing}
                 className="font-mono"
               />
             )}
@@ -635,13 +787,30 @@ export function Softphone() {
           ) : status !== "incoming" && status !== "wrap-up" ? (
             <Button
               onClick={handleCall}
-              disabled={status === "connecting" || !dialNumber.trim() || availability === "offline"}
+              disabled={
+                status === "connecting" ||
+                !dialNumber.trim() ||
+                availability === "offline" ||
+                outboundMissing
+              }
               className="w-full"
             >
               <Phone className="h-4 w-4" />
               {status === "connecting" ? "Connecting…" : "Call"}
             </Button>
           ) : null}
+
+          {/* Inbound-only org: receiving works, dialing isn't in the plan. Shown
+              only with the dial view — never under a live voice call. */}
+          {outboundMissing &&
+            status !== "in-call" &&
+            status !== "ringing" &&
+            status !== "incoming" &&
+            status !== "wrap-up" && (
+              <p className="text-center text-xs text-muted-foreground">
+                Outbound calling is not part of your subscription — contact Konnexa
+              </p>
+            )}
 
           {availability === "offline" && status === "idle" && (
             <p className="text-center text-xs text-muted-foreground">
@@ -650,6 +819,11 @@ export function Softphone() {
           )}
 
           {error && <p className="text-xs text-destructive">{error}</p>}
+          {status === "error" && (
+            <Button variant="outline" onClick={handleRetry} className="w-full">
+              Retry
+            </Button>
+          )}
         </div>
       )}
     </div>

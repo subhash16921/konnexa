@@ -41,3 +41,17 @@ Deliberately parked — not forgotten. Each entry names its wake-up trigger.
 **Why parked:** beachhead SMB sales teams (5–25 seats, everyone does everything) don't need it; the role layer absorbs most requests; per-user toggles complicate per-seat-per-tier invoicing before invoice #1 exists. Composition when built: effective = org entitlement AND role AND user grant, all fail-closed — the six boundaries already funnel through `check_entitlement(org, service)`, so the layer is one extra lookup at that choke point plus a per-membership flags column + admin UI. The A+B softphone story (deferred-work.md) deliberately adds a `canUseVoice(org, user)` frontend seam so this slots in without rework.
 
 **Wake-up trigger:** first client asking to restrict a channel per user, or first deal where mixed seat pricing would close it (that moment also answers the pricing question).
+
+## Entitlement change approval workflow (maker-checker) — parked 2026-07-08
+
+**Prompt:** Subhash, after story 1.6 shipped: "the enablement and disablement must also be approved by platform-admin."
+
+**Already true today (no build needed):** entitlement grant/revoke is platform-staff-only and two-tiered — sales staff can only READ (`require_sales_or_admin` on GET), only the platform_admin role can PATCH (`require_admin`), every change lands in `audit_logs` with before/after, cache invalidated post-commit. Tenants have zero self-serve path.
+
+**The stronger version (what's parked):** maker-checker — sales *proposes* an entitlement change, platform_admin *approves/rejects* before it takes effect. Shape when built: pending-changes table (org_id, changes, proposed_by, status) + approve/reject endpoints reusing the existing audit + post-commit cache-invalidation plumbing + a small approvals queue in the console. Roughly one story.
+
+**Why parked (agreed 2026-07-08):** with a single platform admin, proposer and approver are the same person — pure friction, zero control. The audit trail already provides the accountability approvals exist for at this scale.
+
+**Wake-up trigger:** first staff hire who should prepare entitlement changes but not execute them (same class of trigger as per-user privileges above).
+
+**Adjacent unqueued idea (noted, not decided):** tenant-facing "Request upgrade" action behind the gated-UI prompts (today they dead-end at "contact Konnexa") — files a task/notification for staff; demand-side approval that fits the Customer-Zero phase. Raise again after 5.3 if the friction log shows upgrade asks.
