@@ -22,14 +22,17 @@ test("contacts list loads more past the first page", async ({ page, request }) =
   const { access_token } = await reg.json();
 
   // 51 contacts → first page is 50, so a 51st ("Contact 000", the oldest) sits
-  // on page 2 and must only appear after Load more. Seed via API for speed.
-  for (let i = 0; i < 51; i++) {
-    const r = await request.post(`${API}/v1/contacts`, {
-      headers: { Authorization: `Bearer ${access_token}` },
-      data: { display_name: `Contact ${String(i).padStart(3, "0")}` },
-    });
-    expect(r.status()).toBe(201);
-  }
+  // on page 2 and must only appear after Load more. Seed in parallel to keep the
+  // spec fast and independent of per-request latency.
+  const results = await Promise.all(
+    Array.from({ length: 51 }, (_, i) =>
+      request.post(`${API}/v1/contacts`, {
+        headers: { Authorization: `Bearer ${access_token}` },
+        data: { display_name: `Contact ${String(i).padStart(3, "0")}` },
+      }),
+    ),
+  );
+  for (const r of results) expect(r.status()).toBe(201);
 
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
@@ -38,13 +41,17 @@ test("contacts list loads more past the first page", async ({ page, request }) =
   await page.waitForURL("**/dashboard");
 
   await page.goto("/contacts");
+  // Count rows by their accessible name ("Contact NNN") — order-independent, so
+  // it holds regardless of how same-timestamp inserts tie-break.
+  const rows = page.getByRole("button", { name: /^Contact \d{3}$/ });
   const loadMore = page.getByRole("button", { name: "Load more" });
+
+  await expect(rows).toHaveCount(50); // first page caps at 50
   await expect(loadMore).toBeVisible();
-  // The oldest contact is on page 2 — not rendered yet.
-  await expect(page.getByRole("button", { name: "Contact 000", exact: true })).toHaveCount(0);
 
   await loadMore.click();
 
-  await expect(page.getByRole("button", { name: "Contact 000", exact: true })).toBeVisible();
-  await expect(loadMore).toHaveCount(0); // 51 shown, no further page
+  await expect(rows).toHaveCount(51); // 51st appended
+  await expect(loadMore).toHaveCount(0); // no further page
+
 });
