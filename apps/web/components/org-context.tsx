@@ -13,9 +13,17 @@ export type Entitlements = Record<string, boolean>;
 
 interface OrgContextValue {
   entitlements: Entitlements | null;
+  /** True once the entitlements fetch has settled (success OR failure). Lets
+   * background work (e.g. softphone device init) wait for a definitive map
+   * without breaking fail-open: a failed load settles with `entitlements`
+   * still null, and null always renders/behaves as fully granted. */
+  entitlementsLoaded: boolean;
 }
 
-const OrgContext = createContext<OrgContextValue>({ entitlements: null });
+const OrgContext = createContext<OrgContextValue>({
+  entitlements: null,
+  entitlementsLoaded: false,
+});
 
 const MESSAGING_SERVICES = [
   "sms:inbound",
@@ -28,23 +36,31 @@ const OUTBOUND_MESSAGING_SERVICES = ["sms:outbound", "whatsapp:outbound"] as con
 
 export function OrgProvider({ children }: { children: React.ReactNode }) {
   const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
+  const [entitlementsLoaded, setEntitlementsLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/organizations/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((org: { entitlements?: Entitlements } | null) => {
-        if (!cancelled && org?.entitlements) setEntitlements(org.entitlements);
+        if (cancelled) return;
+        if (org?.entitlements) setEntitlements(org.entitlements);
+        setEntitlementsLoaded(true);
       })
       .catch(() => {
         // Leave null — UI shows everything; the server is the enforcer.
+        if (!cancelled) setEntitlementsLoaded(true);
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return <OrgContext.Provider value={{ entitlements }}>{children}</OrgContext.Provider>;
+  return (
+    <OrgContext.Provider value={{ entitlements, entitlementsLoaded }}>
+      {children}
+    </OrgContext.Provider>
+  );
 }
 
 export function useOrg(): OrgContextValue {
@@ -67,6 +83,16 @@ export function hasNoOutboundMessaging(entitlements: Entitlements | null): boole
   return (
     entitlements !== null && OUTBOUND_MESSAGING_SERVICES.every((s) => entitlements[s] !== true)
   );
+}
+
+const VOICE_SERVICES = ["voice:inbound", "voice:outbound"] as const;
+
+/** The single seam for "can this person use voice at all" — the softphone's
+ * only gate. Today the answer is org-level (either voice service effective);
+ * per-user voice privileges, when they land, become one extra condition here.
+ * `null` → true: loading state never hides anything (the server enforces). */
+export function canUseVoice(entitlements: Entitlements | null): boolean {
+  return entitlements === null || VOICE_SERVICES.some((s) => entitlements[s] === true);
 }
 
 export const CHANNEL_LABELS: Record<string, string> = {

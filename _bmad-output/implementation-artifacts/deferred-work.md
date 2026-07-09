@@ -55,6 +55,10 @@
 - Story 5.1: `KONNEXA_LEAD_WEBHOOK_URL/TOKEN/WHATSAPP` constants in pricing.html are blank until Customer Zero (5.3) creates the "pricing-page" lead source; form falls back to /contact.html meanwhile.
 - The Epic 4/5 review ran as an inline pass (subagent batch killed by session limit) — optionally run /code-review ultra on the PR for a deeper second opinion.
 
+## Deferred from: code review of story 1-6-entitlement-aware-softphone-states (2026-07-08)
+
+- SSE-driven `inboundCallId` (softphone-context.tsx) is set on any ringing inbound call and never cleared while the softphone can't take calls (gated/offline); a stale id could pin the NEXT accepted call's ACW disposition to the wrong call record. Pre-existing pattern (predates story 1.6); practically unreachable once gating forces availability offline. Fix candidate: timestamp the id and reject stale ones in handleAccept.
+
 ## Queued story: entitlement-aware softphone states (agreed 2026-07-08, "A+B")
 
 The softphone widget shows a generic red "Error — Could not fetch voice token" for three unrelated situations. Agreed design:

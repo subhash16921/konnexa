@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
+from app.api.webhook_security import validate_twilio_signature
 from app.core.config import settings
 from app.core.redis import get_redis
 from app.db.session import SessionLocal, set_org_context, system_db_session
@@ -22,7 +23,6 @@ from app.models.messaging import ChannelAccount, Conversation, Message
 from app.models.ops import WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient
 from app.schemas.webhooks import WebhookAccepted
-from app.services import twilio as twilio_svc
 from app.services.dialler import (
     ACW_KEY,
     STATS_KEY,
@@ -163,19 +163,8 @@ def _find_or_open_conversation(
     return conv
 
 
-def _validate_signature(request: Request, form: dict) -> bool:
-    if not settings.twilio_validate_webhooks:
-        return True
-    signature = request.headers.get("X-Twilio-Signature", "")
-    # Container Apps terminates TLS; request.url shows the internal http:// scheme,
-    # which would break the HMAC check. Reconstruct the public URL from api_base_url.
-    base = settings.api_base_url.rstrip("/")
-    path = str(request.url.path)
-    url = base + path + (f"?{request.url.query}" if request.url.query else "")
-    # AccountSid in the payload tells us whether this is a subaccount webhook;
-    # pass it so validation uses the correct per-subaccount auth token from Key Vault.
-    account_sid = form.get("AccountSid") or None
-    return twilio_svc.validate_webhook_signature(url, form, signature, account_sid=account_sid)
+# Shared with the voice TwiML routes — moved to app.api.webhook_security.
+_validate_signature = validate_twilio_signature
 
 
 # ---------------------------------------------------------------------------
