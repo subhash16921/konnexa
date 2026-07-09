@@ -1,15 +1,21 @@
 import { Suspense } from "react";
 
-import { getContacts, getTags } from "@/lib/api";
+import { getContactsPage, getTags } from "@/lib/api";
 
 import { ContactsClient } from "./contacts-client";
 
 async function ContactsContent() {
-  const [initialContacts, initialTags] = await Promise.all([
-    getContacts().catch(() => []),
+  const [page, initialTags] = await Promise.all([
+    getContactsPage().catch(() => ({ items: [], nextCursor: null })),
     getTags().catch(() => []),
   ]);
-  return <ContactsClient initialContacts={initialContacts} initialTags={initialTags} />;
+  return (
+    <ContactsClient
+      initialContacts={page.items}
+      initialCursor={page.nextCursor}
+      initialTags={initialTags}
+    />
+  );
 }
 
 export default function ContactsPage() {

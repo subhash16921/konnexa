@@ -14,7 +14,11 @@ export async function GET(req: NextRequest) {
   req.nextUrl.searchParams.forEach((value, key) => upstreamUrl.searchParams.set(key, value));
   const res = await fetch(upstreamUrl.toString(), { headers: await authHeaders() });
   const data = await res.json();
-  return NextResponse.json(data, { status: res.status });
+  const out = NextResponse.json(data, { status: res.status });
+  // Forward the keyset pagination cursor so the client can request the next page.
+  const nextCursor = res.headers.get("X-Next-Cursor");
+  if (nextCursor) out.headers.set("X-Next-Cursor", nextCursor);
+  return out;
 }
 
 export async function POST(req: NextRequest) {

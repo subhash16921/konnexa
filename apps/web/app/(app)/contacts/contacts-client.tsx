@@ -1402,9 +1402,11 @@ function ContactImportModal({
 
 export function ContactsClient({
   initialContacts,
+  initialCursor = null,
   initialTags,
 }: {
   initialContacts: Contact[];
+  initialCursor?: string | null;
   initialTags: Tag[];
 }) {
   const router = useRouter();
@@ -1413,6 +1415,10 @@ export function ContactsClient({
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
   const [tags, setTags] = useState<Tag[]>(initialTags);
   const [loadingList, setLoadingList] = useState(false);
+  // Keyset "Load more": cursor for the next page (null = no more), seeded from
+  // the server-rendered first page's X-Next-Cursor.
+  const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -1451,13 +1457,17 @@ export function ContactsClient({
         filters.tag_id;
       if (!hasAny) {
         setContacts(initialContacts);
+        setNextCursor(initialCursor);
         return;
       }
 
       setLoadingList(true);
       try {
         const res = await fetch(`/api/contacts?${params}`);
-        if (res.ok) setContacts(await res.json());
+        if (res.ok) {
+          setContacts(await res.json());
+          setNextCursor(res.headers.get("X-Next-Cursor"));
+        }
       } finally {
         setLoadingList(false);
       }
@@ -1468,17 +1478,46 @@ export function ContactsClient({
 
   const noModalOpen = !showNewModal && !showImportModal && !editContact && !deleteContact;
 
-  async function refreshContacts() {
+  function currentFilterParams() {
     const params = new URLSearchParams();
     if (search) params.set("q", search);
     if (filters.lifecycle_stage) params.set("lifecycle_stage", filters.lifecycle_stage);
     if (filters.consent_status) params.set("consent_status", filters.consent_status);
     if (filters.source) params.set("source", filters.source);
     if (filters.tag_id) params.set("tag_id", filters.tag_id);
+    return params;
+  }
+
+  async function refreshContacts() {
     try {
-      const res = await fetch(`/api/contacts?${params}`);
-      if (res.ok) setContacts(await res.json());
+      const res = await fetch(`/api/contacts?${currentFilterParams()}`);
+      if (res.ok) {
+        setContacts(await res.json());
+        setNextCursor(res.headers.get("X-Next-Cursor"));
+      }
     } catch { /* ignore */ }
+  }
+
+  // Append the next keyset page for the current search/filter view.
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const params = currentFilterParams();
+      params.set("after", nextCursor);
+      const res = await fetch(`/api/contacts?${params}`);
+      if (res.ok) {
+        const more = (await res.json()) as Contact[];
+        // Guard against a duplicate row if the cursor boundary shifts under edits.
+        setContacts((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          return [...prev, ...more.filter((c) => !seen.has(c.id))];
+        });
+        setNextCursor(res.headers.get("X-Next-Cursor"));
+      }
+    } finally {
+      setLoadingMore(false);
+    }
   }
 
   useKeyboard(
@@ -1827,6 +1866,18 @@ export function ContactsClient({
                   );
                 })}
                 </div>
+                {nextCursor && (
+                  <div className="border-t p-3 text-center">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadMore()}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? "Loading…" : "Load more"}
+                    </Button>
+                  </div>
+                )}
               </>
             )}
           </Card>

@@ -55,6 +55,10 @@
 - Story 5.1: `KONNEXA_LEAD_WEBHOOK_URL/TOKEN/WHATSAPP` constants in pricing.html are blank until Customer Zero (5.3) creates the "pricing-page" lead source; form falls back to /contact.html meanwhile.
 - The Epic 4/5 review ran as an inline pass (subagent batch killed by session limit) — optionally run /code-review ultra on the PR for a deeper second opinion.
 
+## Deferred from: enterprise-polish sweep (ID-31, 2026-07-09)
+
+- **Inbox conversations + Tasks lists still fetch only the first page** (default 50) with no "Load more". ID-31 shipped the keyset `X-Next-Cursor` pattern for **contacts** (backend header → proxy forwards → client appends). Both `list_conversations` and `list_tasks` already support the `after` cursor server-side; replicate the ID-31 wiring: emit `X-Next-Cursor` from the route, forward it in the `/api/conversations` + `/api/tasks` proxies, add `getConversationsPage()/getTasksPage()`, and a "Load more" in inbox-client + the tasks list. Same shape as contacts — deferred only to avoid three stateful UI changes in one unreviewed pass. Follow the `contacts.py` `_set_next_cursor` + `contacts-client.tsx` `loadMore` implementation.
+
 ## Deferred from: code review of story 1-6-entitlement-aware-softphone-states (2026-07-08)
 
 - SSE-driven `inboundCallId` (softphone-context.tsx) is set on any ringing inbound call and never cleared while the softphone can't take calls (gated/offline); a stale id could pin the NEXT accepted call's ACW disposition to the wrong call record. Pre-existing pattern (predates story 1.6); practically unreachable once gating forces availability offline. Fix candidate: timestamp the id and reject stale ones in handleAccept.
