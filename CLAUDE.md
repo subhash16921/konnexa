@@ -88,7 +88,7 @@ other — they only ever receive code directly from feature branches.
 ```
 main  (source of truth)
   │
-  └── feature/your-feature   (cut from main)
+  └── features/ID-<n>_your-feature   (cut from main)
         │
         ├── PR → DEV    ← PR validation triggers → on merge: CI builds → CD deploys to DEV
         │                  test in DEV, if ok ↓
@@ -102,8 +102,8 @@ Two developers can have their feature branches merged to DEV simultaneously — 
 are unaffected until each developer explicitly raises a PR against those branches.
 
 ### Rules
-- **Always branch from `main`**: `git checkout main && git checkout -b feature/your-feature`
-- **Branch naming**: `feature/`, `fix/`, `chore/` prefix — e.g. `feature/add-sms-templates`
+- **Always branch from `main`**: `git checkout main && git checkout -b features/ID-<n>_your-feature`
+- **Branch naming**: the repo ruleset only allows creating `features/`, `releases/`, `hotfix/`, `bugfix/` branches with an `ID-<n>` prefix — e.g. `features/ID-29_add-sms-templates`. Plain `feature/…` is rejected on push.
 - **Never commit directly** to `DEV`, `SVT`, or `main` — all changes go via PR
 - **Never raise a PR from DEV → SVT or SVT → main** — always from the feature branch
 - **PR validation**: triggers automatically on PR creation (lint + tests)
@@ -113,7 +113,7 @@ are unaffected until each developer explicitly raises a PR against those branche
 
 ### Checklist for every new feature
 1. `git checkout main && git pull`
-2. `git checkout -b feature/<name>`
+2. `git checkout -b features/ID-<n>_<name>`
 3. Develop and test locally
 4. Push branch → open PR targeting `DEV` → merge → verify in DEV
 5. Open PR from same branch targeting `SVT` → merge → verify in SVT
