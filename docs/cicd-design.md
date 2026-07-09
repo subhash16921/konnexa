@@ -30,7 +30,7 @@ from feature branches. Each environment builds and pushes to its own ACR indepen
 ```
 main  (source of truth)
   │
-  └── feature/xxx  (created from main)
+  └── features/ID-<n>_xxx  (created from main)
         │
         ├── PR → DEV ──merge──▶ CI (builds → DEV ACR) ──▶ CD (deploys to DEV)
         │                         test in DEV, if ok ↓

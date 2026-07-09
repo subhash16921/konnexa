@@ -81,16 +81,6 @@ param webCustomDomain string = ''
 @description('Custom domain for the API container app, e.g. api.getkonnexa.com. Leave empty to use the default *.azurecontainerapps.io FQDN.')
 param apiCustomDomain string = ''
 
-@description('GitHub repo URL for the website SWA (monorepo). e.g. https://github.com/subhash16921/konnexa')
-param websiteRepoUrl string = 'https://github.com/subhash16921/konnexa'
-
-@description('Branch the website SWA watches. Matches the environment branch (DEV/SVT/main).')
-param websiteBranch string
-
-@secure()
-@description('GitHub PAT for the SWA deployment. Passed from Key Vault via parameters.<env>.bicepparam.')
-param githubToken string
-
 @description('Custom domain for the marketing website. Set only for PRD (getkonnexa.com). Leave empty for dev/svt.')
 param websiteCustomDomain string = ''
 
@@ -264,9 +254,6 @@ module website 'modules/website.bicep' = {
   params: {
     location: 'eastasia' // SWA not available in centralindia
     swaName: 'swa-${appName}-website-${environmentSuffix}'
-    repositoryUrl: websiteRepoUrl
-    branch: websiteBranch
-    githubToken: githubToken
     customDomain: websiteCustomDomain
     tags: defaultTags
   }
