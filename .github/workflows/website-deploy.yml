@@ -1,0 +1,52 @@
+# Marketing website (apps/website) → Azure Static Web Apps.
+#
+# One workflow, identical on every branch — the environment is selected by the
+# branch being pushed, and the matching SWA deployment token comes from a
+# per-env repository secret (AZURE_SWA_DEPLOY_TOKEN_{DEV|SVT|MAIN}):
+#   DEV  → swa-konnexa-website-dev
+#   SVT  → swa-konnexa-website-svt
+#   main → swa-konnexa-website-prd (getkonnexa.com + www)
+# PRs into main that touch the website get a preview environment on the prod
+# SWA. Replaces the three per-branch workflows Azure auto-generated at
+# provisioning time (yellow-ocean / mango-river / thankful-rock).
+
+name: Deploy marketing website
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [DEV, SVT, main]
+    paths: ["apps/website/**"]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+    paths: ["apps/website/**"]
+
+jobs:
+  deploy:
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    name: Build and deploy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to the environment's Static Web App
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          # PR events deploy a preview onto the prod SWA; pushes and manual runs
+          # use the token matching the branch (secret names are case-insensitive).
+          azure_static_web_apps_api_token: ${{ secrets[format('AZURE_SWA_DEPLOY_TOKEN_{0}', github.event_name == 'pull_request' && 'MAIN' || github.ref_name)] }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }} # PR preview-URL comments
+          action: "upload"
+          app_location: "apps/website"
+          api_location: ""
+          output_location: ""
+
+  close-pr-preview:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    name: Close PR preview
+    steps:
+      - uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_SWA_DEPLOY_TOKEN_MAIN }}
+          action: "close"
