@@ -233,6 +233,9 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'SMTP_PASSWORD', secretRef: 'smtp-password' }
             // Customer web app base URL — used to build links in emails (owner invites).
             { name: 'WEB_BASE_URL', value: !empty(webCustomDomain) ? 'https://${webCustomDomain}' : 'https://${webAppName}.${cae.properties.defaultDomain}' }
+            // Platform-admin console base — staff notification emails (org approvals,
+            // staff resets) must link to THIS env's console, not a hardcoded prod URL.
+            { name: 'PLATFORM_ADMIN_URL', value: '${!empty(webCustomDomain) ? 'https://${webCustomDomain}' : 'https://${webAppName}.${cae.properties.defaultDomain}'}/platform-admin' }
           ]
           probes: [
             {

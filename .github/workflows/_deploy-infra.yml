@@ -98,21 +98,19 @@ jobs:
             --vault-name "$KV" \
             --name postgres-admin-password \
             --query value -o tsv)
-          GITHUB_PAT=$(az keyvault secret show \
-            --vault-name "$KV" \
-            --name github-pat \
-            --query value -o tsv)
 
-          # Map env label to the git branch the SWA watches and per-env custom domains.
+          # Map env label to per-env custom domains. The website SWA is NOT
+          # repo-linked (deploys come from website-deploy.yml via a token secret),
+          # so no branch/PAT is passed to Bicep.
           # DNS records (CNAME + asuid TXT) are pre-provisioned in the getkonnexa.com zone.
           case "$ENV_LABEL" in
-            prd) WEBSITE_BRANCH="main"; WEBSITE_DOMAIN="www.getkonnexa.com"
+            prd) WEBSITE_DOMAIN="www.getkonnexa.com"
                  WEB_APP_DOMAIN="app.getkonnexa.com"
                  API_APP_DOMAIN="api.getkonnexa.com" ;;
-            svt) WEBSITE_BRANCH="SVT";  WEBSITE_DOMAIN=""
+            svt) WEBSITE_DOMAIN=""
                  WEB_APP_DOMAIN="svt.app.getkonnexa.com"
                  API_APP_DOMAIN="svt.api.getkonnexa.com" ;;
-            *)   WEBSITE_BRANCH="DEV";  WEBSITE_DOMAIN=""
+            *)   WEBSITE_DOMAIN=""
                  WEB_APP_DOMAIN="dev.app.getkonnexa.com"
                  API_APP_DOMAIN="dev.api.getkonnexa.com" ;;
           esac
@@ -145,8 +143,6 @@ jobs:
             --template-file main.compiled.json \
             --parameters environmentSuffix=$ENV_LABEL appName=konnexa \
               pgAdminPassword="$PG_PWD" \
-              githubToken="$GITHUB_PAT" \
-              websiteBranch="$WEBSITE_BRANCH" \
               websiteCustomDomain="$WEBSITE_DOMAIN" \
               webCustomDomain="$WEB_APP_DOMAIN" \
               apiCustomDomain="$API_APP_DOMAIN" \

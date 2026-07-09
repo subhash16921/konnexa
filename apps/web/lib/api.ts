@@ -266,21 +266,6 @@ export interface ReportsSummary {
   messages_received: number;
 }
 
-export interface Appointment {
-  id: string;
-  organization_id: string;
-  contact_id: string;
-  external_appointment_id: string | null;
-  appointment_type: string;
-  status: string;
-  starts_at: string;
-  ends_at: string | null;
-  provider_name: string | null;
-  location: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
 // ── Fetch helper ──────────────────────────────────────────────────────────────
 
 async function apiFetch<T>(path: string, revalidate: number | false = 30): Promise<T> {
@@ -369,10 +354,6 @@ export function getCampaignStats(id: string) {
 
 export function getDNCList(orgId: string) {
   return apiFetch<DNCEntry[]>(`/organizations/${orgId}/dnc`, false);
-}
-
-export function getAppointments() {
-  return apiFetch<Appointment[]>("/appointments");
 }
 
 export function getReports(days = 30) {
