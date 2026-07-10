@@ -34,6 +34,9 @@ param redisObjectId string
 
 param appInsightsConnectionString string
 
+@description('WEBSITE_RUN_FROM_PACKAGE URL of the currently deployed package. Must be threaded through every infra deploy — this template replaces the FULL appSettings list, and omitting the setting unloads all function code from the host (the org-provision/AI-notes outage of 2026-07-10). Empty = brand-new env, no package yet.')
+param runFromPackageUrl string = ''
+
 param tags object = {}
 
 // ── Storage Account ───────────────────────────────────────────────────────────
@@ -123,7 +126,7 @@ resource functionApp 'Microsoft.Web/sites@2023-01-01' = {
     keyVaultReferenceIdentity: identityId
     siteConfig: {
       linuxFxVersion: 'Python|3.12'
-      appSettings: [
+      appSettings: concat([
         // ── Functions runtime ─────────────────────────────────────────────────
         { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' }
         { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'python' }
@@ -166,7 +169,9 @@ resource functionApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'ENABLE_ORYX_BUILD', value: 'true' }
         { name: 'SCM_DO_BUILD_DURING_DEPLOYMENT', value: 'true' }
         { name: 'ENVIRONMENT', value: 'production' }
-      ]
+      ], empty(runFromPackageUrl) ? [] : [
+        { name: 'WEBSITE_RUN_FROM_PACKAGE', value: runFromPackageUrl }
+      ])
     }
   }
   dependsOn: [storageBlobRole, storageQueueRole, storageTableRole]
