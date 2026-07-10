@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -19,7 +19,7 @@ from app.db.session import get_db
 from app.models.crm import Contact, ContactChannel, Note
 from app.models.identity import Membership, User
 from app.models.messaging import ChannelAccount, Conversation, Message
-from app.schemas.common import decode_cursor
+from app.schemas.common import decode_cursor, encode_cursor
 from app.schemas.conversations import (
     ConversationCreate,
     ConversationRead,
@@ -244,8 +244,21 @@ def delete_conversation(
     _publish_conv(r, organization_id)
 
 
+def _conv_next_cursor(response: Response, rows: list, limit: int) -> None:
+    """Emit X-Next-Cursor when a full page came back. Sort key mirrors the list
+    ordering: (last_message_at DESC NULLS LAST, id DESC). Accepts ConversationRead
+    models or cached dicts."""
+    if len(rows) < limit:
+        return
+    last = rows[-1]
+    lm = last["last_message_at"] if isinstance(last, dict) else last.last_message_at
+    row_id = last["id"] if isinstance(last, dict) else last.id
+    response.headers["X-Next-Cursor"] = encode_cursor(lm, row_id)
+
+
 @router.get("", response_model=list[ConversationRead])
 def list_conversations(
+    response: Response,
     conv_status: str | None = Query(default=None, alias="status"),
     channel_type: str | None = Query(default=None),
     priority: str | None = Query(default=None),
@@ -260,6 +273,7 @@ def list_conversations(
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
+            _conv_next_cursor(response, cached, limit)
             return cached
 
     stmt = (
@@ -323,6 +337,7 @@ def list_conversations(
         for conv, name in rows
     ]
     cache_set(r, _CACHE_KEY.format(organization_id), [c.model_dump(mode="json") for c in convos])
+    _conv_next_cursor(response, convos, limit)
     return convos
 
 

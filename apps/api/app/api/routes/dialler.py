@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.cache import CONTACTS_LIST_CACHE_KEY, cache_bust
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.permissions import ROLE_HIERARCHY, require_min_role, require_role
@@ -88,6 +89,7 @@ def upload_campaign_contacts(
     file: UploadFile = File(...),
     auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
 ) -> ContactUploadResult:
     _, membership = auth
     org_id = membership.organization_id
@@ -106,12 +108,14 @@ def upload_campaign_contacts(
 
     resolver = AliasFieldResolver()
     resolved = []
-    for raw in raw_rows:
+    skipped_no_phone = 0
+    for i, raw in enumerate(raw_rows):
         row = resolver.resolve(raw)
-        if row is not None:
-            resolved.append(row)
-
-    skipped_no_phone = len(raw_rows) - len(resolved)
+        if row is None:
+            skipped_no_phone += 1
+            continue
+        row.row_index = i + 2  # 1-based line numbers, header on line 1
+        resolved.append(row)
 
     pipeline = ImportPipeline(db=db, organization_id=org_id, campaign_id=campaign_id)
     result = pipeline.run(resolved)
@@ -120,9 +124,14 @@ def upload_campaign_contacts(
     result.skipped_invalid_phone += skipped_no_phone
     result.total_rows = len(raw_rows)
 
+    # The pipeline can create/merge contacts — the contacts list cache is stale now.
+    cache_bust(r, CONTACTS_LIST_CACHE_KEY.format(org_id))
+
     return ContactUploadResult(
         total_rows=result.total_rows,
         imported=result.imported,
+        updated=result.updated,
+        unchanged=result.unchanged,
         skipped_invalid_phone=result.skipped_invalid_phone,
         skipped_dnc=result.skipped_dnc,
         skipped_duplicate=result.skipped_duplicate,

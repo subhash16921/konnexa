@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import type { Contact, Conversation, Member, Message, Task, Template } from "@/lib/api";
+import { ContactExtraDetails } from "@/components/contact-extra-details";
 import { useKeyboard } from "@/hooks/use-keyboard";
 import {
   hasNoOutboundMessaging,
@@ -387,6 +388,9 @@ function ContactSidebar({ contact }: { contact: Contact }) {
         </div>
       )}
 
+      {/* Imported/vertical fields (contact.metadata) */}
+      <ContactExtraDetails metadata={contact.metadata} compact />
+
       {/* Open tasks */}
       <div className="rounded-lg border bg-muted/30 p-3">
         <div className="mb-2 flex items-center justify-between">
@@ -595,16 +599,26 @@ function TemplatePickerModal({
 
 export function InboxClient({
   initialConversations,
+  initialCursor = null,
   initialContacts,
   members,
 }: {
   initialConversations: Conversation[];
+  initialCursor?: string | null;
   initialContacts: Contact[];
   members: Member[];
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
+  // Keyset "Load more": cursor for the next page (null = no more), seeded from
+  // the server-rendered first page's X-Next-Cursor.
+  const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Pages the user has expanded to. The SSE/poll refresh REPLACES the list, so
+  // it must refetch everything currently shown — limit grows with pages, capped
+  // at the backend max (200 = 4 pages); past that a poll trims back to 200.
+  const pagesRef = useRef(1);
   const [filters, setFilters] = useState<Filters>({
     status: searchParams.get("status") ?? "",
     channel_type: searchParams.get("channel_type") ?? "",
@@ -658,17 +672,50 @@ export function InboxClient({
       const qs = new URLSearchParams();
       if (f.status) qs.set("status", f.status);
       if (f.channel_type) qs.set("channel_type", f.channel_type);
+      // Refresh everything the user has expanded to, not just page one.
+      qs.set("limit", String(Math.min(pagesRef.current * 50, 200)));
       const res = await fetch(`/api/conversations?${qs}`);
-      if (res.ok) setConversations(await res.json());
+      if (res.ok) {
+        setConversations(await res.json());
+        setNextCursor(res.headers.get("X-Next-Cursor"));
+      }
     } finally {
       if (showLoader) setLoadingConvs(false);
     }
   }, []);
 
   useEffect(() => {
+    // Filter change = a new view: collapse back to page one.
+    pagesRef.current = 1;
     const t = setTimeout(() => fetchConversations(true), 300);
     return () => clearTimeout(t);
   }, [filters, fetchConversations]);
+
+  // Append the next keyset page for the current filter view.
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const f = filtersRef.current;
+      const qs = new URLSearchParams();
+      if (f.status) qs.set("status", f.status);
+      if (f.channel_type) qs.set("channel_type", f.channel_type);
+      qs.set("after", nextCursor);
+      const res = await fetch(`/api/conversations?${qs}`);
+      if (res.ok) {
+        const more = (await res.json()) as Conversation[];
+        // Dedupe guard against cursor-boundary shifts under live updates.
+        setConversations((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          return [...prev, ...more.filter((c) => !seen.has(c.id))];
+        });
+        setNextCursor(res.headers.get("X-Next-Cursor"));
+        pagesRef.current = Math.min(pagesRef.current + 1, 4);
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore]);
 
   // SSE for real-time updates; 60s poll as fallback heartbeat
   useEffect(() => {
@@ -945,6 +992,18 @@ export function InboxClient({
                     </button>
                   );
                 })}
+                {nextCursor && (
+                  <div className="p-3 text-center">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadMore()}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? "Loading…" : "Load more"}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>

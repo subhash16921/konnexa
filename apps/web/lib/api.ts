@@ -292,8 +292,31 @@ async function apiFetch<T>(path: string, revalidate: number | false = 30): Promi
 
 // ── Fetchers ──────────────────────────────────────────────────────────────────
 
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** Server-side fetch that also captures the X-Next-Cursor keyset cursor, so the
+ * client can offer "Load more" starting from the first page. */
+async function apiFetchPage<T>(path: string): Promise<Page<T>> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("token")?.value;
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${BASE}/v1${path}`, { headers, cache: "no-store" });
+  if (res.status === 401) redirect("/login?expired=1");
+  if (!res.ok) throw new Error(`API ${path} returned ${res.status}`);
+  return { items: (await res.json()) as T[], nextCursor: res.headers.get("X-Next-Cursor") };
+}
+
 export function getContacts() {
   return apiFetch<Contact[]>("/contacts");
+}
+
+export function getContactsPage() {
+  return apiFetchPage<Contact>("/contacts");
 }
 
 export function getTags() {
@@ -306,6 +329,10 @@ export function getContact(id: string) {
 
 export function getConversations() {
   return apiFetch<Conversation[]>("/conversations");
+}
+
+export function getConversationsPage() {
+  return apiFetchPage<Conversation>("/conversations");
 }
 
 export function getCalls(limit = 50) {
@@ -326,6 +353,10 @@ export function getMessages(conversationId: string) {
 
 export function getTasks() {
   return apiFetch<Task[]>("/tasks");
+}
+
+export function getTasksPage() {
+  return apiFetchPage<Task>("/tasks");
 }
 
 export function getMembers() {
