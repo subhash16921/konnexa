@@ -303,4 +303,40 @@ resource errorRateAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
   }
 }
 
+// ── AI spend alert (Epic 2 / Story 2.4 deploy note) ──────────────────────────
+// The API emits a stable WARNING trace `konnexa.ai.spend_alert org=... mtd_inr=...`
+// exactly once per org per month when MTD estimated AI spend crosses the
+// configured threshold (ai_spend_alert_inr). This rule surfaces that trace as a
+// portal + email alert. Suppressed in DEV — test runs cross the threshold
+// routinely.
+resource aiSpendAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
+  name: 'konnexa-ai-spend-${env}'
+  location: location
+  properties: {
+    description: 'An org\'s month-to-date estimated AI spend crossed the alert threshold (konnexa.ai.spend_alert)'
+    severity: 2
+    enabled: env != 'dev'
+    evaluationFrequency: 'PT15M'
+    windowSize: 'PT15M'
+    scopes: [appInsightsId]
+    criteria: {
+      allOf: [
+        {
+          query: 'traces\n| where timestamp > ago(15m)\n| where message startswith "konnexa.ai.spend_alert"'
+          timeAggregation: 'Count'
+          threshold: 0
+          operator: 'GreaterThan'
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+    actions: {
+      actionGroups: [actionGroup.id]
+    }
+  }
+}
+
 output actionGroupId string = actionGroup.id
