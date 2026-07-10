@@ -182,6 +182,25 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           keyVaultUrl: '${keyVaultUri}secrets/zoho-smtp-password'
           identity: identityId
         }
+        // AI call-notes providers (Epic 2). Like the Twilio secrets, the Key
+        // Vault entries are created out-of-band per environment and MUST exist
+        // before this template deploys — KV-referenced secrets resolve at
+        // revision creation and a missing secret fails provisioning.
+        {
+          name: 'sarvam-api-key'
+          keyVaultUrl: '${keyVaultUri}secrets/sarvam-api-key'
+          identity: identityId
+        }
+        {
+          name: 'deepgram-api-key'
+          keyVaultUrl: '${keyVaultUri}secrets/deepgram-api-key'
+          identity: identityId
+        }
+        {
+          name: 'anthropic-api-key'
+          keyVaultUrl: '${keyVaultUri}secrets/anthropic-api-key'
+          identity: identityId
+        }
       ]
     }
     template: {
@@ -231,6 +250,11 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'JWT_SECRET_KEY', secretRef: 'jwt-secret-key' }
             { name: 'INTERNAL_ADMIN_KEY', secretRef: 'internal-admin-key' }
             { name: 'SMTP_PASSWORD', secretRef: 'smtp-password' }
+            // AI call-notes (Epic 2): STT (sarvam/deepgram per STT_PROVIDER,
+            // default sarvam) + Anthropic for note generation.
+            { name: 'SARVAM_API_KEY', secretRef: 'sarvam-api-key' }
+            { name: 'DEEPGRAM_API_KEY', secretRef: 'deepgram-api-key' }
+            { name: 'ANTHROPIC_API_KEY', secretRef: 'anthropic-api-key' }
             // Customer web app base URL — used to build links in emails (owner invites).
             { name: 'WEB_BASE_URL', value: !empty(webCustomDomain) ? 'https://${webCustomDomain}' : 'https://${webAppName}.${cae.properties.defaultDomain}' }
             // Platform-admin console base — staff notification emails (org approvals,
