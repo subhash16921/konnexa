@@ -32,13 +32,14 @@ export async function proxyJSON(
     signal,
   });
   const data = await res.text();
-  return new NextResponse(data, {
-    status: res.status,
-    headers: {
-      "Content-Type": res.headers.get("content-type") ?? "application/json",
-      "X-Request-ID": rid,
-    },
-  });
+  const headersOut: Record<string, string> = {
+    "Content-Type": res.headers.get("content-type") ?? "application/json",
+    "X-Request-ID": rid,
+  };
+  // Keyset pagination cursor (list endpoints) — forward so clients can page.
+  const nextCursor = res.headers.get("X-Next-Cursor");
+  if (nextCursor) headersOut["X-Next-Cursor"] = nextCursor;
+  return new NextResponse(data, { status: res.status, headers: headersOut });
 }
 
 export async function proxyRequest(req: NextRequest, path: string): Promise<NextResponse> {
@@ -74,13 +75,14 @@ export async function proxyRequest(req: NextRequest, path: string): Promise<Next
     signal: req.signal,
   });
   const data = await res.text();
-  return new NextResponse(data, {
-    status: res.status,
-    headers: {
-      "Content-Type": res.headers.get("content-type") ?? "application/json",
-      "X-Request-ID": rid,
-    },
-  });
+  const headersOut: Record<string, string> = {
+    "Content-Type": res.headers.get("content-type") ?? "application/json",
+    "X-Request-ID": rid,
+  };
+  // Keyset pagination cursor (list endpoints) — forward so clients can page.
+  const nextCursor = res.headers.get("X-Next-Cursor");
+  if (nextCursor) headersOut["X-Next-Cursor"] = nextCursor;
+  return new NextResponse(data, { status: res.status, headers: headersOut });
 }
 
 export function getTokenFromCookieHeader(cookieHeader: string | null): string | null {
