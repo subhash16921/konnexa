@@ -4,16 +4,29 @@ import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_organization_id
-from app.core.cache import cache_bust, cache_get, cache_set
+from app.core.cache import CONTACTS_LIST_CACHE_KEY, cache_bust, cache_get, cache_set
+from app.core.limiter import limiter
+from app.core.permissions import require_role
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel, ContactTag, Tag, Task
+from app.models.identity import Membership, User
 from app.models.messaging import Conversation
 from app.schemas.calls import CallRead
 from app.schemas.common import decode_cursor, encode_cursor
@@ -26,12 +39,16 @@ from app.schemas.contacts import (
     ContactUpdate,
 )
 from app.schemas.conversations import ConversationRead
+from app.schemas.dialler import ContactUploadResult
 from app.schemas.tags import ContactTagAdd, TagRead
 from app.schemas.tasks import TaskRead
+from app.services.contact_import import AliasFieldResolver, ImportPipeline, parse_csv
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
 
-_CACHE_KEY = "cache:contacts:{}"
+_CACHE_KEY = CONTACTS_LIST_CACHE_KEY
+_MAX_IMPORT_BYTES = 5 * 1024 * 1024
+_MAX_IMPORT_ROWS = 10_000
 
 
 @router.get("/{contact_id}", response_model=ContactRead)
@@ -227,6 +244,74 @@ def create_contact(
     db.refresh(contact)
     cache_bust(r, _CACHE_KEY.format(organization_id))
     return contact
+
+
+@router.post("/import", response_model=ContactUploadResult, status_code=200)
+@limiter.limit("5/minute")
+def import_contacts(
+    request: Request,
+    file: UploadFile = File(...),
+    auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
+    db: Session = Depends(get_db),
+    r: redis_lib.Redis = Depends(get_redis),
+) -> ContactUploadResult:
+    """Bulk CSV import without a campaign: same pipeline as the campaign
+    upload (DNC check, batch dedupe, merge-on-existing), but rows with only
+    a WhatsApp number are accepted and no recipients are created."""
+    _, membership = auth
+    org_id = membership.organization_id
+
+    content = file.file.read(_MAX_IMPORT_BYTES + 1)
+    if len(content) > _MAX_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File too large — max {_MAX_IMPORT_BYTES // (1024 * 1024)} MB",
+        )
+    raw_rows, parse_errors = parse_csv(content)
+    if parse_errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=parse_errors[0],
+        )
+    if len(raw_rows) > _MAX_IMPORT_ROWS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Too many rows — max {_MAX_IMPORT_ROWS} per import",
+        )
+
+    resolver = AliasFieldResolver()
+    resolved = []
+    dropped_errors: list[str] = []
+    for i, raw in enumerate(raw_rows):
+        row = resolver.resolve(raw)
+        if row is None:
+            # +2: 1-based line numbers, header on line 1
+            dropped_errors.append(f"Row {i + 2}: no phone or WhatsApp value")
+            continue
+        row.row_index = i + 2
+        resolved.append(row)
+
+    pipeline = ImportPipeline(db=db, organization_id=org_id)
+    result = pipeline.run(resolved)
+
+    # rows dropped at resolve step (no phone/whatsapp column at all) count as invalid
+    result.skipped_invalid_phone += len(dropped_errors)
+    result.errors.extend(dropped_errors)
+    del result.errors[201:]
+    result.total_rows = len(raw_rows)
+
+    cache_bust(r, _CACHE_KEY.format(org_id))
+
+    return ContactUploadResult(
+        total_rows=result.total_rows,
+        imported=result.imported,
+        updated=result.updated,
+        unchanged=result.unchanged,
+        skipped_invalid_phone=result.skipped_invalid_phone,
+        skipped_dnc=result.skipped_dnc,
+        skipped_duplicate=result.skipped_duplicate,
+        errors=result.errors,
+    )
 
 
 @router.patch("/{contact_id}", response_model=ContactRead)
