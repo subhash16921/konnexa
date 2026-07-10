@@ -55,6 +55,10 @@
 - Story 5.1: `KONNEXA_LEAD_WEBHOOK_URL/TOKEN/WHATSAPP` constants in pricing.html are blank until Customer Zero (5.3) creates the "pricing-page" lead source; form falls back to /contact.html meanwhile.
 - The Epic 4/5 review ran as an inline pass (subagent batch killed by session limit) — optionally run /code-review ultra on the PR for a deeper second opinion.
 
+## Deferred from: enterprise-polish sweep (ID-31, 2026-07-09)
+
+- **Inbox conversations + Tasks lists still fetch only the first page** (default 50) with no "Load more". ID-31 shipped the keyset `X-Next-Cursor` pattern for **contacts** (backend header → proxy forwards → client appends). Both `list_conversations` and `list_tasks` already support the `after` cursor server-side; replicate the ID-31 wiring: emit `X-Next-Cursor` from the route, forward it in the `/api/conversations` + `/api/tasks` proxies, add `getConversationsPage()/getTasksPage()`, and a "Load more" in inbox-client + the tasks list. Same shape as contacts — deferred only to avoid three stateful UI changes in one unreviewed pass. Follow the `contacts.py` `_set_next_cursor` + `contacts-client.tsx` `loadMore` implementation.
+
 ## Deferred from: code review of story 1-6-entitlement-aware-softphone-states (2026-07-08)
 
 - SSE-driven `inboundCallId` (softphone-context.tsx) is set on any ringing inbound call and never cleared while the softphone can't take calls (gated/offline); a stale id could pin the NEXT accepted call's ACW disposition to the wrong call record. Pre-existing pattern (predates story 1.6); practically unreachable once gating forces availability offline. Fix candidate: timestamp the id and reject stale ones in handleAccept.
@@ -66,3 +70,9 @@ The softphone widget shows a generic red "Error — Could not fetch voice token"
 - **B — map residual failures:** parse the API detail — `entitlement_missing:*` → subscription copy; org unprovisioned/no number → "Voice is being set up for your workspace"; genuine network/5xx → error tone + retry button (the only case that deserves red).
 - **Seam for the future:** route the frontend decision through a single `canUseVoice(org, user)`-style helper (today = org entitlement + role) so the parked per-user-privileges layer becomes one extra condition in one place. API side already funnels through `check_entitlement` — no change needed there.
 - Sizing: small story (widget + copy + tests). Candidate to slot before first paying client on a non-voice tier — every Starter-tier user would otherwise see a permanent red Error chip.
+- source_spec: `_bmad-output/implementation-artifacts/spec-id-31-contact-extra-fields.md`
+  summary: Rate limiting keys on get_remote_address, but all browser traffic arrives via the Next.js proxy, so every tenant shares one 5/min bucket on upload/import endpoints.
+  evidence: apps/api/app/core/limiter.py uses slowapi get_remote_address; apps/web/app/api/_proxy.ts makes upstream calls server-side, so FastAPI sees the proxy IP for all users — org A can exhaust org B's limit (pre-existing pattern on dialler routes).
+- source_spec: `_bmad-output/implementation-artifacts/spec-id-31-contact-extra-fields.md`
+  summary: Bulk contact imports (and contact CRUD generally) write no audit_logs records, and POST /v1/contacts remains open to any member while /contacts/import is role-gated.
+  evidence: CLAUDE.md lists audit_logs as a platform module; a metadata-overwriting bulk operation leaves no trace of who uploaded what, and the role gate is bypassable by looping the single-create endpoint.

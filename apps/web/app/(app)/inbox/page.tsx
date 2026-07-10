@@ -1,18 +1,19 @@
 import { Suspense } from "react";
 
-import { getContacts, getConversations, getMembers } from "@/lib/api";
+import { getContacts, getConversationsPage, getMembers } from "@/lib/api";
 
 import { InboxClient } from "./inbox-client";
 
 async function InboxContent() {
-  const [initialConversations, initialContacts, members] = await Promise.all([
-    getConversations().catch(() => []),
+  const [page, initialContacts, members] = await Promise.all([
+    getConversationsPage().catch(() => ({ items: [], nextCursor: null })),
     getContacts().catch(() => []),
     getMembers().catch(() => []),
   ]);
   return (
     <InboxClient
-      initialConversations={initialConversations}
+      initialConversations={page.items}
+      initialCursor={page.nextCursor}
       initialContacts={initialContacts}
       members={members}
     />

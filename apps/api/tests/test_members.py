@@ -7,7 +7,7 @@ OWNER = {
     "org_slug": "acme-corp",
     "full_name": "Alice Owner",
     "email": "alice@acme.com",
-    "password": "password123",
+    "password": "str0ng-test-pw",
 }
 
 
@@ -48,7 +48,7 @@ def _create_invite(client, token, email, role="agent"):
     return r.json()["token"]
 
 
-def _accept_invite(client, invite_token, full_name, password="password123"):
+def _accept_invite(client, invite_token, full_name, password="str0ng-test-pw"):
     r = client.post(
         "/v1/auth/accept-invite",
         json={"token": invite_token, "full_name": full_name, "password": password},
@@ -195,7 +195,7 @@ class TestBulkDeactivate:
         mid1, mid2 = self._setup_two_agents(client, owner_token)
         agent1_token = client.post(
             "/v1/auth/login",
-            json={"email": "agent1@acme.com", "password": "password123"},
+            json={"email": "agent1@acme.com", "password": "str0ng-test-pw"},
         ).json()["access_token"]
 
         r = client.post(

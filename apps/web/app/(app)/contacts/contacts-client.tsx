@@ -21,6 +21,7 @@ import {
 
 import type { Call, Contact, ContactChannel, Conversation, Tag, Task } from "@/lib/api";
 import { ConfirmModal } from "@/components/confirm-modal";
+import { ContactExtraDetails } from "@/components/contact-extra-details";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -983,6 +984,7 @@ function ContactDetail({
               </p>
             </div>
           </div>
+          <ContactExtraDetails metadata={contact.metadata} />
           <div>
             <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Channels</p>
             <ChannelsPanel
@@ -1019,7 +1021,7 @@ type CsvFieldKey =
   | "consent_status";
 
 const CSV_FIELDS: { key: CsvFieldKey; label: string }[] = [
-  { key: "display_name", label: "Name *" },
+  { key: "display_name", label: "Name" },
   { key: "phone_number", label: "Phone" },
   { key: "whatsapp_number", label: "WhatsApp" },
   { key: "source", label: "Source" },
@@ -1027,36 +1029,74 @@ const CSV_FIELDS: { key: CsvFieldKey; label: string }[] = [
   { key: "consent_status", label: "Consent status" },
 ];
 
-type ImportStep = "upload" | "map" | "importing" | "done";
-type ImportResult = {
-  index: number;
-  name: string;
-  status: "ok" | "duplicate" | "error";
-  error?: string;
+// Canonical header names understood by the server-side AliasFieldResolver
+// (apps/api services/contact_import.py). Mapped columns are renamed to these
+// before upload; unmapped columns pass through into contact metadata.
+const CANONICAL_HEADER: Record<CsvFieldKey, string> = {
+  display_name: "name",
+  phone_number: "phone",
+  whatsapp_number: "whatsapp",
+  source: "source",
+  lifecycle_stage: "lifecycle_stage",
+  consent_status: "consent_status",
 };
 
+type ImportStep = "upload" | "map" | "importing" | "done";
+type ServerImportResult = {
+  total_rows: number;
+  imported: number;
+  updated: number;
+  unchanged: number;
+  skipped_invalid_phone: number;
+  skipped_dnc: number;
+  skipped_duplicate: number;
+  errors: string[];
+};
+
+function csvCell(v: string): string {
+  return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+// Full-text state machine (not line-split) so newlines inside quoted cells
+// — routine in address/notes columns — survive the round trip to the server.
 function parseCSV(text: string): string[][] {
   const rows: string[][] = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line) continue;
-    const cells: string[] = [];
-    let field = "";
-    let inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
+  let row: string[] = [];
+  let field = "";
+  let inQ = false;
+  let wasQuoted = false;
+  const pushField = () => {
+    row.push(wasQuoted ? field : field.trim());
+    field = "";
+    wasQuoted = false;
+  };
+  const pushRow = () => {
+    pushField();
+    if (row.length > 1 || row[0] !== "") rows.push(row);
+    row = [];
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
       if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { field += '"'; i++; }
-        else inQ = !inQ;
-      } else if (ch === "," && !inQ) {
-        cells.push(field.trim()); field = "";
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQ = false;
       } else {
         field += ch;
       }
+    } else if (ch === '"' && field.trim() === "") {
+      inQ = true;
+      wasQuoted = true;
+      field = "";
+    } else if (ch === ",") {
+      pushField();
+    } else if (ch === "\n") {
+      pushRow();
+    } else if (ch !== "\r") {
+      field += ch;
     }
-    cells.push(field.trim());
-    rows.push(cells);
   }
+  if (field !== "" || wasQuoted || row.length > 0) pushRow();
   return rows;
 }
 
@@ -1096,8 +1136,7 @@ function ContactImportModal({
   const [step, setStep] = useState<ImportStep>("upload");
   const [csvRows, setCsvRows] = useState<string[][]>([]);
   const [mapping, setMapping] = useState<Partial<Record<CsvFieldKey, number>>>({});
-  const [progress, setProgress] = useState(0);
-  const [results, setResults] = useState<ImportResult[]>([]);
+  const [result, setResult] = useState<ServerImportResult | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -1126,58 +1165,63 @@ function ContactImportModal({
   }
 
   async function runImport() {
-    if (mapping.display_name === undefined) {
-      toast.error("Map the Name column before importing");
+    if (mapping.phone_number === undefined && mapping.whatsapp_number === undefined) {
+      toast.error("Map the Phone or WhatsApp column before importing");
       return;
     }
     setStep("importing");
-    setProgress(0);
-    const all: ImportResult[] = [];
-    const BATCH = 5;
-    for (let i = 0; i < dataRows.length; i += BATCH) {
-      const batch = dataRows.slice(i, i + BATCH);
-      const batchRes = await Promise.all(
-        batch.map(async (row, bi): Promise<ImportResult> => {
-          const idx = i + bi;
-          const name = (mapping.display_name !== undefined ? row[mapping.display_name] ?? "" : "").trim();
-          if (!name) return { index: idx, name: "(empty)", status: "error", error: "Name required" };
-          const body: Record<string, string> = { display_name: name };
-          const add = (k: CsvFieldKey, col: number | undefined) => {
-            if (col !== undefined && row[col]?.trim()) body[k] = row[col].trim();
-          };
-          add("phone_number", mapping.phone_number);
-          add("whatsapp_number", mapping.whatsapp_number);
-          add("source", mapping.source);
-          add("lifecycle_stage", mapping.lifecycle_stage);
-          add("consent_status", mapping.consent_status);
-          try {
-            const res = await fetch("/api/contacts", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(body),
-            });
-            if (res.status === 409) return { index: idx, name, status: "duplicate" };
-            if (!res.ok) {
-              const d = await res.json().catch(() => ({})) as { detail?: string };
-              return { index: idx, name, status: "error", error: d.detail ?? `Error ${res.status}` };
-            }
-            return { index: idx, name, status: "ok" };
-          } catch {
-            return { index: idx, name, status: "error", error: "Network error" };
-          }
-        })
-      );
-      all.push(...batchRes);
-      setProgress(all.length);
+
+    // Rebuild the CSV with mapped columns renamed to canonical headers and
+    // placed first (so the server resolver prefers them over any unmapped
+    // alias column); unmapped columns pass through → contact metadata.
+    // One source column may feed several fields (e.g. one number as both
+    // Phone and WhatsApp) — it is emitted once per mapped field.
+    const claimed = new Set<number>();
+    const cols: { header: string; idx: number }[] = [];
+    for (const { key } of CSV_FIELDS) {
+      const col = mapping[key];
+      if (col !== undefined) {
+        claimed.add(col);
+        cols.push({ header: CANONICAL_HEADER[key], idx: col });
+      }
     }
-    setResults(all);
-    setStep("done");
-    onImported();
+    headers.forEach((h, i) => {
+      if (!claimed.has(i)) cols.push({ header: h, idx: i });
+    });
+    const lines = [
+      cols.map((c) => csvCell(c.header)).join(","),
+      ...dataRows.map((row) => cols.map((c) => csvCell(row[c.idx] ?? "")).join(",")),
+    ];
+    const fd = new FormData();
+    fd.append("file", new Blob([lines.join("\n")], { type: "text/csv" }), "contacts.csv");
+
+    try {
+      const res = await fetch("/api/contacts/import", { method: "POST", body: fd });
+      const data = (await res.json().catch(() => null)) as
+        | (ServerImportResult & { detail?: string; error?: string })
+        | null;
+      if (!res.ok || !data) {
+        toast.error(data?.detail ?? data?.error ?? "Import failed");
+        setStep("map");
+        return;
+      }
+      setResult(data);
+      setStep("done");
+      onImported();
+    } catch {
+      toast.error("Could not connect to server");
+      setStep("map");
+    }
   }
 
   function downloadErrors() {
-    const errs = results.filter((r) => r.status === "error");
-    const csv = ["Row,Name,Error", ...errs.map((r) => `${r.index + 2},"${r.name}","${r.error ?? ""}"`)] .join("\n");
+    if (!result) return;
+    // Leading '=' '+' '-' '@' would execute as a formula when the report is
+    // opened in Excel — neutralize cells that start with one.
+    const guard = (e: string) => (/^[=+\-@]/.test(e) ? `'${e}` : e);
+    const csv = ["Error", ...result.errors.map((e) => `"${guard(e).replace(/"/g, '""')}"`)].join(
+      "\n",
+    );
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1187,9 +1231,9 @@ function ContactImportModal({
     URL.revokeObjectURL(url);
   }
 
-  const okCount = results.filter((r) => r.status === "ok").length;
-  const dupCount = results.filter((r) => r.status === "duplicate").length;
-  const errCount = results.filter((r) => r.status === "error").length;
+  const skippedCount = result
+    ? result.skipped_invalid_phone + result.skipped_dnc + result.skipped_duplicate
+    : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
@@ -1202,7 +1246,7 @@ function ContactImportModal({
           <h2 className="text-base font-semibold">
             {step === "upload" && "Import contacts from CSV"}
             {step === "map" && `Map columns — ${dataRows.length} row${dataRows.length !== 1 ? "s" : ""} detected`}
-            {step === "importing" && `Importing… ${progress} / ${dataRows.length}`}
+            {step === "importing" && `Importing ${dataRows.length} row${dataRows.length !== 1 ? "s" : ""}…`}
             {step === "done" && "Import complete"}
           </h2>
           <button onClick={onClose} aria-label="Close" className="text-muted-foreground hover:text-foreground">
@@ -1250,7 +1294,8 @@ function ContactImportModal({
               <div className="rounded-lg border bg-muted/30 p-4 text-sm">
                 <p className="font-medium">Expected columns</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Name (required) · Phone · WhatsApp · Source · Lifecycle Stage · Consent Status
+                  Phone or WhatsApp (required) · Name · Source · Lifecycle Stage · Consent Status —
+                  any other columns are saved on each contact as additional details
                 </p>
                 <button
                   onClick={downloadImportTemplate}
@@ -1286,6 +1331,10 @@ function ContactImportModal({
                   </label>
                 ))}
               </div>
+              <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                Columns left unmapped are not lost — they are saved on each contact and shown
+                under &ldquo;Additional details&rdquo;.
+              </p>
               <div>
                 <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">
                   Preview (first 3 rows)
@@ -1319,54 +1368,57 @@ function ContactImportModal({
           )}
 
           {step === "importing" && (
-            <div className="space-y-4 py-6">
-              <div>
-                <div className="mb-1.5 flex justify-between text-xs text-muted-foreground">
-                  <span>Importing contacts…</span>
-                  <span>{progress} / {dataRows.length}</span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all duration-300"
-                    style={{
-                      width: `${dataRows.length === 0 ? 0 : Math.round((progress / dataRows.length) * 100)}%`,
-                    }}
-                  />
-                </div>
+            <div className="space-y-3 py-10 text-center">
+              <div className="mx-auto h-2 w-48 overflow-hidden rounded-full bg-muted">
+                <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
               </div>
-              <p className="text-center text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 Please wait — do not close this window
               </p>
             </div>
           )}
 
-          {step === "done" && (
+          {step === "done" && result && (
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-3 text-center">
                 <div className="rounded-lg border bg-emerald-50 p-4 dark:bg-emerald-950/30">
-                  <p className="text-2xl font-bold text-emerald-600">{okCount}</p>
+                  <p className="text-2xl font-bold text-emerald-600">{result.imported}</p>
                   <p className="mt-1 text-xs text-muted-foreground">Imported</p>
                 </div>
-                <div className="rounded-lg border bg-orange-50 p-4 dark:bg-orange-950/30">
-                  <p className="text-2xl font-bold text-orange-500">{dupCount}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Duplicates skipped</p>
+                <div className="rounded-lg border bg-cyan-50 p-4 dark:bg-cyan-950/30">
+                  <p className="text-2xl font-bold text-cyan-600">{result.updated}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Updated</p>
                 </div>
-                <div className="rounded-lg border bg-rose-50 p-4 dark:bg-rose-950/30">
-                  <p className="text-2xl font-bold text-rose-600">{errCount}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Errors</p>
+                <div className="rounded-lg border bg-orange-50 p-4 dark:bg-orange-950/30">
+                  <p className="text-2xl font-bold text-orange-500">{skippedCount}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Skipped</p>
                 </div>
               </div>
-              {errCount > 0 && (
+              {(skippedCount > 0 || result.unchanged > 0) && (
+                <p className="text-xs text-muted-foreground">
+                  {result.skipped_invalid_phone} invalid number
+                  {result.skipped_invalid_phone !== 1 ? "s" : ""} ·{" "}
+                  {result.skipped_dnc} on DNC list · {result.skipped_duplicate} duplicate
+                  {result.skipped_duplicate !== 1 ? "s" : ""}
+                  {result.unchanged > 0 ? ` · ${result.unchanged} already up to date` : ""}
+                </p>
+              )}
+              {result.errors.length > 0 && (
                 <button
                   onClick={downloadErrors}
                   className="flex items-center gap-1.5 text-sm text-primary hover:underline"
                 >
-                  <Download className="h-4 w-4" /> Download error report ({errCount} rows)
+                  <Download className="h-4 w-4" /> Download error report ({result.errors.length}{" "}
+                  rows)
                 </button>
               )}
-              {okCount > 0 && (
+              {result.imported + result.updated > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  {okCount} new contact{okCount !== 1 ? "s" : ""} added to your organisation.
+                  {result.imported} new contact{result.imported !== 1 ? "s" : ""} added
+                  {result.updated > 0
+                    ? `, ${result.updated} existing contact${result.updated !== 1 ? "s" : ""} updated`
+                    : ""}
+                  .
                 </p>
               )}
             </div>
@@ -1382,7 +1434,9 @@ function ContactImportModal({
                 <Button variant="outline" onClick={() => setStep("upload")}>Back</Button>
                 <Button
                   onClick={() => void runImport()}
-                  disabled={mapping.display_name === undefined}
+                  disabled={
+                    mapping.phone_number === undefined && mapping.whatsapp_number === undefined
+                  }
                 >
                   Import {dataRows.length} contact{dataRows.length !== 1 ? "s" : ""}
                 </Button>
@@ -1402,9 +1456,11 @@ function ContactImportModal({
 
 export function ContactsClient({
   initialContacts,
+  initialCursor = null,
   initialTags,
 }: {
   initialContacts: Contact[];
+  initialCursor?: string | null;
   initialTags: Tag[];
 }) {
   const router = useRouter();
@@ -1413,6 +1469,10 @@ export function ContactsClient({
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
   const [tags, setTags] = useState<Tag[]>(initialTags);
   const [loadingList, setLoadingList] = useState(false);
+  // Keyset "Load more": cursor for the next page (null = no more), seeded from
+  // the server-rendered first page's X-Next-Cursor.
+  const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -1451,13 +1511,17 @@ export function ContactsClient({
         filters.tag_id;
       if (!hasAny) {
         setContacts(initialContacts);
+        setNextCursor(initialCursor);
         return;
       }
 
       setLoadingList(true);
       try {
         const res = await fetch(`/api/contacts?${params}`);
-        if (res.ok) setContacts(await res.json());
+        if (res.ok) {
+          setContacts(await res.json());
+          setNextCursor(res.headers.get("X-Next-Cursor"));
+        }
       } finally {
         setLoadingList(false);
       }
@@ -1468,17 +1532,46 @@ export function ContactsClient({
 
   const noModalOpen = !showNewModal && !showImportModal && !editContact && !deleteContact;
 
-  async function refreshContacts() {
+  function currentFilterParams() {
     const params = new URLSearchParams();
     if (search) params.set("q", search);
     if (filters.lifecycle_stage) params.set("lifecycle_stage", filters.lifecycle_stage);
     if (filters.consent_status) params.set("consent_status", filters.consent_status);
     if (filters.source) params.set("source", filters.source);
     if (filters.tag_id) params.set("tag_id", filters.tag_id);
+    return params;
+  }
+
+  async function refreshContacts() {
     try {
-      const res = await fetch(`/api/contacts?${params}`);
-      if (res.ok) setContacts(await res.json());
+      const res = await fetch(`/api/contacts?${currentFilterParams()}`);
+      if (res.ok) {
+        setContacts(await res.json());
+        setNextCursor(res.headers.get("X-Next-Cursor"));
+      }
     } catch { /* ignore */ }
+  }
+
+  // Append the next keyset page for the current search/filter view.
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const params = currentFilterParams();
+      params.set("after", nextCursor);
+      const res = await fetch(`/api/contacts?${params}`);
+      if (res.ok) {
+        const more = (await res.json()) as Contact[];
+        // Guard against a duplicate row if the cursor boundary shifts under edits.
+        setContacts((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          return [...prev, ...more.filter((c) => !seen.has(c.id))];
+        });
+        setNextCursor(res.headers.get("X-Next-Cursor"));
+      }
+    } finally {
+      setLoadingMore(false);
+    }
   }
 
   useKeyboard(
@@ -1827,6 +1920,18 @@ export function ContactsClient({
                   );
                 })}
                 </div>
+                {nextCursor && (
+                  <div className="border-t p-3 text-center">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadMore()}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? "Loading…" : "Load more"}
+                    </Button>
+                  </div>
+                )}
               </>
             )}
           </Card>

@@ -143,6 +143,8 @@ class AgentSessionSnapshot(BaseModel):
 class ContactUploadResult(BaseModel):
     total_rows: int
     imported: int
+    updated: int = 0
+    unchanged: int = 0
     skipped_invalid_phone: int
     skipped_dnc: int
     skipped_duplicate: int

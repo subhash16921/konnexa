@@ -6,6 +6,10 @@ import redis as redis_lib
 
 CACHE_TTL = 60  # seconds — safety net; writes actively bust the key
 
+# Org contacts list (default first page) — bust from every write path that
+# creates or mutates contacts, including campaign CSV uploads.
+CONTACTS_LIST_CACHE_KEY = "cache:contacts:{}"
+
 
 def cache_get(r: redis_lib.Redis, key: str) -> list | None:
     try:

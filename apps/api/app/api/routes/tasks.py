@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 import redis as redis_lib
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,7 @@ from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.crm import Task
-from app.schemas.common import decode_cursor
+from app.schemas.common import decode_cursor, encode_cursor
 from app.schemas.tasks import TaskCreate, TaskRead, TaskStatusUpdate, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -36,8 +36,23 @@ def get_task(
 _DEFAULT_LIMIT = 50
 
 
+def _task_next_cursor(response: Response, rows: list, limit: int) -> None:
+    """Emit X-Next-Cursor when a full page came back. Sort key mirrors the list
+    ordering: (due_at ASC NULLS LAST, created_at DESC, id DESC). Accepts ORM Tasks
+    or cached dicts."""
+    if len(rows) < limit:
+        return
+    last = rows[-1]
+    if isinstance(last, dict):
+        due_at, created_at, row_id = last["due_at"], last["created_at"], last["id"]
+    else:
+        due_at, created_at, row_id = last.due_at, last.created_at, last.id
+    response.headers["X-Next-Cursor"] = encode_cursor(due_at, created_at, row_id)
+
+
 @router.get("", response_model=list[TaskRead])
 def list_tasks(
+    response: Response,
     task_status: str | None = Query(default=None, alias="status"),
     priority: str | None = Query(default=None),
     assigned_to: uuid.UUID | None = Query(default=None),
@@ -52,6 +67,7 @@ def list_tasks(
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
+            _task_next_cursor(response, cached, limit)
             return cached
 
     stmt = (
@@ -106,6 +122,7 @@ def list_tasks(
             _CACHE_KEY.format(organization_id),
             [TaskRead.model_validate(t).model_dump(mode="json") for t in tasks],
         )
+    _task_next_cursor(response, tasks, limit)
     return tasks
 
 
