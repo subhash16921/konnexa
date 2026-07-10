@@ -151,6 +151,18 @@ resource functionApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'DATABASE_URL', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/database-url/)' }
         { name: 'TWILIO_ACCOUNT_SID', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/twilio-account-sid/)' }
         { name: 'TWILIO_AUTH_TOKEN', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/twilio-auth-token/)' }
+        // The shared Settings model fail-fasts in production when JWT_SECRET_KEY
+        // is the placeholder — the worker imports app.core.config, so it needs
+        // the secret even though it never mints a token (2026-07-10 outage #2:
+        // every handle_workflow invocation died in Settings validation).
+        { name: 'JWT_SECRET_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/jwt-secret-key/)' }
+        // AI call-notes pipeline (ai_call_notes messages) executes IN THIS
+        // WORKER, not the API container — it needs the provider keys too.
+        { name: 'SARVAM_API_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/sarvam-api-key/)' }
+        { name: 'DEEPGRAM_API_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/deepgram-api-key/)' }
+        { name: 'ANTHROPIC_API_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/anthropic-api-key/)' }
+        // Spend-alert email from the pipeline (email._send no-ops without it).
+        { name: 'SMTP_PASSWORD', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/zoho-smtp-password/)' }
 
         // ── Managed identity — needed by DefaultAzureCredential + KV writes ───
         { name: 'AZURE_CLIENT_ID', value: identityClientId }
