@@ -79,6 +79,20 @@ resource apexTXT 'Microsoft.Network/dnsZones/TXT@2018-05-01' = {
   }
 }
 
+// Twilio domain ownership verification (Console → domain verification).
+// Token minted 2026-07-10 during the three-account (DEV/SVT/PRD) setup;
+// created live via az the same day — this declaration keeps it as-code.
+resource twilioVerification 'Microsoft.Network/dnsZones/TXT@2018-05-01' = {
+  parent: zone
+  name: '_twilio'
+  properties: {
+    TTL: 3600
+    TXTRecords: [
+      { value: ['twilio-domain-verification=718afcfb3ce420db7904a9638b241b1b'] }
+    ]
+  }
+}
+
 resource dkim 'Microsoft.Network/dnsZones/TXT@2018-05-01' = {
   parent: zone
   name: 'zmail._domainkey'
