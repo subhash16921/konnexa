@@ -70,3 +70,9 @@ The softphone widget shows a generic red "Error — Could not fetch voice token"
 - **B — map residual failures:** parse the API detail — `entitlement_missing:*` → subscription copy; org unprovisioned/no number → "Voice is being set up for your workspace"; genuine network/5xx → error tone + retry button (the only case that deserves red).
 - **Seam for the future:** route the frontend decision through a single `canUseVoice(org, user)`-style helper (today = org entitlement + role) so the parked per-user-privileges layer becomes one extra condition in one place. API side already funnels through `check_entitlement` — no change needed there.
 - Sizing: small story (widget + copy + tests). Candidate to slot before first paying client on a non-voice tier — every Starter-tier user would otherwise see a permanent red Error chip.
+- source_spec: `_bmad-output/implementation-artifacts/spec-id-31-contact-extra-fields.md`
+  summary: Rate limiting keys on get_remote_address, but all browser traffic arrives via the Next.js proxy, so every tenant shares one 5/min bucket on upload/import endpoints.
+  evidence: apps/api/app/core/limiter.py uses slowapi get_remote_address; apps/web/app/api/_proxy.ts makes upstream calls server-side, so FastAPI sees the proxy IP for all users — org A can exhaust org B's limit (pre-existing pattern on dialler routes).
+- source_spec: `_bmad-output/implementation-artifacts/spec-id-31-contact-extra-fields.md`
+  summary: Bulk contact imports (and contact CRUD generally) write no audit_logs records, and POST /v1/contacts remains open to any member while /contacts/import is role-gated.
+  evidence: CLAUDE.md lists audit_logs as a platform module; a metadata-overwriting bulk operation leaves no trace of who uploaded what, and the role gate is bypassable by looping the single-create endpoint.

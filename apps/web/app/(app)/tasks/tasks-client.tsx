@@ -416,15 +416,21 @@ function TaskModal({
 
 export function TasksClient({
   initialTasks,
+  initialCursor = null,
   members,
   contacts,
 }: {
   initialTasks: Task[];
+  initialCursor?: string | null;
   members: Member[];
   contacts: Contact[];
 }) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [loading, setLoading] = useState(false);
+  // Keyset "Load more": cursor for the next page (null = no more), seeded from
+  // the server-rendered first page's X-Next-Cursor.
+  const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>({ status: "", priority: "", assigned_to: "" });
   const [sort, setSort] = useState<{ field: SortField | null; dir: SortDir }>({
@@ -463,6 +469,7 @@ export function TasksClient({
       const hasFilters = filters.status || filters.priority || filters.assigned_to;
       if (!hasFilters) {
         setTasks(initialTasks);
+        setNextCursor(initialCursor);
         return;
       }
       setLoading(true);
@@ -474,6 +481,7 @@ export function TasksClient({
         const res = await fetch(`/api/tasks?${qs}`);
         if (res.ok) {
           setTasks(await res.json());
+          setNextCursor(res.headers.get("X-Next-Cursor"));
         } else {
           toast.error("Failed to load tasks");
         }
@@ -486,7 +494,32 @@ export function TasksClient({
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [filters, initialTasks]);
+  }, [filters, initialTasks, initialCursor]);
+
+  // Append the next keyset page for the current filter view.
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const qs = new URLSearchParams();
+      if (filters.status) qs.set("status", filters.status);
+      if (filters.priority) qs.set("priority", filters.priority);
+      if (filters.assigned_to) qs.set("assigned_to", filters.assigned_to);
+      qs.set("after", nextCursor);
+      const res = await fetch(`/api/tasks?${qs}`);
+      if (res.ok) {
+        const more = (await res.json()) as Task[];
+        // Dedupe guard against cursor-boundary shifts under concurrent edits.
+        setTasks((prev) => {
+          const seen = new Set(prev.map((t) => t.id));
+          return [...prev, ...more.filter((t) => !seen.has(t.id))];
+        });
+        setNextCursor(res.headers.get("X-Next-Cursor"));
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   // Clear selection when list changes
   useEffect(() => {
@@ -741,6 +774,18 @@ export function TasksClient({
                 })}
               </tbody>
             </table>
+          )}
+          {nextCursor && (
+            <div className="border-t p-3 text-center">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Loading…" : "Load more"}
+              </Button>
+            </div>
           )}
         </CardContent>
       </Card>

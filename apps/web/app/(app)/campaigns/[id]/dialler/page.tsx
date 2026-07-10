@@ -12,6 +12,7 @@ import type { Call, Device } from "@twilio/voice-sdk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ContactExtraDetails } from "@/components/contact-extra-details";
 import { useOrg } from "@/components/org-context";
 import type { AgentState, CallAINotes, DispositionCode } from "@/lib/api";
 
@@ -117,6 +118,11 @@ function DiallerContent({ params }: Params) {
   const [orgId, setOrgId] = useState("");
   const [acwTimeout, setAcwTimeout] = useState(30);
   const [error, setError] = useState<string | null>(null);
+  // Imported extras (contact.metadata) for the contact currently being
+  // dialled — fetched per contact so the agent has context during the call.
+  const [currentContactMeta, setCurrentContactMeta] = useState<Record<string, unknown> | null>(
+    null,
+  );
 
   // AI notes pre-fill (Story 2.3). The entitlement check here is a display/
   // behavior gate only (AD-3); server-side, ai_assist is enforced at pipeline
@@ -170,6 +176,25 @@ function DiallerContent({ params }: Params) {
       default: setPhase("waiting");
     }
   }, []);
+
+  // Fetch the current contact whenever the dialler moves to a new one, so
+  // the contact card can show imported extras. Failures degrade silently —
+  // the card falls back to name + phone.
+  const currentContactId = agentState?.current_contact_id ?? null;
+  useEffect(() => {
+    setCurrentContactMeta(null);
+    if (!currentContactId) return;
+    let cancelled = false;
+    fetch(`/api/contacts/${currentContactId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c: { metadata?: Record<string, unknown> } | null) => {
+        if (!cancelled && c?.metadata) setCurrentContactMeta(c.metadata);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentContactId]);
 
   // Load org_id and disposition codes on mount
   useEffect(() => {
@@ -675,11 +700,14 @@ function DiallerContent({ params }: Params) {
               {phase === "dialling" ? "Dialling…" : phase === "on_call" ? "In call with" : "Last call"}
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-xl font-semibold">{agentState.current_contact_name}</p>
-            {agentState.current_contact_phone && (
-              <p className="mt-1 font-mono text-muted-foreground">{agentState.current_contact_phone}</p>
-            )}
+          <CardContent className="space-y-3">
+            <div>
+              <p className="text-xl font-semibold">{agentState.current_contact_name}</p>
+              {agentState.current_contact_phone && (
+                <p className="mt-1 font-mono text-muted-foreground">{agentState.current_contact_phone}</p>
+              )}
+            </div>
+            <ContactExtraDetails metadata={currentContactMeta} compact />
           </CardContent>
         </Card>
       )}

@@ -331,6 +331,10 @@ export function getConversations() {
   return apiFetch<Conversation[]>("/conversations");
 }
 
+export function getConversationsPage() {
+  return apiFetchPage<Conversation>("/conversations");
+}
+
 export function getCalls(limit = 50) {
   return apiFetch<Call[]>(`/calls?limit=${limit}`, false);
 }
@@ -349,6 +353,10 @@ export function getMessages(conversationId: string) {
 
 export function getTasks() {
   return apiFetch<Task[]>("/tasks");
+}
+
+export function getTasksPage() {
+  return apiFetchPage<Task>("/tasks");
 }
 
 export function getMembers() {
