@@ -63,7 +63,17 @@ if settings.applicationinsights_connection_string:
     try:
         from azure.monitor.opentelemetry import configure_azure_monitor
 
-        configure_azure_monitor(connection_string=settings.applicationinsights_connection_string)
+        # logger_name="app" exports our application loggers (app.*) without the
+        # chatty azure-* SDK INFO noise a root-logger handler would forward. The
+        # explicit INFO level matters: the app logger otherwise inherits the
+        # root default (WARNING), so lines like email.py's "Email sent" — the
+        # positive delivery confirmation — never reach App Insights, leaving
+        # production email issues undiagnosable (found debugging Customer Zero).
+        configure_azure_monitor(
+            connection_string=settings.applicationinsights_connection_string,
+            logger_name="app",
+        )
+        logging.getLogger("app").setLevel(logging.INFO)
         logger.info("Azure Monitor (App Insights) telemetry enabled.")
     except Exception:  # noqa: BLE001 — never fail startup on telemetry
         logger.exception("Failed to initialize Azure Monitor telemetry")

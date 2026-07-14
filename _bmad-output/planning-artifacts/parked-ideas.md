@@ -55,3 +55,18 @@ Deliberately parked — not forgotten. Each entry names its wake-up trigger.
 **Wake-up trigger:** first staff hire who should prepare entitlement changes but not execute them (same class of trigger as per-user privileges above).
 
 **Adjacent unqueued idea (noted, not decided):** tenant-facing "Request upgrade" action behind the gated-UI prompts (today they dead-end at "contact Konnexa") — files a task/notification for staff; demand-side approval that fits the Customer-Zero phase. Raise again after 5.3 if the friction log shows upgrade asks.
+
+## In-product customer onboarding: number purchase + Twilio secondary KYC profiles — parked 2026-07-10
+
+**Prompt:** Subhash, mid-Customer-Zero, after personally hitting the manual Twilio console work (three-account setup, Trust Hub KYC forms, number purchase blocked on compliance): "Can we also bring all the steps to konnexa for profile creation and document submission of the customer even the no provisioning?" Follow-up settled the surface: platform-admin first or customer self-serve?
+
+**The idea:** two features, one checklist surface:
+1. **Number search + purchase in-product** — Twilio REST (search `AvailablePhoneNumbers` → purchase into the org's subaccount). The hard half (assignment + webhook wiring) already exists in `twilio_numbers.py`; purchase is the documented gap ("Buying brand-new numbers … is a separate" — its docstring). Highest value, smallest build.
+2. **Customer KYC via Trust Hub Secondary Customer Profiles** — the ISV-designed flow: Konnexa collects the client's business details + documents, creates a *secondary* profile via the Trust Hub API under Konnexa's primary (created 2026-07-10 for all three env accounts), submits for review, tracks status per org. Customer never touches the Twilio console.
+   Limits that stay manual/tracked-only: India DLT (operator portals, no API — checklist + store Entity/Template IDs, already gating campaigns), WhatsApp senders (semi-automatable, Meta review in loop), review latency (Twilio's/Meta's/DLT's clock, not ours).
+
+**Surface decision (2026-07-10, Subhash agreed):** platform-admin first — money (number purchase with no automated billing) and compliance-rejection risk want a staff gate; volume is one customer; plumbing is a week old. ONE piece customer-side from day one: document upload + "request a number" on an owner-visible onboarding checklist (the docs are theirs; chasing them over email is instant friction). Request/execute split: owner requests in the app, staff executes in platform-admin. Architecture hedge: build org-scoped service functions (`submit_org_profile(org)`, `purchase_number(org, criteria)`) called from platform-admin routes — self-serve later is UI + entitlement check over the same functions, not a rebuild. Natural composition with the parked "interactive per-org onboarding checklists" idea above (2026-07-08) — this supplies the automated steps for that checklist.
+
+**Why parked:** the Customer-Zero friction log is actively generating the evidence that ranks this against the persona gaps (follow-up engine, segments, agent reports). Billing automation is a prerequisite for the self-serve stage.
+
+**Wake-up trigger:** Customer Zero friction log complete; strongest signal = number purchase (staff stage) as first post-MVP ops story, likely alongside the second client's onboarding. Self-serve stage waits for billing automation + signup volume outpacing concierge capacity.

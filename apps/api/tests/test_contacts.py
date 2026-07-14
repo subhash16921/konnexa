@@ -160,16 +160,16 @@ def test_set_channel_primary(client):
     contact = _make_contact(client)
     ch1 = client.post(
         f"/v1/contacts/{contact['id']}/channels",
-        json={"channel_type": "voice", "channel_value": "+910000000001", "is_primary": True},
+        json={"channel_type": "voice", "channel_value": "+919876500001", "is_primary": True},
         headers=ORG_HEADERS,
     ).json()[0]
     ch2 = client.post(
         f"/v1/contacts/{contact['id']}/channels",
-        json={"channel_type": "sms", "channel_value": "+910000000002"},
+        json={"channel_type": "sms", "channel_value": "+919876500002"},
         headers=ORG_HEADERS,
     ).json()
     # ch2 now has two entries; find the sms one
-    sms_ch = next(c for c in ch2 if c["channel_value"] == "+910000000002")
+    sms_ch = next(c for c in ch2 if c["channel_value"] == "+919876500002")
     r = client.patch(
         f"/v1/contacts/{contact['id']}/channels/{sms_ch['id']}",
         json={"is_primary": True},
@@ -179,7 +179,7 @@ def test_set_channel_primary(client):
     updated = r.json()
     primaries = [c for c in updated if c["is_primary"]]
     assert len(primaries) == 1
-    assert primaries[0]["channel_value"] == "+910000000002"
+    assert primaries[0]["channel_value"] == "+919876500002"
     # old primary ch1 must be demoted
     old_primary = next(c for c in updated if c["id"] == ch1["id"])
     assert not old_primary["is_primary"]
@@ -189,7 +189,7 @@ def test_delete_channel(client):
     contact = _make_contact(client)
     channels = client.post(
         f"/v1/contacts/{contact['id']}/channels",
-        json={"channel_type": "voice", "channel_value": "+910000000099"},
+        json={"channel_type": "voice", "channel_value": "+919876500099"},
         headers=ORG_HEADERS,
     ).json()
     ch_id = channels[0]["id"]
@@ -201,3 +201,81 @@ def test_delete_channel(client):
     # Contact should now have no channels
     contact_data = client.get(f"/v1/contacts/{contact['id']}", headers=ORG_HEADERS).json()
     assert contact_data["channels"] == []
+
+
+# ── Manual-entry phone normalisation (parity with CSV import / lead webhook) ───
+
+
+def test_create_contact_normalises_national_number(client):
+    r = client.post(
+        "/v1/contacts",
+        json={"display_name": "Local Format", "phone_number": "98765 43211"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 201
+    assert r.json()["channels"][0]["channel_value"] == "+919876543211"
+
+
+def test_create_contact_rejects_invalid_phone(client):
+    r = client.post(
+        "/v1/contacts",
+        json={"display_name": "Bad Number", "phone_number": "12345"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 422
+    assert "phone_number" in r.json()["detail"]
+
+
+def test_create_contact_duplicate_detected_across_formats(client):
+    first = client.post(
+        "/v1/contacts",
+        json={"display_name": "Canonical", "phone_number": "+919876543212"},
+        headers=ORG_HEADERS,
+    )
+    assert first.status_code == 201
+    # Same number typed in national format must hit the duplicate guard,
+    # not create a second contact with a raw-string channel value.
+    dup = client.post(
+        "/v1/contacts",
+        json={"display_name": "Duplicate", "phone_number": "098765 43212"},
+        headers=ORG_HEADERS,
+    )
+    assert dup.status_code == 409
+
+
+def test_add_channel_normalises_and_rejects_invalid(client):
+    contact = client.post(
+        "/v1/contacts", json={"display_name": "Channels"}, headers=ORG_HEADERS
+    ).json()
+
+    ok = client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "sms", "channel_value": "98765-43213", "is_primary": True},
+        headers=ORG_HEADERS,
+    )
+    assert ok.status_code == 201
+    assert any(c["channel_value"] == "+919876543213" for c in ok.json())
+
+    bad = client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "voice", "channel_value": "not-a-number"},
+        headers=ORG_HEADERS,
+    )
+    assert bad.status_code == 422
+
+
+def test_update_channel_normalises_value(client):
+    contact = client.post(
+        "/v1/contacts",
+        json={"display_name": "Editable", "phone_number": "+919876543214"},
+        headers=ORG_HEADERS,
+    ).json()
+    channel_id = contact["channels"][0]["id"]
+
+    r = client.patch(
+        f"/v1/contacts/{contact['id']}/channels/{channel_id}",
+        json={"channel_value": "98765 43215"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 200
+    assert any(c["channel_value"] == "+919876543215" for c in r.json())
