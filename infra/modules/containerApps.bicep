@@ -225,6 +225,9 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_SERVICE_BUS_NAMESPACE', value: sbNamespaceFqdn }
             { name: 'AZURE_SERVICE_BUS_WORKFLOW_QUEUE', value: workflowQueueName }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights-connection-string' }
+            // cloud_RoleName in App Insights — without it the API reports as
+            // "unknown_service" and can't be told apart from other emitters.
+            { name: 'OTEL_SERVICE_NAME', value: 'konnexa-api' }
             { name: 'ENVIRONMENT', value: 'production' }
             // Marketing-site origins appended so the public pricing-page pilot
             // form can POST to /v1/leads/inbound from the browser (Story 5.1);

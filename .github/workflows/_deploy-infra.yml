@@ -135,6 +135,19 @@ jobs:
           case "$WEB_IMG" in *konnexa-web:*) IMG_PARAMS="$IMG_PARAMS webImage=$WEB_IMG" ;; esac
           echo "Preserving images:${IMG_PARAMS:- (none — first deploy)}"
 
+          # Preserve the deployed functions package the same way. The bicep
+          # template replaces the function app's FULL appSettings list; without
+          # passing the live WEBSITE_RUN_FROM_PACKAGE back in, every infra
+          # deploy unloads all function code (queue consumers die silently —
+          # the org-provision/AI-notes outage of 2026-07-10). Passed as its own
+          # quoted --parameters arg: SAS URLs contain '&' and would word-split
+          # inside $IMG_PARAMS. Empty on a brand-new env (bicep default '').
+          FN_PKG=$(az functionapp config appsettings list \
+            -n "konnexa-fn-${ENV_LABEL}" -g "$RG" \
+            --query "[?name=='WEBSITE_RUN_FROM_PACKAGE'].value | [0]" \
+            -o tsv 2>/dev/null || true)
+          echo "Preserving functions package: ${FN_PKG:+yes}${FN_PKG:-(none — first deploy)}"
+
           # main.bicep targets resourceGroup scope — Contributor is scoped to the RG,
           # not the subscription (SOC 2 / ISO 27001 / CIS least-privilege compliance).
           az deployment group create \
@@ -146,6 +159,7 @@ jobs:
               websiteCustomDomain="$WEBSITE_DOMAIN" \
               webCustomDomain="$WEB_APP_DOMAIN" \
               apiCustomDomain="$API_APP_DOMAIN" \
+              functionsPackageUrl="$FN_PKG" \
               $IMG_PARAMS
 
       - name: Bind custom domain certificates
