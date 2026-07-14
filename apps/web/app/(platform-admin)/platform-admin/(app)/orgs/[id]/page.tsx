@@ -320,9 +320,15 @@ export default function OrgDetailPage() {
             {org.approval_status === "pending" && isAdmin && (
               <OrgApprovalActions orgId={org.id} orgName={org.name} ownerEmail={org.owner_email} />
             )}
+            {/* "provisioning" is included deliberately: a worker outage strands
+                orgs in that state with no error row, and without the button the
+                only recovery is hand-editing the DB. The API endpoint already
+                accepts retries for any non-active status. */}
             {isAdmin &&
               org.approval_status === "approved" &&
-              (org.twilio_status === "failed" || org.twilio_status === "unprovisioned") && (
+              (org.twilio_status === "failed" ||
+                org.twilio_status === "unprovisioned" ||
+                org.twilio_status === "provisioning") && (
                 <button className="pa-btn-secondary" disabled={busy === "retry"} onClick={() => void retryProvisioning()}>
                   {busy === "retry" ? "Retrying…" : "Retry Twilio provisioning"}
                 </button>

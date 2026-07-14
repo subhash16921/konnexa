@@ -72,6 +72,9 @@ param apiImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 @description('Initial Web image — a placeholder; deploy-web swaps in the real image post-provision.')
 param webImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
+@description('WEBSITE_RUN_FROM_PACKAGE URL of the deployed functions package. deploy-infra passes the live value so infra deploys never wipe the deployed code (deploy-functions owns rollouts). Empty on a brand-new env.')
+param functionsPackageUrl string = ''
+
 @description('Email address for alert notifications (override per env: use a DL / pager in prod).')
 param alertEmail string = 'subhash1692@gmail.com'
 
@@ -245,6 +248,7 @@ module functionApp 'modules/functionApp.bicep' = {
     redisPort: redis.outputs.port
     redisObjectId: identity.outputs.principalId
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+    runFromPackageUrl: functionsPackageUrl
     tags: defaultTags
   }
 }

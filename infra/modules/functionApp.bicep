@@ -34,6 +34,9 @@ param redisObjectId string
 
 param appInsightsConnectionString string
 
+@description('WEBSITE_RUN_FROM_PACKAGE URL of the currently deployed package. Must be threaded through every infra deploy — this template replaces the FULL appSettings list, and omitting the setting unloads all function code from the host (the org-provision/AI-notes outage of 2026-07-10). Empty = brand-new env, no package yet.')
+param runFromPackageUrl string = ''
+
 param tags object = {}
 
 // ── Storage Account ───────────────────────────────────────────────────────────
@@ -123,7 +126,7 @@ resource functionApp 'Microsoft.Web/sites@2023-01-01' = {
     keyVaultReferenceIdentity: identityId
     siteConfig: {
       linuxFxVersion: 'Python|3.12'
-      appSettings: [
+      appSettings: concat([
         // ── Functions runtime ─────────────────────────────────────────────────
         { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' }
         { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'python' }
@@ -148,6 +151,18 @@ resource functionApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'DATABASE_URL', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/database-url/)' }
         { name: 'TWILIO_ACCOUNT_SID', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/twilio-account-sid/)' }
         { name: 'TWILIO_AUTH_TOKEN', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/twilio-auth-token/)' }
+        // The shared Settings model fail-fasts in production when JWT_SECRET_KEY
+        // is the placeholder — the worker imports app.core.config, so it needs
+        // the secret even though it never mints a token (2026-07-10 outage #2:
+        // every handle_workflow invocation died in Settings validation).
+        { name: 'JWT_SECRET_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/jwt-secret-key/)' }
+        // AI call-notes pipeline (ai_call_notes messages) executes IN THIS
+        // WORKER, not the API container — it needs the provider keys too.
+        { name: 'SARVAM_API_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/sarvam-api-key/)' }
+        { name: 'DEEPGRAM_API_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/deepgram-api-key/)' }
+        { name: 'ANTHROPIC_API_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/anthropic-api-key/)' }
+        // Spend-alert email from the pipeline (email._send no-ops without it).
+        { name: 'SMTP_PASSWORD', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUri}secrets/zoho-smtp-password/)' }
 
         // ── Managed identity — needed by DefaultAzureCredential + KV writes ───
         { name: 'AZURE_CLIENT_ID', value: identityClientId }
@@ -166,7 +181,9 @@ resource functionApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'ENABLE_ORYX_BUILD', value: 'true' }
         { name: 'SCM_DO_BUILD_DURING_DEPLOYMENT', value: 'true' }
         { name: 'ENVIRONMENT', value: 'production' }
-      ]
+      ], empty(runFromPackageUrl) ? [] : [
+        { name: 'WEBSITE_RUN_FROM_PACKAGE', value: runFromPackageUrl }
+      ])
     }
   }
   dependsOn: [storageBlobRole, storageQueueRole, storageTableRole]

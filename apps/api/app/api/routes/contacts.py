@@ -42,7 +42,12 @@ from app.schemas.conversations import ConversationRead
 from app.schemas.dialler import ContactUploadResult
 from app.schemas.tags import ContactTagAdd, TagRead
 from app.schemas.tasks import TaskRead
-from app.services.contact_import import AliasFieldResolver, ImportPipeline, parse_csv
+from app.services.contact_import import (
+    AliasFieldResolver,
+    ImportPipeline,
+    normalise_phone,
+    parse_csv,
+)
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
 
@@ -171,6 +176,25 @@ def list_contacts(
     return contacts
 
 
+def _e164_or_422(raw: str, field: str) -> str:
+    """Canonicalise a phone-ish value to E.164 or reject with a clear 422.
+
+    CSV import, the lead webhook, and the dialler all store E.164 via
+    normalise_phone; manual entry storing raw strings created channel values
+    that never matched them (duplicate detection and DNC checks missed).
+    """
+    e164 = normalise_phone(raw)
+    if not e164:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"{field}: {raw!r} is not a valid phone number. "
+                "Use the international +<country code> format for non-Indian numbers."
+            ),
+        )
+    return e164
+
+
 @router.post("", response_model=ContactRead, status_code=201)
 def create_contact(
     payload: ContactCreate,
@@ -178,6 +202,11 @@ def create_contact(
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Contact:
+    if payload.phone_number:
+        payload.phone_number = _e164_or_422(payload.phone_number, "phone_number")
+    if payload.whatsapp_number:
+        payload.whatsapp_number = _e164_or_422(payload.whatsapp_number, "whatsapp_number")
+
     # Reject if any channel value already exists for this org
     channel_checks: list[tuple[str, str]] = []
     if payload.whatsapp_number:
@@ -468,6 +497,7 @@ def add_contact_channel(
     r: redis_lib.Redis = Depends(get_redis),
 ) -> list[ContactChannel]:
     _assert_contact(contact_id, organization_id, db)
+    payload.channel_value = _e164_or_422(payload.channel_value, "channel_value")
     existing = db.scalar(
         select(ContactChannel).where(
             ContactChannel.organization_id == organization_id,
@@ -532,7 +562,7 @@ def update_contact_channel(
     if not channel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
     if payload.channel_value is not None:
-        channel.channel_value = payload.channel_value
+        channel.channel_value = _e164_or_422(payload.channel_value, "channel_value")
     if payload.is_primary is True:
         db.execute(
             ContactChannel.__table__.update()

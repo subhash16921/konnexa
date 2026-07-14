@@ -16,7 +16,11 @@ jobs:
 
       - uses: actions/setup-python@8d9ed9ac5c53483de85588cdf95a591a75ab9f55 # v5
         with:
-          python-version: '3.11'
+          # MUST match the function app runtime (functionApp.bicep linuxFxVersion
+          # Python|3.12). Vendored binary wheels (pydantic_core, psycopg) are
+          # CPython-version-specific — a 3.11 build on the 3.12 host fails every
+          # invocation with ModuleNotFoundError (the 2026-07-10 worker outage).
+          python-version: '3.12'
 
       - name: Build deployment package
         run: |
