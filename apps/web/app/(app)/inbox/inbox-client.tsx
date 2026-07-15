@@ -700,6 +700,8 @@ export function InboxClient({
   );
   // Which channel the Reply composer sends on; re-defaulted per selection.
   const [replyChannel, setReplyChannel] = useState<"whatsapp" | "sms">("whatsapp");
+  // Thread view filter (Intercom-style channel views): "" = merged timeline.
+  const [channelView, setChannelView] = useState<string>("");
   // Track last-seen last_message_at per conversation to detect new messages
   const [seenAt, setSeenAt] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -943,6 +945,7 @@ export function InboxClient({
       (c) => c.channel_type === "whatsapp" || c.channel_type === "sms",
     );
     setReplyChannel((lastMessaging?.channel_type as "whatsapp" | "sms") ?? "whatsapp");
+    setChannelView("");
     // Re-default only when the customer changes, not on every list refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContactId]);
@@ -961,7 +964,11 @@ export function InboxClient({
     ? (initialContacts.find((c) => c.id === selectedGroup.contactId) ?? null)
     : null;
 
-  const threadItems = mergeThread(messages, notes);
+  // Notes are channel-less and stay visible in every view.
+  const threadItems = mergeThread(
+    channelView ? messages.filter((m) => m.channel_type === channelView) : messages,
+    notes,
+  );
   const multiChannelThread = (selectedGroup?.channels.length ?? 0) > 1;
 
   async function sendReply() {
@@ -1274,14 +1281,17 @@ export function InboxClient({
                             </span>
                           </div>
                         </div>
-                        <div className="mt-1.5 flex gap-1.5">
-                          <Badge tone={group.anyOpen ? "cyan" : "slate"}>
+                        {/* Quiet metadata line, not pills — chips styled as
+                            buttons invited clicks that did nothing (Customer
+                            Zero feedback; Intercom-style quiet markers). */}
+                        <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                          <span className={cn(group.anyOpen && "font-medium text-cyan-600")}>
                             {group.anyOpen ? "open" : group.latest.status}
-                          </Badge>
+                          </span>
                           {group.channels.map((ch) => (
-                            <Badge key={ch} tone="slate">
+                            <span key={ch} className="before:mr-1 before:content-['·']">
                               {ch}
-                            </Badge>
+                            </span>
                           ))}
                           {group.latest.priority !== "normal" && (
                             <Badge tone="orange">{group.latest.priority}</Badge>
@@ -1401,6 +1411,30 @@ export function InboxClient({
             </div>
             {selectedGroup && (
               <div className="flex flex-wrap items-center gap-2">
+                {multiChannelThread && (
+                  <div
+                    className="flex overflow-hidden rounded-md border"
+                    role="group"
+                    aria-label="Filter timeline by channel"
+                  >
+                    {["", ...selectedGroup.channels].map((ch) => (
+                      <button
+                        key={ch || "all"}
+                        type="button"
+                        onClick={() => setChannelView(ch)}
+                        aria-pressed={channelView === ch}
+                        className={cn(
+                          "px-2.5 py-1 text-xs font-medium capitalize transition-colors",
+                          channelView === ch
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {ch === "" ? "All" : ch}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <select
                   className="rounded border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                   value={selectedGroup.latest.priority}
@@ -1648,7 +1682,9 @@ export function InboxClient({
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      {sending ? "Sending…" : "Send"}
+                      {sending
+                        ? "Sending…"
+                        : `Send ${replyChannel === "sms" ? "SMS" : "WhatsApp"}`}
                     </>
                   )}
                 </Button>
