@@ -1891,7 +1891,7 @@ export function ContactsClient({
                         aria-pressed={selectedId === contact.id}
                         aria-label={contact.display_name}
                         onClick={() => setSelectedId(contact.id)}
-                        className="flex min-w-0 flex-1 items-center gap-3"
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
                       >
                         <div aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
                           {initials(contact.display_name)}
