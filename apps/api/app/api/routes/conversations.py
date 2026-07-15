@@ -336,7 +336,15 @@ def list_conversations(
         )
         for conv, name in rows
     ]
-    cache_set(r, _CACHE_KEY.format(organization_id), [c.model_dump(mode="json") for c in convos])
+    # Guarded like contacts/tasks/templates: only the default unfiltered first
+    # page may write the cache. Unconditional cache_set let any cursor page or
+    # filtered view poison the default key — a later poll/SSE refresh then
+    # served one page-2 row as the whole inbox (flaky e2e + the PRD "All
+    # channels is empty but the filter shows it" incident, 2026-07-15).
+    if use_cache:
+        cache_set(
+            r, _CACHE_KEY.format(organization_id), [c.model_dump(mode="json") for c in convos]
+        )
     _conv_next_cursor(response, convos, limit)
     return convos
 

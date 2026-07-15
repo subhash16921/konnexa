@@ -392,3 +392,48 @@ def test_manual_conversation_send_dispatches_via_org_number(client, db, monkeypa
     db.expire_all()
     row = db.scalar(_select(_Message).where(_Message.id == r.json()["id"]))
     assert row.provider_message_id == "SM-dispatch-1"
+
+
+# ── Cache poisoning regression (root cause of the flaky inbox e2e) ────────────
+
+
+def test_cursor_page_does_not_poison_default_list_cache(client, db):
+    """Any cursor/filtered/custom-limit response used to overwrite the org's
+    default-first-page cache key — a later unfiltered poll then served one
+    page-2 row as the entire inbox. Only the default unfiltered first page may
+    write the cache."""
+    import fakeredis
+
+    from app.core.redis import get_redis as route_get_redis
+
+    r = fakeredis.FakeRedis(decode_responses=True)
+    client.app.dependency_overrides[route_get_redis] = lambda: r
+    try:
+        for i in range(3):
+            contact = client.post(
+                "/v1/contacts", json={"display_name": f"Cache {i}"}, headers=ORG_HEADERS
+            ).json()
+            client.post(
+                "/v1/conversations",
+                json={"contact_id": contact["id"]},
+                headers=ORG_HEADERS,
+            )
+
+        # Default unfiltered page: 3 rows, and this MAY cache.
+        assert len(client.get("/v1/conversations", headers=ORG_HEADERS).json()) == 3
+
+        # A short page + its cursor page (1 row) — must NOT touch the cache.
+        page1 = client.get("/v1/conversations?limit=2", headers=ORG_HEADERS)
+        cursor = page1.headers.get("X-Next-Cursor")
+        assert cursor
+        page2 = client.get(f"/v1/conversations?after={cursor}", headers=ORG_HEADERS)
+        assert len(page2.json()) == 1
+
+        # The default view must still be the full list, not the poisoned page 2.
+        assert len(client.get("/v1/conversations", headers=ORG_HEADERS).json()) == 3
+
+        # Filtered views must not poison it either.
+        client.get("/v1/conversations?status=resolved", headers=ORG_HEADERS)
+        assert len(client.get("/v1/conversations", headers=ORG_HEADERS).json()) == 3
+    finally:
+        client.app.dependency_overrides.pop(route_get_redis, None)
