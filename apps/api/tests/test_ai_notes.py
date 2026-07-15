@@ -687,11 +687,14 @@ def test_stream_recording_proxies_with_master_auth(client, db, org, recorded_cal
     seen: dict = {}
 
     class FakeClient:
-        def __init__(self, timeout=None):
-            pass
+        # Mirrors the real httpx.Client surface the route uses: auth is a
+        # CONSTRUCTOR argument; build_request takes none (the original test
+        # double accepted auth there and masked a live TypeError).
+        def __init__(self, timeout=None, auth=None):
+            seen["auth"] = auth
 
-        def build_request(self, method, url, auth=None):
-            seen["url"], seen["auth"] = url, auth
+        def build_request(self, method, url):
+            seen["url"] = url
             return _httpx.Request(method, url)
 
         def send(self, request, stream=False):
