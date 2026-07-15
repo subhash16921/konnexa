@@ -154,8 +154,9 @@ def stream_call_recording(
     except transcription.TranscriptionError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    client = httpx.Client(timeout=httpx.Timeout(30.0))
-    upstream = client.send(client.build_request("GET", str(parsed), auth=(sid, token)), stream=True)
+    # auth goes on the Client, not build_request (httpx has no auth kwarg there).
+    client = httpx.Client(timeout=httpx.Timeout(30.0), auth=(sid, token))
+    upstream = client.send(client.build_request("GET", str(parsed)), stream=True)
     if upstream.status_code != 200:
         upstream.close()
         client.close()
