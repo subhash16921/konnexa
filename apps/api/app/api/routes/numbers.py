@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.permissions import require_role
 from app.db.session import get_db
 from app.models.identity import Organization
 from app.models.messaging import ChannelAccount
@@ -83,13 +84,14 @@ def list_numbers(
 @router.post("/assign", response_model=AssignNumberResponse, status_code=201)
 def assign_number(
     payload: AssignNumberRequest,
-    current: tuple = Depends(get_current_user),
+    # require_role, not a hand-rolled `!= "admin"`: the literal comparison
+    # locked out the OWNER role — the very first thing every new org's owner
+    # does is assign their number (found live by Customer Zero).
+    current: tuple = Depends(require_role("owner", "admin")),
     db: Session = Depends(get_db),
 ) -> AssignNumberResponse:
-    """Admin-only: assign an owned Twilio number to the caller's org."""
+    """Owner/admin: assign an owned Twilio number to the caller's org."""
     _user, membership = current
-    if membership.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
 
     org = db.get(Organization, membership.organization_id)
     if org is None:
@@ -117,13 +119,11 @@ def assign_number(
 @router.delete("/{phone_number}", status_code=204)
 def remove_number(
     phone_number: str,
-    current: tuple = Depends(get_current_user),
+    current: tuple = Depends(require_role("owner", "admin")),
     db: Session = Depends(get_db),
 ) -> None:
-    """Admin-only: deactivate all channel accounts for this phone number."""
+    """Owner/admin: deactivate all channel accounts for this phone number."""
     _user, membership = current
-    if membership.role != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
 
     # phone_number may arrive URL-encoded (e.g. %2B44...)
     decoded = urllib.parse.unquote(phone_number)
