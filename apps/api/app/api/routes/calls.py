@@ -2,17 +2,23 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from app.api.deps import get_organization_id
 from app.db.session import get_db
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
+from app.models.identity import Organization
 from app.schemas.calls import CallCreate, CallRead, CallStatusUpdate
 from app.schemas.common import decode_cursor
+from app.services import transcription
 from app.services.entitlements import SERVICE_VOICE_OUT, ensure_entitled
 
 router = APIRouter(prefix="/calls", tags=["calls"])
@@ -114,3 +120,54 @@ def update_call_status(
     db.commit()
     db.refresh(call)
     return call
+
+
+@router.get("/{call_id}/recording")
+def stream_call_recording(
+    call_id: uuid.UUID,
+    organization_id: uuid.UUID = Depends(get_organization_id),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream a call recording's audio through the platform.
+
+    Twilio media URLs require the owning account's basic auth, so the browser
+    can never play a RecordingUrl directly — this endpoint authenticates with
+    the right account (master for softphone calls, subaccount for dialler)
+    and streams the bytes.
+    """
+    call = db.scalar(
+        select(Call).where(Call.id == call_id, Call.organization_id == organization_id)
+    )
+    if call is None or not call.recording_url:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    org = db.get(Organization, organization_id)
+
+    try:
+        parsed = httpx.URL(call.recording_url)
+    except httpx.InvalidURL as exc:
+        raise HTTPException(status_code=502, detail="Invalid recording URL") from exc
+    if not Path(parsed.path).suffix:
+        parsed = parsed.copy_with(path=f"{parsed.path}.mp3")
+
+    try:
+        sid, token = transcription.recording_auth(parsed.path, org)
+    except transcription.TranscriptionError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    client = httpx.Client(timeout=httpx.Timeout(30.0))
+    upstream = client.send(client.build_request("GET", str(parsed), auth=(sid, token)), stream=True)
+    if upstream.status_code != 200:
+        upstream.close()
+        client.close()
+        raise HTTPException(status_code=502, detail="Provider refused the recording fetch")
+
+    def _close() -> None:
+        upstream.close()
+        client.close()
+
+    return StreamingResponse(
+        upstream.iter_bytes(),
+        media_type=upstream.headers.get("content-type", "audio/mpeg"),
+        background=BackgroundTask(_close),
+        headers={"Cache-Control": "private, max-age=3600"},
+    )

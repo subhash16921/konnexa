@@ -309,7 +309,7 @@ def get_transcription_provider() -> TranscriptionProvider:
     raise RuntimeError(f"unknown stt_provider: {provider!r}")
 
 
-def _recording_auth(recording_url_path: str, org: Organization) -> tuple[str, str]:
+def recording_auth(recording_url_path: str, org: Organization) -> tuple[str, str]:
     """Basic-auth pair for the account that OWNS the recording.
 
     Softphone calls run on the master account (TwiML app + master voice token),
@@ -359,7 +359,7 @@ def transcribe_recording(recording_url: str, org: Organization) -> Transcription
     except httpx.InvalidURL as exc:
         raise TranscriptionError(f"invalid recording URL: {exc}") from exc
 
-    sid, token = _recording_auth(parsed.path, org)
+    sid, token = recording_auth(parsed.path, org)
     if not Path(parsed.path).suffix:
         # Suffix goes on the path so a query string survives intact.
         parsed = parsed.copy_with(path=f"{parsed.path}.mp3")
