@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useOrg } from "@/components/org-context";
 
 type TagRow = { id: string; name: string };
 
@@ -14,6 +15,7 @@ type TagRow = { id: string; name: string };
 // Preview shows the match count before anything is enrolled.
 export function AddAudienceForm({ campaignId }: { campaignId: string }) {
   const router = useRouter();
+  const { lifecycleStages } = useOrg();
   const [stage, setStage] = useState("");
   const [source, setSource] = useState("");
   const [tagId, setTagId] = useState("");
@@ -80,10 +82,11 @@ export function AddAudienceForm({ campaignId }: { campaignId: string }) {
           aria-label="Lifecycle stage"
         >
           <option value="">Any stage</option>
-          <option value="lead">Lead</option>
-          <option value="prospect">Prospect</option>
-          <option value="customer">Customer</option>
-          <option value="inactive">Inactive</option>
+          {lifecycleStages.map((s) => (
+            <option key={s} value={s}>
+              {s.replaceAll("_", " ")}
+            </option>
+          ))}
         </select>
         <Input
           placeholder="Source (e.g. ctwa)"
