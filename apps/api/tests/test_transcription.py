@@ -349,30 +349,61 @@ def recording_env(monkeypatch):
     return stub
 
 
-ORG = SimpleNamespace(twilio_subaccount_sid="AC" + "1" * 32)
+ORG_SID = "AC" + "1" * 32
+MASTER_SID = "AC" + "a" * 32
+ORG = SimpleNamespace(twilio_subaccount_sid=ORG_SID)
+SUB_REC = f"https://api.twilio.com/2010-04-01/Accounts/{ORG_SID}/Recordings"
+MASTER_REC = f"https://api.twilio.com/2010-04-01/Accounts/{MASTER_SID}/Recordings"
 
 
 def test_transcribe_recording_downloads_with_subaccount_auth(monkeypatch, recording_env):
     calls = _stub_download(monkeypatch)
-    result = transcribe_recording("https://api.twilio.com/rec/RE123", ORG)
+    result = transcribe_recording(f"{SUB_REC}/RE123", ORG)
 
     assert result.transcript == "ok"
     assert recording_env.received == [(b"audio-bytes", "audio/mpeg")]
     assert len(calls) == 1
-    assert calls[0]["url"] == "https://api.twilio.com/rec/RE123.mp3"  # extensionless → .mp3
-    assert calls[0]["auth"] == (ORG.twilio_subaccount_sid, "subaccount-token")
+    assert calls[0]["url"] == f"{SUB_REC}/RE123.mp3"  # extensionless → .mp3
+    assert calls[0]["auth"] == (ORG_SID, "subaccount-token")
+
+
+def test_transcribe_recording_master_owned_uses_master_auth(monkeypatch, recording_env):
+    # Softphone calls run on the MASTER account (TwiML app) — fetching their
+    # recordings with subaccount creds is a Twilio 401 (Customer Zero's first
+    # recorded call failed exactly here).
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "twilio_account_sid", MASTER_SID)
+    monkeypatch.setattr(settings, "twilio_auth_token", "master-token")
+    calls = _stub_download(monkeypatch)
+
+    transcribe_recording(f"{MASTER_REC}/RE123", ORG)
+    assert calls[0]["auth"] == (MASTER_SID, "master-token")
+
+
+def test_transcribe_recording_refuses_foreign_account(monkeypatch, recording_env):
+    # Tenant isolation: never fetch media owned by an account that is neither
+    # the platform master nor this org's subaccount.
+    foreign = f"https://api.twilio.com/2010-04-01/Accounts/AC{'f' * 32}/Recordings/RE123"
+    with pytest.raises(TranscriptionError, match="unexpected Twilio account"):
+        transcribe_recording(foreign, ORG)
+
+
+def test_transcribe_recording_requires_owner_sid_in_url(recording_env):
+    with pytest.raises(TranscriptionError, match="no owning account"):
+        transcribe_recording("https://api.twilio.com/rec/RE123", ORG)
 
 
 def test_transcribe_recording_keeps_existing_extension(monkeypatch, recording_env):
     calls = _stub_download(monkeypatch)
-    transcribe_recording("https://api.twilio.com/rec/RE123.wav", ORG)
-    assert calls[0]["url"] == "https://api.twilio.com/rec/RE123.wav"
+    transcribe_recording(f"{SUB_REC}/RE123.wav", ORG)
+    assert calls[0]["url"] == f"{SUB_REC}/RE123.wav"
 
 
 def test_transcribe_recording_suffixes_path_not_query(monkeypatch, recording_env):
     calls = _stub_download(monkeypatch)
-    transcribe_recording("https://api.twilio.com/rec/RE123?RequestedChannels=2", ORG)
-    assert calls[0]["url"] == "https://api.twilio.com/rec/RE123.mp3?RequestedChannels=2"
+    transcribe_recording(f"{SUB_REC}/RE123?RequestedChannels=2", ORG)
+    assert calls[0]["url"] == f"{SUB_REC}/RE123.mp3?RequestedChannels=2"
 
 
 def test_transcribe_recording_keyvault_error_is_typed(monkeypatch, recording_env):
@@ -383,17 +414,18 @@ def test_transcribe_recording_keyvault_error_is_typed(monkeypatch, recording_env
 
     monkeypatch.setattr(keyvault, "get_secret", boom)
     with pytest.raises(TranscriptionError, match="Key Vault"):
-        transcribe_recording("https://api.twilio.com/rec/RE123", ORG)
+        transcribe_recording(f"{SUB_REC}/RE123", ORG)
 
 
 def test_transcribe_recording_download_404_raises(monkeypatch, recording_env):
     calls = _stub_download(monkeypatch, status=404)
     with pytest.raises(TranscriptionError):
-        transcribe_recording("https://api.twilio.com/rec/RE404", ORG)
+        transcribe_recording(f"{SUB_REC}/RE404", ORG)
     assert len(calls) == 1  # 4xx is not transient
 
 
 def test_transcribe_recording_requires_provisioned_org(recording_env):
+    # URL owned by some subaccount, org row not provisioned → refuse.
     unprovisioned = SimpleNamespace(twilio_subaccount_sid=None)
-    with pytest.raises(TranscriptionError, match="subaccount"):
-        transcribe_recording("https://api.twilio.com/rec/RE123", unprovisioned)
+    with pytest.raises(TranscriptionError, match="unexpected Twilio account"):
+        transcribe_recording(f"{SUB_REC}/RE123", unprovisioned)

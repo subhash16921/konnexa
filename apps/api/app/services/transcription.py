@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import tempfile
 import time
 from collections.abc import Callable
@@ -308,30 +309,57 @@ def get_transcription_provider() -> TranscriptionProvider:
     raise RuntimeError(f"unknown stt_provider: {provider!r}")
 
 
-def transcribe_recording(recording_url: str, org: Organization) -> TranscriptionResult:
-    """Download a Twilio recording with the org's subaccount creds and transcribe it.
+def _recording_auth(recording_url_path: str, org: Organization) -> tuple[str, str]:
+    """Basic-auth pair for the account that OWNS the recording.
 
-    Twilio media URLs need HTTP basic auth (subaccount SID + Key Vault token);
-    an extensionless RecordingUrl gets `.mp3` appended (~8x smaller than the
-    default WAV for the upload to STT).
+    Softphone calls run on the master account (TwiML app + master voice token),
+    dialler calls on the org subaccount — the RecordingUrl's /Accounts/{sid}/
+    segment says which. Fetching with the wrong account's creds is a Twilio 401
+    (found live: Customer Zero's first recorded call failed exactly here).
+    Any other account is refused outright — never fetch media across tenants.
     """
+    match = re.search(r"/Accounts/(AC[0-9a-fA-F]{32})/", recording_url_path)
+    if not match:
+        raise TranscriptionError("recording URL carries no owning account SID")
+    owner_sid = match.group(1)
+
+    if settings.twilio_account_sid and owner_sid == settings.twilio_account_sid:
+        if not settings.twilio_auth_token:
+            raise TranscriptionError("master Twilio auth token is not configured")
+        return owner_sid, settings.twilio_auth_token
+
+    if owner_sid != org.twilio_subaccount_sid:
+        raise TranscriptionError(
+            f"recording belongs to unexpected Twilio account {owner_sid}; refusing to fetch"
+        )
+
     from app.core import keyvault
     from app.services.twilio_provisioning import subaccount_secret_name
 
-    sid = org.twilio_subaccount_sid
-    if not sid:
-        raise TranscriptionError("org has no Twilio subaccount; cannot fetch recording")
     try:
-        token = keyvault.get_secret(subaccount_secret_name(sid))
+        token = keyvault.get_secret(subaccount_secret_name(owner_sid))
     except Exception as exc:  # Azure SDK errors must not escape the typed contract
-        raise TranscriptionError(f"Key Vault lookup failed for subaccount {sid}: {exc}") from exc
+        raise TranscriptionError(
+            f"Key Vault lookup failed for subaccount {owner_sid}: {exc}"
+        ) from exc
     if not token:
-        raise TranscriptionError(f"no auth token in Key Vault for Twilio subaccount {sid}")
+        raise TranscriptionError(f"no auth token in Key Vault for Twilio subaccount {owner_sid}")
+    return owner_sid, token
 
+
+def transcribe_recording(recording_url: str, org: Organization) -> TranscriptionResult:
+    """Download a Twilio recording with the owning account's creds and transcribe it.
+
+    Twilio media URLs need HTTP basic auth (owning account SID + its token);
+    an extensionless RecordingUrl gets `.mp3` appended (~8x smaller than the
+    default WAV for the upload to STT).
+    """
     try:
         parsed = httpx.URL(recording_url)
     except httpx.InvalidURL as exc:
         raise TranscriptionError(f"invalid recording URL: {exc}") from exc
+
+    sid, token = _recording_auth(parsed.path, org)
     if not Path(parsed.path).suffix:
         # Suffix goes on the path so a query string survives intact.
         parsed = parsed.copy_with(path=f"{parsed.path}.mp3")
