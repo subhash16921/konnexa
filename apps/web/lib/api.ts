@@ -404,6 +404,14 @@ export interface AgentReportRow {
   tasks_open: number;
 }
 
+export interface PhoneNumbersList {
+  items: { phone_number: string; channel_types: string[]; status: string }[];
+}
+
+export function getNumbers() {
+  return apiFetch<PhoneNumbersList>("/numbers", false);
+}
+
 export function getAgentReport(days = 30) {
   return apiFetch<AgentReportRow[]>(`/reports/agents?days=${days}`, false);
 }
