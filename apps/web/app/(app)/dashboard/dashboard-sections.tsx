@@ -6,7 +6,7 @@ import { MetricCard } from "@/components/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDue, getActiveCalls, getConversations, getDashboardStats, getTasks, isToday } from "@/lib/api";
+import { formatDue, getActiveCalls, getConversations, getDashboardStats, getTasks } from "@/lib/api";
 
 const LANE_LIMIT = 10;
 
@@ -25,9 +25,15 @@ export async function DashboardSections() {
       c.status === "open" &&
       now - new Date(c.last_message_at ?? c.created_at).getTime() > slaBreachMs,
   ).length;
-  const tasksDueToday = tasks.filter(
-    (t) => t.status !== "completed" && t.due_at !== null && isToday(t.due_at!)
-  ).length;
+  // "What needs attention now" = due today PLUS anything already overdue —
+  // counting only today's date hides the most urgent bucket entirely.
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+  const dueTodayOrOverdue = tasks.filter(
+    (t) => t.status !== "completed" && t.due_at !== null && new Date(t.due_at!) <= endOfToday
+  );
+  const tasksDueToday = dueTodayOrOverdue.length;
+  const overdueCount = dueTodayOrOverdue.filter((t) => new Date(t.due_at!) < new Date()).length;
   const highPriorityTasks = tasks.filter(
     (t) => t.priority === "high" && t.status !== "completed"
   ).length;
@@ -42,12 +48,12 @@ export async function DashboardSections() {
       href: "/inbox?status=open",
     },
     {
-      label: "Tasks due today",
+      label: "Follow-ups due",
       value: String(tasksDueToday),
-      change: highPriorityTasks > 0 ? `${highPriorityTasks} high priority` : "None high priority",
-      tone: "text-orange-500",
+      change: overdueCount > 0 ? `${overdueCount} overdue` : "Nothing overdue",
+      tone: overdueCount > 0 ? "text-red-500" : "text-orange-500",
       icon: ClipboardList,
-      href: "/tasks?status=open",
+      href: "/tasks?due=today",
     },
     {
       label: "Open tasks",

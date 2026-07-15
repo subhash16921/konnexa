@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart2,
-  Bell,
   ClipboardList,
   FileText,
   LayoutDashboard,
@@ -22,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { Softphone } from "@/components/softphone";
+import { NotificationsToggle } from "@/components/notifications-toggle";
 import { hasNoMessaging, isServiceMissing, useOrg } from "@/components/org-context";
 import { SoftphoneProvider } from "@/components/softphone-context";
 import { Button } from "@/components/ui/button";
@@ -171,9 +171,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-label="Global search"
               />
             </div>
-            <Button variant="ghost" size="icon" aria-label="Notifications">
-              <Bell className="h-4 w-4" />
-            </Button>
+            <NotificationsToggle />
             <UserMenu />
           </header>
 

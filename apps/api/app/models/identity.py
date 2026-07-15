@@ -43,6 +43,13 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # India DLT principal-entity id (Story 4.1) — recorded from the DLT portal
     # by platform staff; informational alongside template-level gating.
     dlt_entity_id: Mapped[str | None] = mapped_column(String(40))
+    # After-hours auto-reply (WhatsApp inbound). Hours are minutes-of-day in the
+    # org's timezone; business_days holds ISO weekday digits (Mon=1 … Sun=7).
+    auto_reply_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    business_hours_start: Mapped[int] = mapped_column(Integer, nullable=False, default=540)
+    business_hours_end: Mapped[int] = mapped_column(Integer, nullable=False, default=1140)
+    business_days: Mapped[str] = mapped_column(String(14), nullable=False, default="123456")
+    auto_reply_message: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
 
     # Twilio multi-tenancy: each org gets one Twilio subaccount. Only the SID is
     # stored here; the subaccount auth_token lives in Key Vault (see

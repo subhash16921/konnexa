@@ -108,3 +108,59 @@ def test_patch_me_response_carries_entitlements(client, db, org):
     # rename really persisted
     db.expire_all()
     assert db.scalar(select(Organization).where(Organization.id == org.id)).name == "Renamed Org"
+
+
+# ── PATCH /me hardening (ID-38) ───────────────────────────────────────────────
+
+
+def _auth_with_role(db, org, role, email_prefix):
+    user = User(
+        email=f"{email_prefix}@{org.slug}.example",
+        full_name=role.title(),
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=user.id, role=role))
+    db.commit()
+    token = create_access_token(user_id=str(user.id), org_id=str(org.id), role=role)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.parametrize("role", ["agent", "supervisor", "viewer"])
+def test_patch_me_forbidden_for_non_admin_roles(client, db, org, role):
+    resp = client.patch(
+        "/v1/organizations/me",
+        json={"name": "Hijacked Org"},
+        headers=_auth_with_role(db, org, role, f"{role}-patch"),
+    )
+    assert resp.status_code == 403
+
+    db.expire_all()
+    assert db.get(Organization, org.id).name == "Test Org"
+
+
+def test_patch_me_allowed_for_admin(client, db, org):
+    resp = client.patch(
+        "/v1/organizations/me",
+        json={"name": "Renamed By Admin"},
+        headers=_auth_with_role(db, org, "admin", "admin-patch"),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "Renamed By Admin"
+
+
+def test_patch_me_cannot_change_seat_limit(client, db, org):
+    """seat_limit is billing policy (platform staff only) — a tenant sending it
+    must not change the stored value (the field is ignored, not honoured)."""
+    original = org.seat_limit
+    resp = client.patch(
+        "/v1/organizations/me",
+        json={"name": "Seat Grab", "seat_limit": 500},
+        headers=_auth_for(db, org),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["seat_limit"] == original
+
+    db.expire_all()
+    assert db.get(Organization, org.id).seat_limit == original

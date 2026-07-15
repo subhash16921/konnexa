@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BarChart2, MessageSquareText, Phone, CheckSquare, Send } from "lucide-react";
 
+import { ExportCsvButton } from "@/components/export-csv-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getReports } from "@/lib/api";
@@ -151,7 +152,10 @@ export default async function ReportsPage({
           <h1 className="text-2xl font-semibold tracking-normal">Reports</h1>
           <p className="mt-1 text-sm text-muted-foreground">Last {r.period_days} days</p>
         </div>
-        <PeriodSelector current={period} />
+        <div className="flex items-center gap-2">
+          <ExportCsvButton report={r} />
+          <PeriodSelector current={period} />
+        </div>
       </div>
 
       {/* Summary metric cards */}
