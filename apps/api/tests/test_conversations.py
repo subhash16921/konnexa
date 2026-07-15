@@ -324,3 +324,71 @@ def test_create_conversation_resolved_thread_not_reused(client):
     )
     assert again.status_code == 201  # resolved history stays closed; new thread opens
     assert again.json()["id"] != first["id"]
+
+
+# ── Outbound dispatch uses the org's number (Customer Zero, 2026-07-15) ───────
+
+
+def _seed_sms_account(db):
+    from app.models.messaging import ChannelAccount
+
+    from .conftest import TEST_ORG_ID
+
+    account = ChannelAccount(
+        organization_id=TEST_ORG_ID,
+        channel_type="sms",
+        provider="twilio",
+        provider_account_id="+17624726665",
+        status="active",
+    )
+    db.add(account)
+    db.commit()
+    return account
+
+
+def test_manual_conversation_send_dispatches_via_org_number(client, db, monkeypatch):
+    """Manually-created conversations never set channel_account_id, so sends
+    parked as 'queued' forever despite an assigned number. Dispatch now falls
+    back to the org's active channel account."""
+    from app.api.routes import conversations as conv_routes
+    from app.services.twilio import SentMessage
+
+    _seed_sms_account(db)
+    contact = client.post(
+        "/v1/contacts",
+        json={"display_name": "Send Test", "phone_number": "+919876543219"},
+        headers=ORG_HEADERS,
+    ).json()
+    client.post(
+        f"/v1/contacts/{contact['id']}/channels",
+        json={"channel_type": "sms", "channel_value": "+919876543219"},
+        headers=ORG_HEADERS,
+    )
+    conv = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_type": "sms"},
+        headers=ORG_HEADERS,
+    ).json()
+
+    sent = {}
+
+    def fake_send_sms(*, from_number, to_number, body):
+        sent.update(from_number=from_number, to_number=to_number, body=body)
+        return SentMessage(provider_message_id="SM-dispatch-1", status="queued")
+
+    monkeypatch.setattr(conv_routes.twilio_svc, "send_sms", fake_send_sms)
+    r = client.post(
+        "/v1/conversations/messages",
+        json={"conversation_id": conv["id"], "body": "hello", "direction": "outbound"},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 201, r.text
+    assert sent["from_number"] == "+17624726665"
+    assert sent["to_number"] == "+919876543219"
+    from sqlalchemy import select as _select
+
+    from app.models.messaging import Message as _Message
+
+    db.expire_all()
+    row = db.scalar(_select(_Message).where(_Message.id == r.json()["id"]))
+    assert row.provider_message_id == "SM-dispatch-1"
