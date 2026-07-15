@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.permissions import require_role
 from app.db.session import get_db
 from app.models.identity import Organization
 from app.schemas.auth import OrgMeRead, OrgUpdate
@@ -42,7 +43,9 @@ def get_my_org(
 @router.patch("/me", response_model=OrgMeRead)
 def update_my_org(
     payload: OrgUpdate,
-    current: tuple = Depends(get_current_user),
+    # Org-wide settings are owner/admin territory — before this guard, ANY
+    # member (agent, viewer) could rename the org or rewrite auto-reply config.
+    current: tuple = Depends(require_role("owner", "admin")),
     db: Session = Depends(get_db),
 ) -> OrgMeRead:
     _, membership = current

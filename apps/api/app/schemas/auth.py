@@ -142,9 +142,12 @@ class OrgMeRead(OrgRead):
 
 
 class OrgUpdate(BaseModel):
+    """Tenant-editable org fields. seat_limit is deliberately ABSENT — seats are
+    billing policy, set only by platform staff via the internal orgs PATCH;
+    tenant-writable seats would let any org raise its own cap for free."""
+
     name: str | None = Field(default=None, min_length=1, max_length=180)
     timezone: str | None = Field(default=None, max_length=80)
-    seat_limit: int | None = Field(default=None, ge=1, le=500)
     auto_reply_enabled: bool | None = None
     business_hours_start: int | None = Field(default=None, ge=0, le=1439)
     business_hours_end: int | None = Field(default=None, ge=0, le=1439)
