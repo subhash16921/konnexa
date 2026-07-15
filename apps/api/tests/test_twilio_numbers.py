@@ -59,3 +59,59 @@ def test_assign_number_not_found_raises(db, org, monkeypatch):
 
     with pytest.raises(twilio_numbers.NumberAssignmentError):
         twilio_numbers.assign_number_to_org(db, org=org, phone_number="+19999999999")
+
+
+# ── Route-level role guard (ID-39): owner must be able to manage numbers ──────
+# The endpoints previously hand-rolled `role != "admin"`, locking out the OWNER
+# role — the very person who assigns the org's first number (found live by
+# Customer Zero on PRD).
+
+
+def _role_headers(db, org, role):
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
+    user = User(
+        email=f"{role}-numbers@{org.slug}.example",
+        full_name=role.title(),
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=user.id, role=role))
+    db.commit()
+    token = create_access_token(user_id=str(user.id), org_id=str(org.id), role=role)
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_owner_can_assign_number(client, db, org, monkeypatch):
+    from app.services import twilio_numbers as svc
+
+    monkeypatch.setattr(svc, "assign_number_to_org", lambda *a, **k: None)
+    resp = client.post(
+        "/v1/numbers/assign",
+        json={"phone_number": "+17624726665", "channel_types": ["voice", "sms"]},
+        headers=_role_headers(db, org, "owner"),
+    )
+    assert resp.status_code == 201, resp.text
+
+
+def test_admin_can_assign_number(client, db, org, monkeypatch):
+    from app.services import twilio_numbers as svc
+
+    monkeypatch.setattr(svc, "assign_number_to_org", lambda *a, **k: None)
+    resp = client.post(
+        "/v1/numbers/assign",
+        json={"phone_number": "+17624726665", "channel_types": ["voice"]},
+        headers=_role_headers(db, org, "admin"),
+    )
+    assert resp.status_code == 201, resp.text
+
+
+def test_agent_cannot_assign_number(client, db, org):
+    resp = client.post(
+        "/v1/numbers/assign",
+        json={"phone_number": "+17624726665", "channel_types": ["voice"]},
+        headers=_role_headers(db, org, "agent"),
+    )
+    assert resp.status_code == 403
