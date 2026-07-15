@@ -1,10 +1,12 @@
 """Azure Functions entry point — background workers for Konnexa.
 
 Triggers:
-  handle_workflow      — Service Bus queue 'konnexa-workflows'
-                         Handles: org_provision
-  handle_dialler_retry — Service Bus queue 'konnexa-dialler-retries'
-                         Handles: scheduled dialler retry messages
+  handle_workflow        — Service Bus queue 'konnexa-workflows'
+                           Handles: org_provision
+  handle_dialler_retry   — Service Bus queue 'konnexa-dialler-retries'
+                           Handles: scheduled dialler retry messages
+  purge_old_recordings   — daily timer (21:30 UTC / 03:00 IST)
+                           Deletes Twilio recordings past the retention window
 """
 
 from __future__ import annotations
@@ -72,3 +74,12 @@ def handle_dialler_retry(msg: func.ServiceBusMessage) -> None:
     success = _handle_retry_message(body)
     if not success:
         raise RuntimeError("Dialler retry processing failed — abandoning for dead-letter")
+
+
+@app.timer_trigger(schedule="0 30 21 * * *", arg_name="timer", run_on_startup=False)
+def purge_old_recordings(timer: func.TimerRequest) -> None:
+    """Daily recording-retention sweep (policy: recordings live one year)."""
+    from app.services import recording_retention  # noqa: PLC0415
+
+    purged = recording_retention.purge_expired_recordings()
+    logging.info("Recording retention sweep purged %d recordings", purged)
