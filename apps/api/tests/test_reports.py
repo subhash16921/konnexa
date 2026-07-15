@@ -76,3 +76,79 @@ def test_reports_summary_isolates_orgs(client):
     r = client.get("/v1/reports/summary", headers=other_org)
     assert r.status_code == 200
     assert r.json()["total_conversations"] == 0
+
+
+def test_agent_report_attributes_activity_per_agent(client, db, org):
+    import uuid as _uuid
+    from datetime import UTC, datetime
+
+    from app.models.calls import Call
+    from app.models.crm import Contact, Task
+    from app.models.identity import Membership, User
+    from app.models.messaging import Conversation, Message
+
+    from .conftest import ORG_HEADERS
+
+    agent = User(email=f"agent-{_uuid.uuid4().hex[:6]}@x.com", full_name="Asha Agent")
+    idle = User(email=f"idle-{_uuid.uuid4().hex[:6]}@x.com", full_name="Idle Ivan")
+    db.add_all([agent, idle])
+    db.flush()
+    db.add_all(
+        [
+            Membership(organization_id=org.id, user_id=agent.id, role="agent", status="active"),
+            Membership(organization_id=org.id, user_id=idle.id, role="agent", status="active"),
+        ]
+    )
+    contact = Contact(organization_id=org.id, display_name="C")
+    db.add(contact)
+    db.flush()
+    db.add(
+        Call(
+            organization_id=org.id,
+            direction="outbound",
+            call_type="webrtc",
+            status="completed",
+            duration_seconds=120,
+            agent_user_id=agent.id,
+            started_at=datetime.now(UTC),
+        )
+    )
+    conv = Conversation(
+        organization_id=org.id,
+        contact_id=contact.id,
+        channel_type="whatsapp",
+        status="resolved",
+        assigned_to_user_id=agent.id,
+    )
+    db.add(conv)
+    db.flush()
+    db.add(
+        Message(
+            organization_id=org.id,
+            conversation_id=conv.id,
+            direction="outbound",
+            channel_type="whatsapp",
+            body="hi",
+        )
+    )
+    db.add(
+        Task(
+            organization_id=org.id,
+            title="Follow up",
+            status="completed",
+            completed_at=datetime.now(UTC),
+            assigned_to_user_id=agent.id,
+        )
+    )
+    db.commit()
+
+    rows = client.get("/v1/reports/agents", headers=ORG_HEADERS).json()
+    by_name = {r["full_name"]: r for r in rows}
+    asha = by_name["Asha Agent"]
+    assert asha["calls_made"] == 1
+    assert asha["call_minutes"] == 2
+    assert asha["messages_sent"] == 1
+    assert asha["conversations_resolved"] == 1
+    assert asha["tasks_completed"] == 1
+    ivan = by_name["Idle Ivan"]
+    assert ivan["calls_made"] == 0 and ivan["messages_sent"] == 0

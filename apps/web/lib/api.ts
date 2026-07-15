@@ -393,6 +393,21 @@ export function getReports(days = 30) {
   return apiFetch<ReportsSummary>(`/reports/summary?days=${days}`, false);
 }
 
+export interface AgentReportRow {
+  user_id: string;
+  full_name: string;
+  calls_made: number;
+  call_minutes: number;
+  messages_sent: number;
+  conversations_resolved: number;
+  tasks_completed: number;
+  tasks_open: number;
+}
+
+export function getAgentReport(days = 30) {
+  return apiFetch<AgentReportRow[]>(`/reports/agents?days=${days}`, false);
+}
+
 export interface DashboardStats {
   open_conversations: number;
   tasks_due_today: number;
