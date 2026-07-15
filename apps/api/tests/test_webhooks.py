@@ -346,10 +346,16 @@ def _seed_outbound_message(db, org_id, *, channel_type, provider_message_id, num
     return msg
 
 
-def test_sms_status_callback_updates_message(client, db, org):
+def test_sms_status_callback_updates_message(client, db, org, monkeypatch):
+    from unittest.mock import MagicMock
+
     from sqlalchemy import select
 
+    from app.api.routes import webhooks as webhook_routes
     from app.models.messaging import Message
+
+    fake_redis = MagicMock()
+    monkeypatch.setattr(webhook_routes, "get_redis", lambda: fake_redis)
 
     msg = _seed_outbound_message(
         db, org.id, channel_type="sms", provider_message_id="SM-dlr-1", number="+17624726665"
@@ -366,6 +372,9 @@ def test_sms_status_callback_updates_message(client, db, org):
     assert r.status_code == 204
     db.expire_all()
     assert db.scalars(select(Message).where(Message.id == msg.id)).one().status == "delivered"
+    # DLR must nudge open inboxes (SSE) so ticks update without a refresh.
+    channels = [c.args[0] for c in fake_redis.publish.call_args_list]
+    assert f"org:{org.id}:conversations" in channels
 
 
 def test_whatsapp_status_callback_strips_prefix_for_org_lookup(client, db, org, monkeypatch):

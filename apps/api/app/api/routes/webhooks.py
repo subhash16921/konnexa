@@ -472,6 +472,17 @@ async def twilio_status_callback(request: Request) -> Response:
             if msg:
                 msg.status = message_status
                 db.commit()
+                # Nudge open inboxes so delivery ticks update without a page
+                # refresh (same channel the inbound path publishes to).
+                try:
+                    import json as _json
+
+                    get_redis().publish(
+                        f"org:{msg.organization_id}:conversations",
+                        _json.dumps({"type": "update"}),
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
     return Response(status_code=204)
 
