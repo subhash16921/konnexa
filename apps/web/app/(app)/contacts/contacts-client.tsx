@@ -1507,7 +1507,15 @@ export function ContactsClient({
 
   // Debounced server-side search + filter fetch
   const fetchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const filterEffectRan = useRef(false);
   useEffect(() => {
+    // Skip the mount run: the server already rendered the initial page, and
+    // the no-filter branch below would RESET the list 300ms in — racing a
+    // fast "Load more" and wiping the appended page (the CI pagination flake).
+    if (!filterEffectRan.current) {
+      filterEffectRan.current = true;
+      return;
+    }
     if (fetchRef.current) clearTimeout(fetchRef.current);
     fetchRef.current = setTimeout(async () => {
       const params = new URLSearchParams();
