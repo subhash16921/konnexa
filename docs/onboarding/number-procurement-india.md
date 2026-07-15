@@ -7,11 +7,30 @@ local numbers are effectively unavailable; plan around that.
 
 **Owner:** Konnexa staff.
 
-> ⚠️ **Dry-run status:** drafted 2026-07-07. Twilio's India offerings and the
-> regulatory bundle flow change; verify against Console/Twilio docs on first
-> use and correct this document (Story 4.2 AC). Key open question to resolve
-> on the dry run: current availability of Indian local/national numbers per
-> subaccount vs. main-account-only.
+> ✅ **Dry-run status:** verified 2026-07-15 against the live PRD account
+> (Customer Zero / CSK). Findings below (Story 4.2 AC). Re-verify the
+> assisted-only status if Twilio announces self-serve India inventory.
+
+## Dry-run findings (2026-07-15, PRD account)
+
+- **India is NOT self-serve on Twilio.** `AvailablePhoneNumbers/IN` returns
+  404 via the API and Console shows no India option in Buy a Number. Indian
+  DIDs are provisioned through an **assisted process only**: open a support
+  ticket with Twilio Sales/Support (see step 4).
+- **Trust Hub approval is NOT the India regulatory bundle.** A Trust Hub
+  Customer Profile (US A2P-oriented) does not satisfy India's requirements —
+  the Regulatory Bundle in the Prerequisites section is a separate submission
+  and still required.
+- The Regulatory API's regulation object for IN returned **empty
+  requirements**, consistent with assisted-only provisioning — the document
+  checklist is confirmed during the support engagement, not by a self-serve
+  form.
+- **Number type: prefer *National* over city-specific *Local*** for a
+  telecalling platform — one number works country-wide and avoids tying the
+  client to a single city's identity.
+- **Interim pattern validated:** US longcode (+1762…) on the PRD subaccount
+  delivered SMS to Indian mobiles (2/2 `delivered` in Twilio logs) and
+  completed outbound voice calls to India.
 
 ## Decide the shape first
 
@@ -44,10 +63,12 @@ subaccount before an Indian number can be provisioned:
    registered address.
 3. Submit bundle. **Timeline:** Twilio regulatory review typically 1–5
    working days; rejections state the failing document — fix and resubmit.
-4. When approved: Phone Numbers → Buy a Number → country India → filter
-   voice-capable. If Console shows no inventory (common), open a ticket with
-   Twilio Sales/Support requesting Indian DID inventory for the subaccount —
-   record the ticket number here during the dry run and the actual lead time.
+4. Open a ticket with Twilio Sales/Support requesting an Indian DID for the
+   (sub)account — dry run confirmed there is **no self-serve inventory**
+   (Console shows no India option; API 404s), so this step is always needed.
+   Ask for: number type *National*, voice-capable, the target (sub)account
+   SID, and an ETA in writing. Record the ticket number + actual lead time
+   here on first completion.
 5. Buy/assign the number INTO the subaccount, selecting the approved bundle +
    address.
 6. Wire it in Konnexa: platform provisioning normally auto-configures webhooks
