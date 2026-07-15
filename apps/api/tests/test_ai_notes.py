@@ -686,24 +686,23 @@ def test_stream_recording_proxies_with_master_auth(client, db, org, recorded_cal
 
     seen: dict = {}
 
-    class FakeClient:
-        # Mirrors the real httpx.Client surface the route uses: auth is a
-        # CONSTRUCTOR argument; build_request takes none (the original test
-        # double accepted auth there and masked a live TypeError).
+    class FakeClient(_httpx.Client):
+        # A REAL httpx.Client with only send() faked: build_request keeps the
+        # genuine signature, so kwarg mistakes fail here too (a hand-rolled
+        # double once accepted auth in build_request and masked a live 500).
         def __init__(self, timeout=None, auth=None):
             seen["auth"] = auth
+            super().__init__(timeout=timeout)
 
-        def build_request(self, method, url):
-            seen["url"] = url
-            return _httpx.Request(method, url)
-
-        def send(self, request, stream=False):
+        def send(self, request, stream=False, **kwargs):
+            seen["url"] = str(request.url)
+            seen["range"] = request.headers.get("range")
             return _httpx.Response(
-                200, content=b"mp3-bytes", headers={"Content-Type": "audio/mpeg"}, request=request
+                200,
+                content=b"mp3-bytes",
+                headers={"Content-Type": "audio/mpeg", "Content-Length": "9"},
+                request=request,
             )
-
-        def close(self):
-            pass
 
     monkeypatch.setattr(calls_routes.httpx, "Client", FakeClient)
 
@@ -711,8 +710,53 @@ def test_stream_recording_proxies_with_master_auth(client, db, org, recorded_cal
     assert response.status_code == 200
     assert response.content == b"mp3-bytes"
     assert response.headers["content-type"].startswith("audio/mpeg")
+    # Duration/progress support: length + range advertising must pass through.
+    assert response.headers["content-length"] == "9"
+    assert response.headers["accept-ranges"] == "bytes"
     assert seen["auth"] == (MASTER_SID, "master-token")
     assert seen["url"].endswith(f"{REC_SID}.mp3")  # extensionless → .mp3
+
+
+def test_stream_recording_forwards_range_requests(client, db, org, recorded_call, monkeypatch):
+    # <audio> seeking sends Range; it must reach Twilio and the 206 +
+    # Content-Range must come back, or the player has no progress bar.
+    import httpx as _httpx
+
+    from app.api.routes import calls as calls_routes
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "twilio_account_sid", MASTER_SID)
+    monkeypatch.setattr(settings, "twilio_auth_token", "master-token")
+    _seed_recording_url(db, org, recorded_call, owner_sid=MASTER_SID)
+
+    seen: dict = {}
+
+    class FakeClient(_httpx.Client):
+        def __init__(self, timeout=None, auth=None):
+            super().__init__(timeout=timeout)
+
+        def send(self, request, stream=False, **kwargs):
+            seen["range"] = request.headers.get("range")
+            return _httpx.Response(
+                206,
+                content=b"3-bytes",
+                headers={
+                    "Content-Type": "audio/mpeg",
+                    "Content-Length": "7",
+                    "Content-Range": "bytes 0-6/9",
+                },
+                request=request,
+            )
+
+    monkeypatch.setattr(calls_routes.httpx, "Client", FakeClient)
+
+    response = client.get(
+        f"/v1/calls/{recorded_call.id}/recording",
+        headers={**ORG_HEADERS, "Range": "bytes=0-6"},
+    )
+    assert response.status_code == 206
+    assert seen["range"] == "bytes=0-6"
+    assert response.headers["content-range"] == "bytes 0-6/9"
 
 
 def test_stream_recording_404_when_no_recording(client, db, org, recorded_call):
