@@ -16,8 +16,12 @@ def test_reports_summary_empty(client):
 
 
 def test_reports_summary_counts_conversations(client):
-    contact = client.post("/v1/contacts", json={"display_name": "Test"}, headers=ORG_HEADERS).json()
-    for _ in range(3):
+    # Three DISTINCT contacts: create_conversation now reuses the open thread
+    # per contact+channel, so same-contact repeats would collapse into one.
+    for i in range(3):
+        contact = client.post(
+            "/v1/contacts", json={"display_name": f"Test {i}"}, headers=ORG_HEADERS
+        ).json()
         client.post(
             "/v1/conversations",
             json={"contact_id": contact["id"]},
