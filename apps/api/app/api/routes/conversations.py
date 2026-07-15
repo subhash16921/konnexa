@@ -365,10 +365,20 @@ def create_conversation(
         response.status_code = status.HTTP_200_OK
         return existing
 
+    # Attach the org's active sending account for this channel (mirrors the
+    # webhook path) so outbound dispatch knows which number to send from.
+    account = db.scalar(
+        select(ChannelAccount).where(
+            ChannelAccount.organization_id == organization_id,
+            ChannelAccount.channel_type == payload.channel_type,
+            ChannelAccount.status == "active",
+        )
+    )
     conversation = Conversation(
         organization_id=organization_id,
         contact_id=payload.contact_id,
         channel_type=payload.channel_type,
+        channel_account_id=account.id if account else None,
         subject=payload.subject,
         priority=payload.priority,
     )
@@ -495,6 +505,18 @@ def _dispatch_outbound(db: Session, message: Message, conversation: Conversation
         if conversation.channel_account_id
         else None
     )
+    if channel_account is None:
+        # Manually-created conversations carried no channel_account_id (only
+        # webhook-created threads did), so their sends parked as "queued"
+        # forever despite an assigned number (Customer Zero, 2026-07-15).
+        # Fall back to the org's active account for this channel.
+        channel_account = db.scalar(
+            select(ChannelAccount).where(
+                ChannelAccount.organization_id == message.organization_id,
+                ChannelAccount.channel_type == message.channel_type,
+                ChannelAccount.status == "active",
+            )
+        )
     to_channel = db.scalar(
         select(ContactChannel).where(
             ContactChannel.contact_id == conversation.contact_id,
