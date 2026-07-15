@@ -67,6 +67,7 @@ export interface Call {
   started_at: string | null;
   ended_at: string | null;
   twilio_call_sid: string | null;
+  recording_url: string | null;
   disposition: string | null;
   notes: string | null;
   contact_name: string | null;
