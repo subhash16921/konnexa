@@ -580,7 +580,9 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Organisation</CardTitle>
-              {!orgEditing && (
+              {/* PATCH /organizations/me is owner/admin-only (ID-38) — agents
+                  previously saw the button and got a 403 only on save. */}
+              {!orgEditing && (currentUserRole === "owner" || currentUserRole === "admin") && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -1168,7 +1170,8 @@ export default function SettingsPage() {
                             )}
                           </div>
                         </div>
-                        {num.status !== "inactive" && (
+                        {num.status !== "inactive" &&
+                          (currentUserRole === "owner" || currentUserRole === "admin") && (
                           <button
                             onClick={() => setConfirmRemovePhone(num.phone_number)}
                             className="mt-0.5 shrink-0 text-muted-foreground hover:text-rose-600"
@@ -1192,7 +1195,9 @@ export default function SettingsPage() {
                   URLs are staff plumbing — they live on the platform-admin
                   org page for manual provisioning (Customer Zero feedback). */}
 
-              {/* Assign form */}
+              {/* Assign form — owner/admin only server-side (ID-39); don't
+                  show agents a form that can only 403. */}
+              {(currentUserRole === "owner" || currentUserRole === "admin") && (
               <form
                 onSubmit={(e) => void handleAssignPhone(e)}
                 className="space-y-3 rounded-lg border bg-muted/30 p-4"
@@ -1236,6 +1241,7 @@ export default function SettingsPage() {
                   {assigningPhone ? "Assigning…" : "Assign number"}
                 </Button>
               </form>
+              )}
             </CardContent>
           </Card>
 

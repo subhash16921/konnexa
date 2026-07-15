@@ -34,6 +34,7 @@ class TaskStatusUpdate(BaseModel):
 class TaskRead(Timestamped):
     organization_id: uuid.UUID
     contact_id: uuid.UUID | None = None
+    contact_display_name: str | None = None
     conversation_id: uuid.UUID | None = None
     assigned_to_user_id: uuid.UUID | None = None
     title: str
