@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Check,
@@ -48,6 +48,20 @@ type Note = {
 type ThreadItem =
   | { kind: "message"; data: Message; ts: string }
   | { kind: "note"; data: Note; ts: string };
+
+// One inbox row per customer: their conversations across channels, folded.
+// The per-channel Conversation model stays intact underneath (routing,
+// campaigns, webhooks) — this is a presentation grouping only.
+type ContactGroup = {
+  contactId: string;
+  name: string;
+  /** Sorted by last activity, newest first. */
+  conversations: Conversation[];
+  latest: Conversation;
+  lastMessageAt: string | null;
+  channels: string[];
+  anyOpen: boolean;
+};
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -102,6 +116,37 @@ function mergeThread(messages: Message[], notes: Note[]): ThreadItem[] {
     ...notes.map((n) => ({ kind: "note" as const, data: n, ts: n.created_at })),
   ];
   return items.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
+}
+
+function activityKey(c: Conversation): string {
+  return c.last_message_at ?? c.created_at;
+}
+
+function groupByContact(conversations: Conversation[]): ContactGroup[] {
+  const byContact = new Map<string, Conversation[]>();
+  for (const c of conversations) {
+    const list = byContact.get(c.contact_id);
+    if (list) list.push(c);
+    else byContact.set(c.contact_id, [c]);
+  }
+  const groups: ContactGroup[] = [];
+  for (const [contactId, convs] of byContact) {
+    const sorted = [...convs].sort((a, b) => activityKey(b).localeCompare(activityKey(a)));
+    const latest = sorted[0];
+    groups.push({
+      contactId,
+      name: latest.contact_display_name ?? latest.subject ?? "Unknown",
+      conversations: sorted,
+      latest,
+      lastMessageAt: sorted.reduce<string | null>(
+        (m, c) => (c.last_message_at && (!m || c.last_message_at > m) ? c.last_message_at : m),
+        null,
+      ),
+      channels: [...new Set(sorted.map((c) => c.channel_type))],
+      anyOpen: sorted.some((c) => c.status === "open"),
+    });
+  }
+  return groups.sort((a, b) => activityKey(b.latest).localeCompare(activityKey(a.latest)));
 }
 
 // ── message status icon ────────────────────────────────────────────────────
@@ -650,9 +695,11 @@ export function InboxClient({
     channel_type: searchParams.get("channel_type") ?? "",
   });
   const [loadingConvs, setLoadingConvs] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialConversations[0]?.id ?? null,
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(
+    initialConversations[0]?.contact_id ?? null,
   );
+  // Which channel the Reply composer sends on; re-defaulted per selection.
+  const [replyChannel, setReplyChannel] = useState<"whatsapp" | "sms">("whatsapp");
   // Track last-seen last_message_at per conversation to detect new messages
   const [seenAt, setSeenAt] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -782,13 +829,39 @@ export function InboxClient({
     }
   }, [nextCursor, loadingMore]);
 
+  // Quiet re-fetch of the open thread (no skeleton): picks up delivery-status
+  // ticks and messages that arrived on the customer's other channels. Reads
+  // the selection from a ref so SSE/poll callbacks never go stale.
+  const selectedConvIdsRef = useRef("");
+  const refreshThread = useCallback(async () => {
+    const idsStr = selectedConvIdsRef.current;
+    if (!idsStr) return;
+    const ids = idsStr.split(",");
+    try {
+      const pages = await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/conversations/${id}/messages`).then((r) => (r.ok ? r.json() : [])),
+        ),
+      );
+      // Apply only if the agent hasn't switched customers mid-flight.
+      if (selectedConvIdsRef.current === idsStr) {
+        setMessages((pages as Message[][]).flat());
+      }
+    } catch {
+      // Best-effort refresh; the next tick retries.
+    }
+  }, []);
+
   // SSE for real-time updates; 60s poll as fallback heartbeat
   useEffect(() => {
     function connect() {
       if (sseRef.current) sseRef.current.close();
       const es = new EventSource("/api/conversations/stream");
       sseRef.current = es;
-      es.onmessage = () => fetchConversations(false);
+      es.onmessage = () => {
+        void fetchConversations(false);
+        void refreshThread();
+      };
       es.onerror = () => {
         es.close();
         sseRef.current = null;
@@ -801,69 +874,149 @@ export function InboxClient({
       sseRef.current?.close();
       if (sseReconnectRef.current) clearTimeout(sseReconnectRef.current);
     };
-  }, [fetchConversations]);
+  }, [fetchConversations, refreshThread]);
 
   useEffect(() => {
     if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = setInterval(() => fetchConversations(false), 60_000);
+    pollRef.current = setInterval(() => {
+      void fetchConversations(false);
+      void refreshThread();
+    }, 60_000);
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [fetchConversations]);
+  }, [fetchConversations, refreshThread]);
 
-  // Load messages + notes when conversation selected
+  const groups = useMemo(() => groupByContact(conversations), [conversations]);
+  const selectedGroup = selectedContactId
+    ? (groups.find((g) => g.contactId === selectedContactId) ?? null)
+    : null;
+  // Stable key for the selected group's conversation set — the thread reloads
+  // when a new channel thread joins the group (e.g. first send on a channel).
+  const selectedConvIds = selectedGroup
+    ? selectedGroup.conversations
+        .map((c) => c.id)
+        .sort()
+        .join(",")
+    : "";
+
+  // Load messages + notes across ALL of the customer's conversations and
+  // merge into one timeline (NeoDove pattern: the person, not the channel,
+  // is the unit of work).
   useEffect(() => {
-    if (!selectedId) return;
+    selectedConvIdsRef.current = selectedConvIds;
+    if (!selectedConvIds) return;
+    const ids = selectedConvIds.split(",");
+    let cancelled = false;
     setLoadingMsgs(true);
     setMessages([]);
     setNotes([]);
     Promise.all([
-      fetch(`/api/conversations/${selectedId}/messages`).then((r) => r.ok ? r.json() : []),
-      fetch(`/api/conversations/${selectedId}/notes`).then((r) => r.ok ? r.json() : []),
+      Promise.all(
+        ids.map((id) =>
+          fetch(`/api/conversations/${id}/messages`).then((r) => (r.ok ? r.json() : [])),
+        ),
+      ),
+      Promise.all(
+        ids.map((id) =>
+          fetch(`/api/conversations/${id}/notes`).then((r) => (r.ok ? r.json() : [])),
+        ),
+      ),
     ])
-      .then(([msgs, nts]) => {
-        setMessages(msgs);
-        setNotes(nts);
+      .then(([msgPages, notePages]) => {
+        if (cancelled) return;
+        setMessages((msgPages as Message[][]).flat());
+        setNotes((notePages as Note[][]).flat());
       })
-      .finally(() => setLoadingMsgs(false));
-  }, [selectedId]);
+      .finally(() => {
+        if (!cancelled) setLoadingMsgs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedConvIds]);
+
+  // Default the composer to the channel the customer last used.
+  useEffect(() => {
+    if (!selectedGroup) return;
+    const lastMessaging = selectedGroup.conversations.find(
+      (c) => c.channel_type === "whatsapp" || c.channel_type === "sms",
+    );
+    setReplyChannel((lastMessaging?.channel_type as "whatsapp" | "sms") ?? "whatsapp");
+    // Re-default only when the customer changes, not on every list refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedContactId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, notes]);
 
-  const selected = conversations.find((c) => c.id === selectedId) ?? null;
   const { entitlements } = useOrg();
   // Display state only (AD-3): the server already rejects non-entitled sends.
   // Thread stays readable; only the Reply composer is gated. Notes never are.
   const replyBlocked =
-    selected !== null &&
-    (selected.channel_type === "sms" || selected.channel_type === "whatsapp") &&
-    isServiceMissing(entitlements, `${selected.channel_type}:outbound`);
+    selectedGroup !== null && isServiceMissing(entitlements, `${replyChannel}:outbound`);
   const composeBlocked = composeMode === "reply" && replyBlocked;
-  const activeContact = selected
-    ? initialContacts.find((c) => c.id === selected.contact_id) ?? null
+  const activeContact = selectedGroup
+    ? (initialContacts.find((c) => c.id === selectedGroup.contactId) ?? null)
     : null;
 
   const threadItems = mergeThread(messages, notes);
+  const multiChannelThread = (selectedGroup?.channels.length ?? 0) > 1;
 
   async function sendReply() {
-    if (!draft.trim() || !selectedId || sending) return;
+    if (!draft.trim() || !selectedGroup || sending) return;
     setSending(true);
     const body = draft.trim();
     try {
+      // Send on the chosen channel's thread; open one if the customer has
+      // none yet (POST is find-or-open, so this is dedupe-safe).
+      let conv = selectedGroup.conversations.find((c) => c.channel_type === replyChannel);
+      let newConv: Conversation | null = null;
+      if (!conv) {
+        const created = await fetch("/api/conversations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contact_id: selectedGroup.contactId,
+            channel_type: replyChannel,
+          }),
+        });
+        if (!created.ok) {
+          toast.error(`Could not start a ${replyChannel === "sms" ? "SMS" : "WhatsApp"} thread`);
+          return;
+        }
+        newConv = {
+          ...(await created.json()),
+          contact_display_name: selectedGroup.name,
+        } as Conversation;
+        conv = newConv;
+      }
+      const convId = conv.id;
       const res = await fetch("/api/conversations/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversation_id: selectedId, body, direction: "outbound" }),
+        body: JSON.stringify({ conversation_id: convId, body, direction: "outbound" }),
       });
       if (res.ok) {
         const msg: Message = await res.json();
         setDraft("");
-        setMessages((prev) => [...prev, msg]);
-        setConversations((prev) =>
-          prev.map((c) => (c.id === selectedId ? { ...c, last_message_at: msg.created_at } : c)),
-        );
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        // Register the new thread only AFTER the message exists server-side:
+        // adding it earlier triggers a thread refetch that can race the send
+        // and drop the message from view until the next refresh.
+        if (newConv) {
+          const added = newConv;
+          setConversations((prev) =>
+            prev.some((c) => c.id === added.id)
+              ? prev.map((c) => (c.id === added.id ? { ...c, last_message_at: msg.created_at } : c))
+              : [{ ...added, last_message_at: msg.created_at }, ...prev],
+          );
+        } else {
+          setConversations((prev) =>
+            prev.map((c) => (c.id === convId ? { ...c, last_message_at: msg.created_at } : c)),
+          );
+        }
       } else {
         toast.error("Failed to send message — please try again");
       }
@@ -875,11 +1028,11 @@ export function InboxClient({
   }
 
   async function sendNote() {
-    if (!draft.trim() || !selectedId || sending) return;
+    if (!draft.trim() || !selectedGroup || sending) return;
     setSending(true);
     const body = draft.trim();
     try {
-      const res = await fetch(`/api/conversations/${selectedId}/notes`, {
+      const res = await fetch(`/api/conversations/${selectedGroup.latest.id}/notes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ body }),
@@ -907,23 +1060,37 @@ export function InboxClient({
     }
   }
 
-  async function toggleStatus() {
-    if (!selected || togglingStatus) return;
-    const nextStatus = selected.status === "open" ? "resolved" : "open";
-    setTogglingStatus(true);
-    try {
-      const res = await fetch(`/api/conversations/${selected.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      if (res.ok) {
+  // Patch several conversation ids with the same body; sync local state.
+  async function patchMany(ids: string[], patch: Record<string, unknown>): Promise<number> {
+    const results = await Promise.allSettled(
+      ids.map(async (id) => {
+        const res = await fetch(`/api/conversations/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) throw new Error(String(res.status));
         const updated: Conversation = await res.json();
         setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-        toast.success(`Conversation ${nextStatus === "resolved" ? "resolved" : "reopened"}`);
-      } else {
-        toast.error("Failed to update conversation status");
-      }
+      }),
+    );
+    return results.filter((r) => r.status === "rejected").length;
+  }
+
+  // Resolve/reopen the whole customer: every channel thread moves together —
+  // a half-resolved customer would silently reappear via the other channel.
+  async function toggleStatus() {
+    if (!selectedGroup || togglingStatus) return;
+    const resolving = selectedGroup.anyOpen;
+    const ids = selectedGroup.conversations
+      .filter((c) => (resolving ? c.status !== "resolved" : c.status !== "open"))
+      .map((c) => c.id);
+    if (ids.length === 0) return;
+    setTogglingStatus(true);
+    try {
+      const failed = await patchMany(ids, { status: resolving ? "resolved" : "open" });
+      if (failed > 0) toast.error("Failed to update conversation status");
+      else toast.success(`Conversation ${resolving ? "resolved" : "reopened"}`);
     } catch {
       toast.error("Could not reach server");
     } finally {
@@ -931,25 +1098,18 @@ export function InboxClient({
     }
   }
 
-  // Bulk select-and-act on the conversation list (resolve / assign many at once).
+  // Bulk select-and-act on customers (resolve / assign many at once).
   async function bulkPatch(patch: Record<string, unknown>) {
     if (bulkSelected.size === 0) return;
     setBulkBusy(true);
     try {
-      const results = await Promise.allSettled(
-        [...bulkSelected].map((id) =>
-          fetch(`/api/conversations/${id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(patch),
-          }).then((r) => {
-            if (!r.ok) throw new Error(String(r.status));
-          }),
-        ),
-      );
-      const failed = results.filter((r) => r.status === "rejected").length;
-      if (failed > 0) toast.error(`${failed} of ${results.length} updates failed`);
-      else toast.success(`${results.length} conversation${results.length > 1 ? "s" : ""} updated`);
+      const ids = groups
+        .filter((g) => bulkSelected.has(g.contactId))
+        .flatMap((g) => g.conversations.map((c) => c.id));
+      const failed = await patchMany(ids, patch);
+      const customers = bulkSelected.size;
+      if (failed > 0) toast.error(`${failed} of ${ids.length} updates failed`);
+      else toast.success(`${customers} customer${customers > 1 ? "s" : ""} updated`);
       setBulkSelected(new Set());
       setBulkMode(false);
       await fetchConversations(false);
@@ -958,19 +1118,13 @@ export function InboxClient({
     }
   }
 
-  async function patchConversation(id: string, patch: Record<string, unknown>) {
+  async function patchGroup(group: ContactGroup, patch: Record<string, unknown>) {
     try {
-      const res = await fetch(`/api/conversations/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (res.ok) {
-        const updated: Conversation = await res.json();
-        setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      } else {
-        toast.error("Failed to update conversation");
-      }
+      const failed = await patchMany(
+        group.conversations.map((c) => c.id),
+        patch,
+      );
+      if (failed > 0) toast.error("Failed to update conversation");
     } catch {
       toast.error("Could not reach server");
     }
@@ -1005,16 +1159,22 @@ export function InboxClient({
           contacts={initialContacts}
           onClose={() => setShowModal(false)}
           onCreated={(conv) => {
-            setConversations((prev) => [conv, ...prev]);
-            setSelectedId(conv.id);
+            // POST is find-or-open: guard against re-adding an existing thread.
+            setConversations((prev) =>
+              prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev],
+            );
+            setSelectedContactId(conv.contact_id);
+            if (conv.channel_type === "whatsapp" || conv.channel_type === "sms") {
+              setReplyChannel(conv.channel_type);
+            }
             setShowModal(false);
           }}
         />
       )}
 
-      {showTemplatePicker && selected && (
+      {showTemplatePicker && selectedGroup && (
         <TemplatePickerModal
-          channelType={selected.channel_type}
+          channelType={replyChannel}
           onClose={() => setShowTemplatePicker(false)}
           onInsert={(text) => setDraft((prev) => (prev ? `${prev}\n${text}` : text))}
         />
@@ -1041,47 +1201,56 @@ export function InboxClient({
           <div className="flex-1 overflow-y-auto">
             {loadingConvs ? (
               <ConvSkeleton />
-            ) : conversations.length === 0 ? (
+            ) : groups.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-muted-foreground">
                 No conversations match these filters.
               </p>
             ) : (
               <div className="divide-y">
-                {conversations.map((conv) => {
-                  const name = conv.contact_display_name ?? conv.subject ?? "Unknown";
+                {groups.map((group) => {
+                  const name = group.name;
                   const ini = initials(name);
-                  const isSelected = conv.id === selectedId;
+                  const isSelected = group.contactId === selectedContactId;
+                  const unread =
+                    !isSelected &&
+                    group.conversations.some(
+                      (c) => c.last_message_at && c.last_message_at > (seenAt[c.id] ?? ""),
+                    );
                   return (
                     <button
-                      key={conv.id}
+                      key={group.contactId}
                       onClick={() => {
                         if (bulkMode) {
                           setBulkSelected((prev) => {
                             const next = new Set(prev);
-                            if (next.has(conv.id)) next.delete(conv.id);
-                            else next.add(conv.id);
+                            if (next.has(group.contactId)) next.delete(group.contactId);
+                            else next.add(group.contactId);
                             return next;
                           });
                           return;
                         }
-                        setSelectedId(conv.id);
-                        if (conv.last_message_at) {
-                          setSeenAt((prev) => ({ ...prev, [conv.id]: conv.last_message_at! }));
-                        }
+                        setSelectedContactId(group.contactId);
+                        setSeenAt((prev) => {
+                          const next = { ...prev };
+                          for (const c of group.conversations) {
+                            if (c.last_message_at) next[c.id] = c.last_message_at;
+                          }
+                          return next;
+                        });
                       }}
-                      aria-pressed={bulkMode ? bulkSelected.has(conv.id) : isSelected}
+                      aria-pressed={bulkMode ? bulkSelected.has(group.contactId) : isSelected}
                       aria-label={name}
                       className={cn(
                         "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60",
                         !bulkMode && isSelected && "bg-muted",
-                        bulkMode && bulkSelected.has(conv.id) && "bg-primary/5",
+                        bulkMode && bulkSelected.has(group.contactId) && "bg-primary/5",
                       )}
                     >
                       {bulkMode && (
                         <input
                           type="checkbox"
                           readOnly
-                          checked={bulkSelected.has(conv.id)}
+                          checked={bulkSelected.has(group.contactId)}
                           className="mt-2.5 h-4 w-4 shrink-0 accent-primary"
                           aria-hidden="true"
                           tabIndex={-1}
@@ -1095,23 +1264,27 @@ export function InboxClient({
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-1">
-                          <span className={cn("truncate text-sm", !isSelected && conv.last_message_at && conv.last_message_at > (seenAt[conv.id] ?? "") ? "font-semibold" : "font-medium")}>{name}</span>
+                          <span className={cn("truncate text-sm", unread ? "font-semibold" : "font-medium")}>{name}</span>
                           <div className="flex shrink-0 items-center gap-1.5">
-                            {!isSelected && conv.last_message_at && conv.last_message_at > (seenAt[conv.id] ?? "") && (
+                            {unread && (
                               <span className="h-2 w-2 rounded-full bg-blue-500" aria-label="Unread" />
                             )}
                             <span className="text-[11px] text-muted-foreground">
-                              {conv.last_message_at ? formatDate(conv.last_message_at) : ""}
+                              {group.lastMessageAt ? formatDate(group.lastMessageAt) : ""}
                             </span>
                           </div>
                         </div>
                         <div className="mt-1.5 flex gap-1.5">
-                          <Badge tone={conv.status === "open" ? "cyan" : "slate"}>
-                            {conv.status}
+                          <Badge tone={group.anyOpen ? "cyan" : "slate"}>
+                            {group.anyOpen ? "open" : group.latest.status}
                           </Badge>
-                          <Badge tone="slate">{conv.channel_type}</Badge>
-                          {conv.priority !== "normal" && (
-                            <Badge tone="orange">{conv.priority}</Badge>
+                          {group.channels.map((ch) => (
+                            <Badge key={ch} tone="slate">
+                              {ch}
+                            </Badge>
+                          ))}
+                          {group.latest.priority !== "normal" && (
+                            <Badge tone="orange">{group.latest.priority}</Badge>
                           )}
                         </div>
                       </div>
@@ -1166,17 +1339,15 @@ export function InboxClient({
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-semibold">
-                  {selected
-                    ? (selected.contact_display_name ?? selected.subject ?? "Conversation")
-                    : "No conversation selected"}
+                  {selectedGroup ? selectedGroup.name : "No conversation selected"}
                 </h2>
-                {selected && (
+                {selectedGroup && (
                   <p className="truncate text-xs capitalize text-muted-foreground">
-                    {selected.channel_type}
+                    {selectedGroup.channels.join(" · ")}
                   </p>
                 )}
               </div>
-              {selected && (() => {
+              {selectedGroup && (() => {
                 const callableChannels = activeContact?.channels.filter(
                   (ch) => ch.channel_type === "sms" || ch.channel_type === "voice",
                 ) ?? [];
@@ -1216,7 +1387,7 @@ export function InboxClient({
                   </div>
                 ) : null;
               })()}
-              {selected && (
+              {selectedGroup && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -1224,16 +1395,16 @@ export function InboxClient({
                   disabled={togglingStatus}
                   className="shrink-0"
                 >
-                  {togglingStatus ? "…" : selected.status === "open" ? "Resolve" : "Reopen"}
+                  {togglingStatus ? "…" : selectedGroup.anyOpen ? "Resolve" : "Reopen"}
                 </Button>
               )}
             </div>
-            {selected && (
+            {selectedGroup && (
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   className="rounded border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                  value={selected.priority}
-                  onChange={(e) => patchConversation(selected.id, { priority: e.target.value })}
+                  value={selectedGroup.latest.priority}
+                  onChange={(e) => patchGroup(selectedGroup, { priority: e.target.value })}
                   aria-label="Conversation priority"
                 >
                   <option value="low">Low priority</option>
@@ -1243,9 +1414,9 @@ export function InboxClient({
                 </select>
                 <select
                   className="rounded border border-input bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                  value={selected.assigned_to_user_id ?? ""}
+                  value={selectedGroup.latest.assigned_to_user_id ?? ""}
                   onChange={(e) =>
-                    patchConversation(selected.id, {
+                    patchGroup(selectedGroup, {
                       assigned_to_user_id: e.target.value || null,
                     })
                   }
@@ -1264,7 +1435,7 @@ export function InboxClient({
 
           {/* Thread */}
           <div className="flex-1 space-y-3 overflow-y-auto bg-muted/10 p-4">
-            {!selected ? (
+            {!selectedGroup ? (
               <p className="text-center text-sm text-muted-foreground">
                 Select a conversation to start messaging.
               </p>
@@ -1327,6 +1498,11 @@ export function InboxClient({
                             : "text-muted-foreground",
                         )}
                       >
+                        {multiChannelThread && (
+                          <span className="font-medium uppercase tracking-wide">
+                            {msg.channel_type === "whatsapp" ? "WA" : msg.channel_type}
+                          </span>
+                        )}
                         <span>
                           {msg.sent_at ? formatTime(msg.sent_at) : formatTime(msg.created_at)}
                         </span>
@@ -1372,17 +1548,17 @@ export function InboxClient({
             <div className="p-3">
               <Textarea
                 placeholder={
-                  !selected
+                  !selectedGroup
                     ? "Select a conversation first"
                     : composeMode === "note"
                       ? "Add an internal note — only visible to your team…"
                       : composeBlocked
-                        ? upgradePrompt(selected.channel_type)
-                        : "Type a message…"
+                        ? upgradePrompt(replyChannel)
+                        : `Type a ${replyChannel === "sms" ? "SMS" : "WhatsApp"} message…`
                 }
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                disabled={!selected || composeBlocked}
+                disabled={!selectedGroup || composeBlocked}
                 aria-label={composeMode === "note" ? "Internal note body" : "Message body"}
                 className={cn(
                   "resize-none",
@@ -1400,18 +1576,42 @@ export function InboxClient({
               <div className="mt-2 flex items-center justify-between gap-2">
                 {composeMode === "reply" ? (
                   <div className="flex items-center gap-2">
-                    {composeBlocked && selected ? (
+                    {selectedGroup && (
+                      <div
+                        className="flex overflow-hidden rounded-md border"
+                        role="group"
+                        aria-label="Send via channel"
+                      >
+                        {(["whatsapp", "sms"] as const).map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            onClick={() => setReplyChannel(ch)}
+                            aria-pressed={replyChannel === ch}
+                            className={cn(
+                              "px-2.5 py-1 text-xs font-medium transition-colors",
+                              replyChannel === ch
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {ch === "whatsapp" ? "WhatsApp" : "SMS"}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {composeBlocked && selectedGroup ? (
                       <div className="flex items-center gap-1.5 text-xs font-medium text-amber-600">
                         <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                        {upgradePrompt(selected.channel_type)}
+                        {upgradePrompt(replyChannel)}
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <div className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
                         <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
                         24h service window
                       </div>
                     )}
-                    {selected && !composeBlocked && (
+                    {selectedGroup && !composeBlocked && (
                       <button
                         type="button"
                         onClick={() => setShowTemplatePicker(true)}
@@ -1432,7 +1632,7 @@ export function InboxClient({
                 <Button
                   size="sm"
                   onClick={handleSend}
-                  disabled={!draft.trim() || !selected || sending || composeBlocked}
+                  disabled={!draft.trim() || !selectedGroup || sending || composeBlocked}
                   aria-label={composeMode === "note" ? "Save internal note" : "Send message"}
                   className={
                     composeMode === "note"
