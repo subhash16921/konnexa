@@ -54,6 +54,11 @@ def is_within_business_hours(org: Organization, now: datetime | None = None) -> 
 
     minutes = local.hour * 60 + local.minute
     start, end = org.business_hours_start, org.business_hours_end
+    # A 23:59 end means "through end of day" — with the exclusive comparison,
+    # minute 1439 would otherwise fall OUTSIDE and orgs configured 00:00–23:59
+    # auto-reply to customers nightly at 23:59 (found as a once-a-day CI flake).
+    if end == 1439:
+        end = 1440
     if start <= end:
         return start <= minutes < end
     return minutes >= start or minutes < end  # overnight window
