@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     # decision 2026-07-15: one year — QA/dispute window, DPDP-defensible).
     recording_retention_days: int = 365
 
+    # Delay between campaign message sends: Twilio long-codes sustain about
+    # 1 msg/sec; faster risks carrier filtering. 0 in tests.
+    campaign_send_pacing_seconds: float = 1.0
+
     # Zoho SMTP — org approval email notifications
     smtp_host: str = "smtppro.zoho.in"
     smtp_port: int = 587

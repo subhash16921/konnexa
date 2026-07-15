@@ -2,7 +2,7 @@
 
 Triggers:
   handle_workflow        — Service Bus queue 'konnexa-workflows'
-                           Handles: org_provision
+                           Handles: org_provision, ai_call_notes, campaign_send
   handle_dialler_retry   — Service Bus queue 'konnexa-dialler-retries'
                            Handles: scheduled dialler retry messages
   purge_old_recordings   — daily timer (21:30 UTC / 03:00 IST)
@@ -54,6 +54,16 @@ def handle_workflow(msg: func.ServiceBusMessage) -> None:
         from app.services import ai_notes  # noqa: PLC0415
 
         ai_notes.run_ai_notes_pipeline(call_id, org_id, payload.get("triggered_at"))
+
+    elif msg_type == "campaign_send":
+        campaign_id = payload.get("campaign_id")
+        org_id = payload.get("org_id")
+        if not campaign_id or not org_id:
+            raise ValueError("campaign_send message is missing campaign_id or org_id")
+        logging.info("Sending campaign batch for %s", campaign_id)
+        from app.services import campaign_sender  # noqa: PLC0415
+
+        campaign_sender.run_campaign_send(campaign_id, org_id)
 
     else:
         # Unknown types: complete without action so they don't block the queue.
