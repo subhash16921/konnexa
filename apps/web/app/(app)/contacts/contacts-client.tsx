@@ -22,6 +22,7 @@ import {
 import type { Call, Contact, ContactChannel, Conversation, Tag, Task } from "@/lib/api";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
+import { FollowUpButton } from "@/components/follow-up-button";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -938,6 +939,7 @@ function ContactDetail({
               <MessageSquareText className="h-4 w-4" />
               {messagingLoading ? "Opening…" : "Message"}
             </Button>
+            <FollowUpButton contactId={contact.id} contactName={contact.display_name} />
             <Button variant="outline" size="sm" onClick={onEdit} aria-label="Edit contact">
               Edit
             </Button>

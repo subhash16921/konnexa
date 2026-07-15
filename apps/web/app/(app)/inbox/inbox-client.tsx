@@ -19,6 +19,7 @@ import {
 
 import type { Contact, Conversation, Member, Message, Task, Template } from "@/lib/api";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
+import { FollowUpButton } from "@/components/follow-up-button";
 import { useKeyboard } from "@/hooks/use-keyboard";
 import { notify, playMessageChirp } from "@/lib/notifications";
 import {
@@ -1397,6 +1398,12 @@ export function InboxClient({
                   </div>
                 ) : null;
               })()}
+              {selectedGroup && (
+                <FollowUpButton
+                  contactId={selectedGroup.contactId}
+                  contactName={selectedGroup.name}
+                />
+              )}
               {selectedGroup && (
                 <Button
                   variant="outline"

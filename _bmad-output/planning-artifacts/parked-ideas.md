@@ -70,3 +70,28 @@ Deliberately parked — not forgotten. Each entry names its wake-up trigger.
 **Why parked:** the Customer-Zero friction log is actively generating the evidence that ranks this against the persona gaps (follow-up engine, segments, agent reports). Billing automation is a prerequisite for the self-serve stage.
 
 **Wake-up trigger:** Customer Zero friction log complete; strongest signal = number purchase (staff stage) as first post-MVP ops story, likely alongside the second client's onboarding. Self-serve stage waits for billing automation + signup volume outpacing concierge capacity.
+
+## AI voice agent on the auto-dialler (idea, 2026-07-16 — user request: "just log it")
+
+An org configures an AI agent (not a human) as the "caller" on a dialler
+campaign: the dialler places the call, an AI voice agent (STT ↔ LLM ↔ TTS
+loop over the Twilio media stream) runs the sales pitch/qualification, and
+outcomes land as dispositions + AI notes + follow-up tasks.
+
+**Can Konnexa do it today?** No — the dialler bridges calls to HUMAN agents
+via the browser softphone. But the hard substrate already exists: per-org
+Twilio voice + conference dialler + AMD, the campaign/recipient model,
+disposition codes, the AI-notes pipeline (Sarvam STT + Anthropic), and
+per-org entitlements to gate it as a paid add-on.
+
+**Competition:** dedicated AI-voice-agent platforms exist and are hot
+(Vapi, Bland, Retell globally; Sarvam/Gnani/Ori building Indian-language
+voice agents; Exotel and Ozonetel ship AI voice bots). Our direct set
+(NeoDove, TeleCRM) does NOT have autonomous AI calling — they are
+human-telecaller tools. An "AI SDR that speaks Hindi" on top of our
+existing dialler would leapfrog the direct competition rather than chase it.
+
+**Prereqs before attempting:** Twilio Media Streams (websocket audio),
+low-latency streaming STT/TTS (Sarvam streaming APIs), barge-in handling,
+TRAI/consent compliance for automated calls, and a human-handoff path.
+Revisit when Customer Zero proves the human loop and asks for scale.

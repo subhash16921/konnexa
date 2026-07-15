@@ -66,12 +66,14 @@ type SortDir = "asc" | "desc";
 function FilterBar({
   filters,
   members,
+  meId,
   search,
   onSearch,
   onChange,
 }: {
   filters: Filters;
   members: Member[];
+  meId: string;
   search: string;
   onSearch: (v: string) => void;
   onChange: (f: Partial<Filters>) => void;
@@ -121,6 +123,21 @@ function FilterBar({
           </option>
         ))}
       </select>
+      {meId && (
+        <button
+          onClick={() =>
+            onChange({ assigned_to: filters.assigned_to === meId ? "" : meId })
+          }
+          className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+            filters.assigned_to === meId
+              ? "border-primary bg-primary/10 text-primary"
+              : "border-input text-muted-foreground hover:text-foreground"
+          }`}
+          aria-pressed={filters.assigned_to === meId}
+        >
+          My queue
+        </button>
+      )}
       <button
         onClick={() => onChange({ due: filters.due === "today" ? "" : "today" })}
         className={`rounded-full border px-3 py-1 text-xs transition-colors ${
@@ -446,6 +463,14 @@ export function TasksClient({
   const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
   const [loadingMore, setLoadingMore] = useState(false);
   const [search, setSearch] = useState("");
+  // Current user id powers the "My queue" chip (assigned-to-me shortcut).
+  const [meId, setMeId] = useState("");
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => setMeId(me?.user_id ?? ""))
+      .catch(() => {});
+  }, []);
   const [filters, setFilters] = useState<Filters>({
     status: "",
     priority: "",
@@ -663,6 +688,7 @@ export function TasksClient({
         <FilterBar
           filters={filters}
           members={members}
+          meId={meId}
           search={search}
           onSearch={setSearch}
           onChange={handleFilterChange}
