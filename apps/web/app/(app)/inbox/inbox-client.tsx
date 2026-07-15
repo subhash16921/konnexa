@@ -1639,12 +1639,14 @@ export function InboxClient({
                         <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                         {upgradePrompt(replyChannel)}
                       </div>
-                    ) : (
+                    ) : replyChannel === "whatsapp" ? (
+                      // 24h session window is a WhatsApp concept — showing it
+                      // on SMS was misleading (SMS has no session window).
                       <div className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
                         <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
                         24h service window
                       </div>
-                    )}
+                    ) : null}
                     {selectedGroup && !composeBlocked && (
                       <button
                         type="button"

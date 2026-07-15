@@ -753,7 +753,7 @@ export function TasksClient({
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {task.contact_id
-                          ? (contactMap.get(task.contact_id) ?? task.contact_id.slice(0, 8) + "…")
+                          ? (task.contact_display_name ?? contactMap.get(task.contact_id) ?? "Unknown contact")
                           : "—"}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">

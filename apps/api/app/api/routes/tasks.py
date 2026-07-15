@@ -12,7 +12,7 @@ from app.api.deps import get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
 from app.core.redis import get_redis
 from app.db.session import get_db
-from app.models.crm import Task
+from app.models.crm import Contact, Task
 from app.schemas.common import decode_cursor, encode_cursor
 from app.schemas.tasks import TaskCreate, TaskRead, TaskStatusUpdate, TaskUpdate
 
@@ -116,6 +116,19 @@ def list_tasks(
             pass
 
     tasks = list(db.scalars(stmt))
+    # Resolve contact names server-side: the UI's contacts list is paginated,
+    # so client-side lookup showed a bare UUID for any contact past page one.
+    contact_ids = {t.contact_id for t in tasks if t.contact_id}
+    if contact_ids:
+        rows = db.execute(
+            select(Contact.id, Contact.display_name).where(
+                Contact.organization_id == organization_id,
+                Contact.id.in_(contact_ids),
+            )
+        ).all()
+        name_map = {cid: name for cid, name in rows}
+        for t in tasks:
+            t._contact_display_name = name_map.get(t.contact_id)
     if use_cache:
         cache_set(
             r,

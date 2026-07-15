@@ -148,3 +148,22 @@ def test_list_tasks_filter_by_priority(client):
     titles = [t["title"] for t in r.json()]
     assert "High task" in titles
     assert "Normal task" not in titles
+
+
+def test_list_tasks_resolves_contact_display_name(client):
+    # The UI's contacts list is paginated — without a server-resolved name,
+    # tasks for contacts past page one rendered a bare UUID prefix.
+    contact = _make_contact(client)
+    client.post(
+        "/v1/tasks",
+        json={"title": "Call back", "contact_id": contact["id"]},
+        headers=ORG_HEADERS,
+    )
+    rows = client.get("/v1/tasks", headers=ORG_HEADERS).json()
+    task = next(t for t in rows if t["contact_id"] == contact["id"])
+    assert task["contact_display_name"] == "Test Contact"
+
+    # Cache-hit responses must carry the name too (dumped dict round-trip).
+    rows_cached = client.get("/v1/tasks", headers=ORG_HEADERS).json()
+    task_cached = next(t for t in rows_cached if t["contact_id"] == contact["id"])
+    assert task_cached["contact_display_name"] == "Test Contact"

@@ -92,6 +92,7 @@ export interface Task {
   id: string;
   organization_id: string;
   contact_id: string | null;
+  contact_display_name: string | null;
   conversation_id: string | null;
   assigned_to_user_id: string | null;
   title: string;

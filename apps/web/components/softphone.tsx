@@ -245,6 +245,16 @@ export function Softphone() {
           setDeviceKey((k) => k + 1);
           return;
         }
+        // 31005 = gateway hangup: the far end was busy, declined, or the
+        // carrier dropped the leg — a normal call outcome, not a phone fault.
+        // Showing the raw SDK error made a declined call look like an outage
+        // (Customer Zero live finding).
+        if (err.code === 31005) {
+          setError("Call ended — the other side was busy or declined.");
+          setStatus("error");
+          stopTimer();
+          return;
+        }
         setError(err.message);
         setStatus("error");
         stopTimer();
