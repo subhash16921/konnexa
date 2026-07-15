@@ -91,6 +91,14 @@ test("inbox groups a customer's channel threads into one row with a merged timel
   await expect(page.getByText("hello on whatsapp")).toBeVisible();
   await expect(page.getByText("hello on sms")).toBeVisible();
 
+  // Channel view tabs isolate one channel; "All" restores the merged view.
+  const viewTabs = page.getByRole("group", { name: "Filter timeline by channel" });
+  await viewTabs.getByText("sms", { exact: true }).click();
+  await expect(page.getByText("hello on sms")).toBeVisible();
+  await expect(page.getByText("hello on whatsapp")).toBeHidden();
+  await viewTabs.getByText("All", { exact: true }).click();
+  await expect(page.getByText("hello on whatsapp")).toBeVisible();
+
   // Channel toggle routes the reply to the right thread.
   await page.getByRole("group", { name: "Send via channel" }).getByText("SMS").click();
   await page.getByLabel("Message body").fill("reply via sms toggle");
