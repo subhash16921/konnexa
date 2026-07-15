@@ -204,6 +204,7 @@ function NewConversationModal({
   const [search, setSearch] = useState("");
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [subject, setSubject] = useState("");
+  const [channelType, setChannelType] = useState("whatsapp");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -220,7 +221,11 @@ function NewConversationModal({
       const res = await fetch("/api/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contact_id: selectedContact.id, subject: subject || null }),
+        body: JSON.stringify({
+          contact_id: selectedContact.id,
+          channel_type: channelType,
+          subject: subject || null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -303,6 +308,21 @@ function NewConversationModal({
                 )}
               </div>
             )}
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="nc-channel" className="text-sm font-medium">
+              Channel
+            </label>
+            <select
+              id="nc-channel"
+              value={channelType}
+              onChange={(e) => setChannelType(e.target.value)}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            >
+              <option value="whatsapp">WhatsApp</option>
+              <option value="sms">SMS</option>
+            </select>
           </div>
 
           <div className="space-y-2">
@@ -713,7 +733,15 @@ export function InboxClient({
           (m, c) => Math.max(m, c.last_message_at ? new Date(c.last_message_at).getTime() : 0),
           0,
         );
-        setConversations(next);
+        const noFilters = !f.status && !f.channel_type;
+        setConversations((prev) => {
+          // A refresh REPLACES the list. An unfiltered refresh coming back
+          // empty while rows are on screen is a transient race (observed in
+          // CI: it wiped the list mid-"Load more", leaving only page 2) —
+          // keep what we have; the next poll/SSE refresh re-syncs.
+          if (next.length === 0 && noFilters && prev.length > 0) return prev;
+          return next;
+        });
         setNextCursor(res.headers.get("X-Next-Cursor"));
       }
     } finally {
