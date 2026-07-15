@@ -459,7 +459,13 @@ async def twilio_status_callback(request: Request) -> Response:
                 db.commit()
 
         elif message_sid and message_status:
-            _resolve_org(db, form.get("To", ""), form.get("From", ""))
+            # WhatsApp status callbacks prefix numbers with "whatsapp:", but
+            # channel_accounts stores bare E.164 — strip before the org lookup.
+            _resolve_org(
+                db,
+                form.get("To", "").replace("whatsapp:", ""),
+                form.get("From", "").replace("whatsapp:", ""),
+            )
             msg = db.scalars(
                 select(Message).where(Message.provider_message_id == message_sid)
             ).first()
