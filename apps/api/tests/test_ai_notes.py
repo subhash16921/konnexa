@@ -655,3 +655,76 @@ def test_recording_webhook_garbage_org_param_is_ignored(
     )
     assert response.status_code == 204
     assert pipeline_recorder == []
+
+
+# ---------------------------------------------------------------------------
+# GET /v1/calls/{id}/recording (authenticated audio passthrough)
+# ---------------------------------------------------------------------------
+
+MASTER_SID = "AC" + "b" * 32
+
+
+def _seed_recording_url(db, org, call, *, owner_sid: str):
+    org.twilio_subaccount_sid = "AC" + "1" * 32
+    call.recording_url = (
+        f"https://api.twilio.com/2010-04-01/Accounts/{owner_sid}/Recordings/{REC_SID}"
+    )
+    db.commit()
+
+
+def test_stream_recording_proxies_with_master_auth(client, db, org, recorded_call, monkeypatch):
+    # Softphone recordings live on the MASTER account; the endpoint must pick
+    # the owning account's creds from the URL (same rule as the AI pipeline).
+    import httpx as _httpx
+
+    from app.api.routes import calls as calls_routes
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "twilio_account_sid", MASTER_SID)
+    monkeypatch.setattr(settings, "twilio_auth_token", "master-token")
+    _seed_recording_url(db, org, recorded_call, owner_sid=MASTER_SID)
+
+    seen: dict = {}
+
+    class FakeClient:
+        def __init__(self, timeout=None):
+            pass
+
+        def build_request(self, method, url, auth=None):
+            seen["url"], seen["auth"] = url, auth
+            return _httpx.Request(method, url)
+
+        def send(self, request, stream=False):
+            return _httpx.Response(
+                200, content=b"mp3-bytes", headers={"Content-Type": "audio/mpeg"}, request=request
+            )
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(calls_routes.httpx, "Client", FakeClient)
+
+    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=ORG_HEADERS)
+    assert response.status_code == 200
+    assert response.content == b"mp3-bytes"
+    assert response.headers["content-type"].startswith("audio/mpeg")
+    assert seen["auth"] == (MASTER_SID, "master-token")
+    assert seen["url"].endswith(f"{REC_SID}.mp3")  # extensionless → .mp3
+
+
+def test_stream_recording_404_when_no_recording(client, db, org, recorded_call):
+    recorded_call.recording_url = None
+    db.commit()
+    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=ORG_HEADERS)
+    assert response.status_code == 404
+
+
+def test_stream_recording_refuses_foreign_account_url(client, db, org, recorded_call, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "twilio_account_sid", MASTER_SID)
+    monkeypatch.setattr(settings, "twilio_auth_token", "master-token")
+    _seed_recording_url(db, org, recorded_call, owner_sid="AC" + "f" * 32)
+
+    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=ORG_HEADERS)
+    assert response.status_code == 502

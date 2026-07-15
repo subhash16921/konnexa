@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Pencil,
   Phone,
+  Play,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
@@ -243,6 +244,64 @@ function SortTh({
 
 // ── inline notes editor ────────────────────────────────────────────────────
 
+type AiNote = {
+  status: string;
+  summary: string | null;
+  suggested_disposition: string | null;
+  language: string | null;
+};
+
+function ExpandedCallRow({ call }: { call: Call }) {
+  // Recording player + the call's AI note (outside the dialler's ACW popup,
+  // this is the only surface where a softphone call's note is visible).
+  const [note, setNote] = useState<AiNote | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/calls/${call.id}/ai-notes`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive) setNote(d);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [call.id]);
+
+  return (
+    <div className="space-y-2">
+      {call.recording_url && (
+        <audio
+          controls
+          autoPlay
+          preload="none"
+          src={`/api/calls/${call.id}/recording`}
+          className="h-9 w-full"
+          aria-label="Call recording player"
+        />
+      )}
+      {note?.status === "completed" && (
+        <div className="rounded-md border bg-background px-3 py-2 text-sm">
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            AI call note{note.language ? ` · ${note.language}` : ""}
+          </p>
+          <p className="leading-relaxed">{note.summary}</p>
+          {note.suggested_disposition && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Suggested disposition: {note.suggested_disposition.replaceAll("_", " ")}
+            </p>
+          )}
+        </div>
+      )}
+      {note && note.status !== "completed" && (
+        <p className="text-xs text-muted-foreground">
+          AI note: {note.status === "failed" ? "could not be generated" : "processing…"}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function NotesCell({
   call,
   onSaved,
@@ -390,6 +449,7 @@ export function CallsClient({
   initialHasMore: boolean;
 }) {
   const [calls, setCalls] = useState<Call[]>(initialCalls);
+  const [playingId, setPlayingId] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingFilter, setLoadingFilter] = useState(false);
   const [hasMore, setHasMore] = useState(initialHasMore);
@@ -629,7 +689,8 @@ export function CallsClient({
                     const target =
                       call.direction === "inbound" ? call.from_number : call.to_number;
                     return (
-                      <tr key={call.id} className="hover:bg-muted/40">
+                      <Fragment key={call.id}>
+                      <tr className="hover:bg-muted/40">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <DirectionIcon direction={call.direction} status={call.status} />
@@ -671,18 +732,45 @@ export function CallsClient({
                           <NotesCell call={call} onSaved={handleNotesSaved} />
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {target && (
-                            <Button
-                              variant="ghost"
-                              aria-label={`Call back ${target}`}
-                              onClick={() => requestDial(target)}
-                              className="h-8 gap-1.5 px-2 text-xs"
-                            >
-                              <Phone className="h-3.5 w-3.5" /> Call back
-                            </Button>
-                          )}
+                          <div className="flex items-center justify-end gap-1">
+                            {call.recording_url && (
+                              <Button
+                                variant="ghost"
+                                aria-label={
+                                  playingId === call.id ? "Hide recording" : "Play recording"
+                                }
+                                aria-pressed={playingId === call.id}
+                                onClick={() =>
+                                  setPlayingId((prev) => (prev === call.id ? null : call.id))
+                                }
+                                className="h-8 gap-1.5 px-2 text-xs"
+                              >
+                                <Play className="h-3.5 w-3.5" /> Recording
+                              </Button>
+                            )}
+                            {target && (
+                              <Button
+                                variant="ghost"
+                                aria-label={`Call back ${target}`}
+                                onClick={() => requestDial(target)}
+                                className="h-8 gap-1.5 px-2 text-xs"
+                              >
+                                <Phone className="h-3.5 w-3.5" /> Call back
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
+                      {playingId === call.id && (
+                        <tr className="bg-muted/20">
+                          <td colSpan={8} className="px-4 py-2">
+                            {/* Audio streams through our authenticated proxy —
+                                Twilio media URLs are never playable directly. */}
+                            <ExpandedCallRow call={call} />
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     );
                   })}
                 </tbody>
