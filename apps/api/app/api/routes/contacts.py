@@ -198,6 +198,7 @@ def _e164_or_422(raw: str, field: str) -> str:
 @router.post("", response_model=ContactRead, status_code=201)
 def create_contact(
     payload: ContactCreate,
+    response: Response,
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -215,21 +216,61 @@ def create_contact(
         channel_checks.append(("voice", payload.phone_number))
 
     if channel_checks:
-        existing = db.scalar(
-            select(ContactChannel).where(
-                ContactChannel.organization_id == organization_id,
-                or_(
-                    *(
-                        and_(
-                            ContactChannel.channel_type == ct,
-                            ContactChannel.channel_value == cv,
+        matches = list(
+            db.scalars(
+                select(ContactChannel).where(
+                    ContactChannel.organization_id == organization_id,
+                    or_(
+                        *(
+                            and_(
+                                ContactChannel.channel_type == ct,
+                                ContactChannel.channel_value == cv,
+                            )
+                            for ct, cv in channel_checks
                         )
-                        for ct, cv in channel_checks
-                    )
-                ),
+                    ),
+                )
             )
         )
-        if existing:
+        if matches:
+            owners = [db.get(Contact, cid) for cid in {m.contact_id for m in matches}]
+            if any(c.deleted_at is None for c in owners):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="A contact with this phone number already exists in your organisation.",
+                )
+            if len(owners) == 1:
+                # Restore-on-re-add: the number belongs to a soft-deleted
+                # contact. "Add them again" is how users undo a mistaken
+                # delete — resurrect the contact (history and all) with the
+                # form's fresh details instead of blocking on a ghost.
+                ghost = owners[0]
+                ghost.deleted_at = None
+                ghost.display_name = payload.display_name
+                ghost.given_name = payload.given_name
+                ghost.family_name = payload.family_name
+                ghost.lifecycle_stage = payload.lifecycle_stage
+                ghost.source = payload.source
+                ghost.consent_status = payload.consent_status
+                have = {(m.channel_type, m.channel_value) for m in matches}
+                for ct, cv in channel_checks:
+                    if (ct, cv) not in have:
+                        db.add(
+                            ContactChannel(
+                                organization_id=organization_id,
+                                contact_id=ghost.id,
+                                channel_type=ct,
+                                channel_value=cv,
+                                is_primary=False,
+                            )
+                        )
+                db.commit()
+                db.refresh(ghost)
+                cache_bust(r, _CACHE_KEY.format(organization_id))
+                response.status_code = status.HTTP_200_OK
+                return ghost
+            # Numbers spread across several deleted contacts — ambiguous;
+            # keep the conflict rather than guess which history to revive.
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A contact with this phone number already exists in your organisation.",

@@ -279,3 +279,66 @@ def test_update_channel_normalises_value(client):
     )
     assert r.status_code == 200
     assert any(c["channel_value"] == "+919876543215" for c in r.json())
+
+
+# ── Restore-on-re-add for soft-deleted contacts (Customer Zero friction) ──────
+
+
+def test_readding_deleted_contact_restores_it_with_history_identity(client):
+    created = client.post(
+        "/v1/contacts",
+        json={"display_name": "Mistake Delete", "phone_number": "+919876543216"},
+        headers=ORG_HEADERS,
+    ).json()
+    assert client.delete(f"/v1/contacts/{created['id']}", headers=ORG_HEADERS).status_code == 204
+
+    # "Add them again" = the undo gesture: same number must restore the SAME
+    # contact (conversations/calls/notes history hangs off its id), not 409.
+    readd = client.post(
+        "/v1/contacts",
+        json={"display_name": "Restored Name", "phone_number": "+919876543216"},
+        headers=ORG_HEADERS,
+    )
+    assert readd.status_code == 200  # restored, not created
+    assert readd.json()["id"] == created["id"]
+    assert readd.json()["display_name"] == "Restored Name"
+
+    # Restored contact is visible in the list again
+    listing = client.get("/v1/contacts", headers=ORG_HEADERS).json()
+    assert any(c["id"] == created["id"] for c in listing)
+
+
+def test_readding_deleted_contact_can_gain_new_channel(client):
+    created = client.post(
+        "/v1/contacts",
+        json={"display_name": "Voice Only", "phone_number": "+919876543217"},
+        headers=ORG_HEADERS,
+    ).json()
+    client.delete(f"/v1/contacts/{created['id']}", headers=ORG_HEADERS)
+
+    readd = client.post(
+        "/v1/contacts",
+        json={
+            "display_name": "Voice And WA",
+            "phone_number": "+919876543217",
+            "whatsapp_number": "+919876543217",
+        },
+        headers=ORG_HEADERS,
+    )
+    assert readd.status_code == 200
+    types = {c["channel_type"] for c in readd.json()["channels"]}
+    assert types == {"voice", "whatsapp"}
+
+
+def test_live_duplicate_still_conflicts(client):
+    client.post(
+        "/v1/contacts",
+        json={"display_name": "Alive", "phone_number": "+919876543218"},
+        headers=ORG_HEADERS,
+    )
+    dup = client.post(
+        "/v1/contacts",
+        json={"display_name": "Second", "phone_number": "+919876543218"},
+        headers=ORG_HEADERS,
+    )
+    assert dup.status_code == 409

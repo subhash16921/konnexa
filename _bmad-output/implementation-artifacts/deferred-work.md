@@ -76,3 +76,9 @@ The softphone widget shows a generic red "Error — Could not fetch voice token"
 - source_spec: `_bmad-output/implementation-artifacts/spec-id-31-contact-extra-fields.md`
   summary: Bulk contact imports (and contact CRUD generally) write no audit_logs records, and POST /v1/contacts remains open to any member while /contacts/import is role-gated.
   evidence: CLAUDE.md lists audit_logs as a platform module; a metadata-overwriting bulk operation leaves no trace of who uploaded what, and the role gate is bypassable by looping the single-create endpoint.
+
+## Customer Zero friction log (5.3, live findings — fixed as found)
+
+- **2026-07-15 — "Admin role required" assigning first number as OWNER** (fixed same day, ID-39): numbers assign/delete hand-rolled `role != "admin"`, excluding the owner role. Lesson recorded: grep for hand-rolled role comparisons when touching auth (`require_role` is the pattern).
+- **2026-07-15 — duplicate open conversations for one contact** (fixed same day, same branch): "New conversation" created a fresh thread unconditionally while the inbound webhook find-or-opens; double-create forked a customer into two open WhatsApp threads and inbound replies would attach to whichever the webhook found first. POST /v1/conversations now reuses the open contact+channel thread (200 vs 201 signals reuse) and honours payload.channel_type (was silently ignored → always defaulted to whatsapp).
+- **UI note (unfixed, cosmetic)**: the `open`/`whatsapp` chips on inbox rows read as buttons to a new user — consider muted styling or a tooltip.
