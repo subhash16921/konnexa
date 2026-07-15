@@ -85,7 +85,12 @@ export async function DashboardSections() {
   for (const conv of conversations) {
     const key = conv.status in statusGroups ? conv.status : "open";
     if (statusGroups[key].length < LANE_LIMIT) {
-      statusGroups[key].push(conv.subject ?? conv.id.slice(0, 8));
+      statusGroups[key].push(
+        conv.subject ??
+          (conv.contact_display_name
+            ? `${conv.contact_display_name} · ${conv.channel_type}`
+            : conv.id.slice(0, 8)),
+      );
     }
   }
   const workflowLanes = [
