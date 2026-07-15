@@ -258,3 +258,32 @@ def test_disposition_404_for_unknown_call(vclient, auth):
         headers=headers,
     )
     assert r.status_code == 404
+
+
+def test_twiml_outbound_records_when_webhooks_validated(vclient, org, monkeypatch):
+    # The plain softphone path must record (the dialler always did) — without
+    # it no outbound softphone call can ever produce an AI note (found live
+    # by Customer Zero: 8-minute call, no recording, no note).
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "twilio_validate_webhooks", True)
+    monkeypatch.setattr(settings, "twilio_auth_token", "test-token")
+    from app.api import webhook_security
+
+    monkeypatch.setattr(webhook_security, "validate_twilio_signature", lambda *a, **k: True)
+    from app.api.routes import voice as voice_routes
+
+    monkeypatch.setattr(voice_routes, "validate_twilio_signature", lambda *a, **k: True)
+
+    r = vclient.post("/v1/voice/twiml", data={"To": "+15551234567", "OrgId": str(org.id)})
+    assert r.status_code == 200
+    body = r.text
+    assert 'record="record-from-answer"' in body
+    assert f"/v1/webhooks/twilio/recording-status?org_id={org.id}" in body
+
+
+def test_twiml_outbound_no_recording_in_unsigned_dev(vclient, org):
+    # Local/dev (signature validation off) must not record calls.
+    r = vclient.post("/v1/voice/twiml", data={"To": "+15551234567", "OrgId": str(org.id)})
+    assert r.status_code == 200
+    assert "record=" not in r.text

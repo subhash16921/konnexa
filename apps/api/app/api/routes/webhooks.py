@@ -863,7 +863,15 @@ async def twilio_recording_status(request: Request, background_tasks: Background
     if not org_raw and call_sid:
         meta = r.hgetall(f"dialler:twilio:{call_sid}")
         org_raw = meta.get("org_id") if meta else None
-    org_id = uuid.UUID(org_raw) if org_raw else None
+    if not org_raw:
+        # Direct <Dial> recordings (softphone outbound): the org rides the
+        # callback URL, embedded at TwiML time — the validated Twilio
+        # signature covers query params, so it can't be forged.
+        org_raw = request.query_params.get("org_id")
+    try:
+        org_id = uuid.UUID(org_raw) if org_raw else None
+    except ValueError:
+        org_id = None
 
     with system_db_session(org_id) as db:
         # Raw payload is the debug trail even when we can't resolve the org.

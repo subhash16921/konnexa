@@ -97,6 +97,14 @@ export default function OrgDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState({ name: "", seat_limit: "10", timezone: "", is_active: true, dlt_entity_id: "" });
+  const [webhookUrls, setWebhookUrls] = useState<{ sms: string; voice: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/platform-admin/webhook-urls")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setWebhookUrls)
+      .catch(() => setWebhookUrls(null));
+  }, []);
 
   const load = useCallback(async () => {
     const res = await paFetch(`/api/platform-admin/orgs/${id}`);
@@ -315,6 +323,19 @@ export default function OrgDetailPage() {
               </span>
             ))}
           </div>
+
+          {/* Twilio webhook URLs — for manually provisioned numbers (numbers
+              assigned in-app are wired automatically). Deliberately staff-only:
+              moved off tenant Settings (Customer Zero feedback). */}
+          {webhookUrls && (
+            <div style={{ marginTop: "0.75rem", fontSize: "0.8rem" }}>
+              <strong>Twilio webhook URLs</strong> (manual number setup):
+              <div className="pa-mono" style={{ marginTop: "0.25rem" }}>
+                SMS/WhatsApp: {webhookUrls.sms}
+              </div>
+              <div className="pa-mono">Voice: {webhookUrls.voice}</div>
+            </div>
+          )}
 
           <div className="pa-card-actions">
             {org.approval_status === "pending" && isAdmin && (
