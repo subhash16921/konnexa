@@ -123,6 +123,13 @@ class OrgRead(BaseModel):
     seat_limit: int
     is_active: bool
     twilio_status: str
+    # After-hours auto-reply (ID-37) — hours are minutes-of-day in the org's
+    # timezone; business_days holds ISO weekday digits (Mon=1 … Sun=7).
+    auto_reply_enabled: bool = False
+    business_hours_start: int = 540
+    business_hours_end: int = 1140
+    business_days: str = "123456"
+    auto_reply_message: str = ""
 
     model_config = {"from_attributes": True}
 
@@ -135,9 +142,17 @@ class OrgMeRead(OrgRead):
 
 
 class OrgUpdate(BaseModel):
+    """Tenant-editable org fields. seat_limit is deliberately ABSENT — seats are
+    billing policy, set only by platform staff via the internal orgs PATCH;
+    tenant-writable seats would let any org raise its own cap for free."""
+
     name: str | None = Field(default=None, min_length=1, max_length=180)
     timezone: str | None = Field(default=None, max_length=80)
-    seat_limit: int | None = Field(default=None, ge=1, le=500)
+    auto_reply_enabled: bool | None = None
+    business_hours_start: int | None = Field(default=None, ge=0, le=1439)
+    business_hours_end: int | None = Field(default=None, ge=0, le=1439)
+    business_days: str | None = Field(default=None, pattern=r"^[1-7]{0,7}$")
+    auto_reply_message: str | None = Field(default=None, max_length=1000)
 
 
 class BulkInviteRow(BaseModel):

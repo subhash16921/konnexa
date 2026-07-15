@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
+import { notify, playRingBurst } from "@/lib/notifications";
+
 interface PendingDial {
   number: string;
   contactName?: string;
@@ -42,6 +44,9 @@ export function SoftphoneProvider({ children }: { children: React.ReactNode }) {
         };
         if (call.direction === "inbound" && call.status === "ringing") {
           setInboundCallId(call.id);
+          // Agents miss calls when the tab is backgrounded — ring + notify.
+          playRingBurst();
+          notify("Incoming call", "A caller is ringing in Konnexa — click to answer.", call.id);
         }
       } catch {
         // ignore keepalive / malformed frames

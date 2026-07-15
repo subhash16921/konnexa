@@ -18,11 +18,12 @@ from app.db.session import SessionLocal, set_org_context, system_db_session
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.dialler import CampaignCall, CampaignSession
-from app.models.identity import Membership
+from app.models.identity import Membership, Organization
 from app.models.messaging import ChannelAccount, Conversation, Message
 from app.models.ops import WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient
 from app.schemas.webhooks import WebhookAccepted
+from app.services import auto_reply
 from app.services.dialler import (
     ACW_KEY,
     STATS_KEY,
@@ -268,6 +269,16 @@ async def twilio_messaging(request: Request) -> Response:
             )
         )
         conv.last_message_at = datetime.now(UTC)
+
+        # After-hours auto-reply (ID-37): WhatsApp only, gated + deduped inside
+        # the service, never raises — inbound ingestion must not depend on it.
+        if is_whatsapp:
+            org = db.get(Organization, org_id)
+            if org is not None:
+                auto_reply.maybe_send_after_hours_reply(
+                    db, org=org, conversation=conv, account=account, to_number=from_number
+                )
+
         db.commit()
 
     try:

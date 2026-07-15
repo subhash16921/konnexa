@@ -57,7 +57,7 @@ function combineDatetime(date: string, time: string): string | null {
 
 // ── types ──────────────────────────────────────────────────────────────────
 
-type Filters = { status: string; priority: string; assigned_to: string };
+type Filters = { status: string; priority: string; assigned_to: string; due: "" | "today" };
 type SortField = "due_at" | "priority";
 type SortDir = "asc" | "desc";
 
@@ -76,7 +76,8 @@ function FilterBar({
   onSearch: (v: string) => void;
   onChange: (f: Partial<Filters>) => void;
 }) {
-  const hasActive = filters.status || filters.priority || filters.assigned_to || search;
+  const hasActive =
+    filters.status || filters.priority || filters.assigned_to || filters.due || search;
   const sel =
     "rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring";
   return (
@@ -120,9 +121,20 @@ function FilterBar({
           </option>
         ))}
       </select>
+      <button
+        onClick={() => onChange({ due: filters.due === "today" ? "" : "today" })}
+        className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+          filters.due === "today"
+            ? "border-primary bg-primary/10 text-primary"
+            : "border-input text-muted-foreground hover:text-foreground"
+        }`}
+        aria-pressed={filters.due === "today"}
+      >
+        Due today + overdue
+      </button>
       {hasActive && (
         <button
-          onClick={() => { onChange({ status: "", priority: "", assigned_to: "" }); onSearch(""); }}
+          onClick={() => { onChange({ status: "", priority: "", assigned_to: "", due: "" }); onSearch(""); }}
           className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
         >
           <X className="h-3 w-3" /> Clear
@@ -419,11 +431,13 @@ export function TasksClient({
   initialCursor = null,
   members,
   contacts,
+  initialDue = "",
 }: {
   initialTasks: Task[];
   initialCursor?: string | null;
   members: Member[];
   contacts: Contact[];
+  initialDue?: "" | "today";
 }) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [loading, setLoading] = useState(false);
@@ -432,9 +446,16 @@ export function TasksClient({
   const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
   const [loadingMore, setLoadingMore] = useState(false);
   const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<Filters>({ status: "", priority: "", assigned_to: "" });
+  const [filters, setFilters] = useState<Filters>({
+    status: "",
+    priority: "",
+    assigned_to: "",
+    due: initialDue,
+  });
+  // Overdue-first by default: agents open this page to answer "what's next?",
+  // so earliest due date (overdue) leads and undated tasks sink to the bottom.
   const [sort, setSort] = useState<{ field: SortField | null; dir: SortDir }>({
-    field: null,
+    field: "due_at",
     dir: "asc",
   });
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -448,8 +469,13 @@ export function TasksClient({
 
   // Sorted + searched display list (client-side)
   const searchLower = search.toLowerCase();
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
   const displayTasks = [...tasks].filter((t) =>
     !searchLower || t.title.toLowerCase().includes(searchLower),
+  ).filter((t) =>
+    filters.due !== "today" ||
+    (t.status !== "completed" && t.due_at !== null && new Date(t.due_at) <= endOfToday),
   ).sort((a, b) => {
     if (!sort.field) return 0;
     if (sort.field === "priority") {
