@@ -2,7 +2,12 @@ import { getContacts, getMembers, getTasksPage } from "@/lib/api";
 
 import { TasksClient } from "./tasks-client";
 
-export default async function TasksPage() {
+export default async function TasksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ due?: string }>;
+}) {
+  const { due } = await searchParams;
   const [page, members, contacts] = await Promise.all([
     getTasksPage().catch(() => ({ items: [], nextCursor: null })),
     getMembers().catch(() => []),
@@ -15,6 +20,7 @@ export default async function TasksPage() {
       initialCursor={page.nextCursor}
       members={members}
       contacts={contacts}
+      initialDue={due === "today" ? "today" : ""}
     />
   );
 }

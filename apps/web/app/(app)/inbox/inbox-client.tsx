@@ -20,6 +20,7 @@ import {
 import type { Contact, Conversation, Member, Message, Task, Template } from "@/lib/api";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
 import { useKeyboard } from "@/hooks/use-keyboard";
+import { notify, playMessageChirp } from "@/lib/notifications";
 import {
   hasNoOutboundMessaging,
   isServiceMissing,
@@ -472,7 +473,12 @@ function TemplatePickerModal({
         const res = await fetch("/api/templates");
         if (res.ok) {
           const all: Template[] = await res.json();
-          setTemplates(all.filter((t) => t.kind === channelType || t.channel_type === channelType));
+          // Channel-matched templates plus "canned" quick replies (channel-agnostic).
+          setTemplates(
+            all.filter(
+              (t) => t.kind === channelType || t.channel_type === channelType || t.kind === "canned",
+            ),
+          );
         }
       } finally {
         setLoading(false);
@@ -649,6 +655,12 @@ export function InboxClient({
   const bottomRef = useRef<HTMLDivElement>(null);
   const filtersRef = useRef(filters);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Newest last_message_at seen so far — null until the first fetch settles,
+  // so the initial page load never fires a notification.
+  const lastActivityRef = useRef<number | null>(null);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkSelected, setBulkSelected] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const sseRef = useRef<EventSource | null>(null);
   const sseReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -676,7 +688,32 @@ export function InboxClient({
       qs.set("limit", String(Math.min(pagesRef.current * 50, 200)));
       const res = await fetch(`/api/conversations?${qs}`);
       if (res.ok) {
-        setConversations(await res.json());
+        const next: Conversation[] = await res.json();
+        // Chirp + notify when a conversation's last activity moved forward
+        // while the agent isn't looking — without this, a backgrounded tab
+        // means silently missed WhatsApp/SMS messages.
+        const prev = lastActivityRef.current;
+        if (prev !== null) {
+          const fresh = next.filter((c) => {
+            const t = c.last_message_at ? new Date(c.last_message_at).getTime() : 0;
+            return t > prev;
+          });
+          if (fresh.length > 0 && document.visibilityState !== "visible") {
+            playMessageChirp();
+            notify(
+              fresh.length === 1 ? "New message" : `${fresh.length} new messages`,
+              fresh.length === 1
+                ? `New activity from ${fresh[0].contact_display_name ?? "a contact"}`
+                : "New activity in your inbox",
+              "konnexa-inbox",
+            );
+          }
+        }
+        lastActivityRef.current = next.reduce(
+          (m, c) => Math.max(m, c.last_message_at ? new Date(c.last_message_at).getTime() : 0),
+          0,
+        );
+        setConversations(next);
         setNextCursor(res.headers.get("X-Next-Cursor"));
       }
     } finally {
@@ -866,6 +903,33 @@ export function InboxClient({
     }
   }
 
+  // Bulk select-and-act on the conversation list (resolve / assign many at once).
+  async function bulkPatch(patch: Record<string, unknown>) {
+    if (bulkSelected.size === 0) return;
+    setBulkBusy(true);
+    try {
+      const results = await Promise.allSettled(
+        [...bulkSelected].map((id) =>
+          fetch(`/api/conversations/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patch),
+          }).then((r) => {
+            if (!r.ok) throw new Error(String(r.status));
+          }),
+        ),
+      );
+      const failed = results.filter((r) => r.status === "rejected").length;
+      if (failed > 0) toast.error(`${failed} of ${results.length} updates failed`);
+      else toast.success(`${results.length} conversation${results.length > 1 ? "s" : ""} updated`);
+      setBulkSelected(new Set());
+      setBulkMode(false);
+      await fetchConversations(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function patchConversation(id: string, patch: Record<string, unknown>) {
     try {
       const res = await fetch(`/api/conversations/${id}`, {
@@ -932,6 +996,20 @@ export function InboxClient({
         {/* Left: conversation list */}
         <Card className="flex flex-col overflow-hidden">
           <FilterBar filters={filters} onChange={(f) => setFilters((prev) => ({ ...prev, ...f }))} />
+          <div className="flex items-center justify-between border-b px-4 py-1.5">
+            <button
+              onClick={() => {
+                setBulkMode((v) => !v);
+                setBulkSelected(new Set());
+              }}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              {bulkMode ? "Cancel selection" : "Select"}
+            </button>
+            {bulkMode && (
+              <span className="text-xs text-muted-foreground">{bulkSelected.size} selected</span>
+            )}
+          </div>
           <div className="flex-1 overflow-y-auto">
             {loadingConvs ? (
               <ConvSkeleton />
@@ -949,18 +1027,38 @@ export function InboxClient({
                     <button
                       key={conv.id}
                       onClick={() => {
+                        if (bulkMode) {
+                          setBulkSelected((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(conv.id)) next.delete(conv.id);
+                            else next.add(conv.id);
+                            return next;
+                          });
+                          return;
+                        }
                         setSelectedId(conv.id);
                         if (conv.last_message_at) {
                           setSeenAt((prev) => ({ ...prev, [conv.id]: conv.last_message_at! }));
                         }
                       }}
-                      aria-pressed={isSelected}
+                      aria-pressed={bulkMode ? bulkSelected.has(conv.id) : isSelected}
                       aria-label={name}
                       className={cn(
                         "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60",
-                        isSelected && "bg-muted",
+                        !bulkMode && isSelected && "bg-muted",
+                        bulkMode && bulkSelected.has(conv.id) && "bg-primary/5",
                       )}
                     >
+                      {bulkMode && (
+                        <input
+                          type="checkbox"
+                          readOnly
+                          checked={bulkSelected.has(conv.id)}
+                          className="mt-2.5 h-4 w-4 shrink-0 accent-primary"
+                          aria-hidden="true"
+                          tabIndex={-1}
+                        />
+                      )}
                       <span
                         aria-hidden="true"
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
@@ -1007,6 +1105,31 @@ export function InboxClient({
               </div>
             )}
           </div>
+          {bulkMode && bulkSelected.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-3 py-2">
+              <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => void bulkPatch({ status: "resolved" })}>
+                Resolve
+              </Button>
+              <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => void bulkPatch({ status: "open" })}>
+                Reopen
+              </Button>
+              <select
+                className="rounded-md border border-input bg-background px-2 py-1 text-xs"
+                disabled={bulkBusy}
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) void bulkPatch({ assigned_to_user_id: e.target.value });
+                  e.target.value = "";
+                }}
+                aria-label="Assign selected conversations"
+              >
+                <option value="" disabled>Assign to…</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.user_id}>{m.full_name}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </Card>
 
         {/* Middle: message thread */}
