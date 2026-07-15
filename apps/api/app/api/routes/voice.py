@@ -214,11 +214,30 @@ async def voice_twiml(request: Request) -> PlainTextResponse:
             if org_id_param
             else "/v1/voice/calls/status"
         )
+        # Record the call so the AI-notes pipeline has audio to work with
+        # (Story 2.2 — the dialler records; the plain softphone path never
+        # did, so no outbound softphone call could produce an AI note).
+        # Same dev gate as the dialler: unsigned local setups don't record.
+        recording_kwargs: dict = {}
+        if settings.twilio_validate_webhooks:
+            base = settings.api_base_url.rstrip("/")
+            callback = f"{base}/v1/webhooks/twilio/recording-status"
+            if org_id_param:
+                # Direct <Dial> recordings carry no conference mapping to
+                # resolve the org — embed it in the callback URL (Twilio's
+                # signature covers query params, so this is tamper-proof).
+                callback += f"?org_id={org_id_param}"
+            recording_kwargs = dict(
+                record="record-from-answer",
+                recording_status_callback=callback,
+                recording_status_callback_method="POST",
+            )
         dial = Dial(
             caller_id=caller_id,
             answer_on_bridge=True,
             action=action_url,
             method="POST",
+            **recording_kwargs,
         )
         dial.number(to_number)
         response.append(dial)

@@ -158,7 +158,6 @@ export default function SettingsPage() {
   const [assignPhoneError, setAssignPhoneError] = useState<string | null>(null);
   const [confirmRemovePhone, setConfirmRemovePhone] = useState<string | null>(null);
   const [removingPhone, setRemovingPhone] = useState(false);
-  const [copiedWebhook, setCopiedWebhook] = useState<string | null>(null);
 
   const [codes, setCodes] = useState<DispositionCode[]>([]);
   const [newCode, setNewCode] = useState("");
@@ -502,12 +501,6 @@ export default function SettingsPage() {
     navigator.clipboard.writeText(inviteLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  }
-
-  function copyWebhook(url: string) {
-    void navigator.clipboard.writeText(url);
-    setCopiedWebhook(url);
-    setTimeout(() => setCopiedWebhook(null), 2000);
   }
 
   async function handleAssignPhone(e: React.FormEvent) {
@@ -1194,36 +1187,10 @@ export default function SettingsPage() {
                 </p>
               )}
 
-              {/* Webhook URLs */}
-              {phoneNumbers && (
-                <div className="space-y-2">
-                  <p className="text-xs font-medium uppercase text-muted-foreground">
-                    Twilio webhook URLs
-                  </p>
-                  {[
-                    { label: "SMS / WhatsApp", url: phoneNumbers.sms_webhook },
-                    { label: "Voice", url: phoneNumbers.voice_webhook },
-                  ].map(({ label, url }) => (
-                    <div key={label} className="rounded-lg border bg-muted/30 p-2">
-                      <p className="mb-1 text-xs text-muted-foreground">{label}</p>
-                      <div className="flex items-center gap-2">
-                        <code className="flex-1 truncate text-xs">{url}</code>
-                        <button
-                          onClick={() => copyWebhook(url)}
-                          className="shrink-0 text-muted-foreground hover:text-foreground"
-                          aria-label="Copy webhook URL"
-                        >
-                          {copiedWebhook === url ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {/* Twilio webhook URLs intentionally NOT shown here: numbers
+                  assigned through Konnexa are wired automatically, so the
+                  URLs are staff plumbing — they live on the platform-admin
+                  org page for manual provisioning (Customer Zero feedback). */}
 
               {/* Assign form */}
               <form
