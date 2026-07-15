@@ -12,6 +12,9 @@ from app.schemas.common import Timestamped
 class ConversationCreate(BaseModel):
     contact_id: uuid.UUID
     channel_type: str = "whatsapp"
+    # Multi-number orgs: which number to send from. Omitted = the org's
+    # first active account for the channel (single-number orgs unaffected).
+    channel_account_id: uuid.UUID | None = None
     subject: str | None = Field(default=None, max_length=180)
     priority: str = "normal"
 

@@ -253,6 +253,19 @@ function NewConversationModal({
   const [channelType, setChannelType] = useState("whatsapp");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Multi-number orgs pick the sending number; single-number orgs never see it.
+  const [accounts, setAccounts] = useState<
+    { id: string; channel_type: string; phone_number: string }[]
+  >([]);
+  const [fromAccountId, setFromAccountId] = useState("");
+
+  useEffect(() => {
+    fetch("/api/numbers/accounts")
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setAccounts)
+      .catch(() => {});
+  }, []);
+  const channelAccounts = accounts.filter((a) => a.channel_type === channelType);
 
   const filtered = contacts.filter((c) =>
     c.display_name.toLowerCase().includes(search.toLowerCase()),
@@ -271,6 +284,9 @@ function NewConversationModal({
           contact_id: selectedContact.id,
           channel_type: channelType,
           subject: subject || null,
+          ...(channelAccounts.length > 1 && fromAccountId
+            ? { channel_account_id: fromAccountId }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -363,13 +379,37 @@ function NewConversationModal({
             <select
               id="nc-channel"
               value={channelType}
-              onChange={(e) => setChannelType(e.target.value)}
+              onChange={(e) => {
+                setChannelType(e.target.value);
+                setFromAccountId("");
+              }}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             >
               <option value="whatsapp">WhatsApp</option>
               <option value="sms">SMS</option>
             </select>
           </div>
+
+          {channelAccounts.length > 1 && (
+            <div className="space-y-2">
+              <label htmlFor="nc-from" className="text-sm font-medium">
+                Send from
+              </label>
+              <select
+                id="nc-from"
+                value={fromAccountId}
+                onChange={(e) => setFromAccountId(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              >
+                <option value="">Default number</option>
+                {channelAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.phone_number}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="space-y-2">
             <label htmlFor="subject" className="text-sm font-medium">
