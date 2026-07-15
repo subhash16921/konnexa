@@ -265,3 +265,62 @@ def test_list_conversations_filter_by_status(client):
     resolved_r = client.get("/v1/conversations?status=resolved", headers=ORG_HEADERS)
     assert resolved_r.status_code == 200
     assert all(c["status"] == "resolved" for c in resolved_r.json())
+
+
+# ── Duplicate-thread prevention (Customer Zero friction, 2026-07-15) ──────────
+
+
+def test_create_conversation_reuses_open_thread(client):
+    """Creating twice for the same contact+channel returns the SAME thread —
+    matches the inbound webhook's find-or-open, so a customer can never be
+    forked into parallel conversations by the New-conversation button."""
+    contact = _make_contact(client)
+    first = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_type": "whatsapp"},
+        headers=ORG_HEADERS,
+    )
+    assert first.status_code == 201
+    second = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_type": "whatsapp"},
+        headers=ORG_HEADERS,
+    )
+    assert second.status_code == 200  # reused, not created
+    assert second.json()["id"] == first.json()["id"]
+
+
+def test_create_conversation_different_channel_gets_own_thread(client):
+    contact = _make_contact(client)
+    wa = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_type": "whatsapp"},
+        headers=ORG_HEADERS,
+    ).json()
+    sms = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_type": "sms"},
+        headers=ORG_HEADERS,
+    )
+    assert sms.status_code == 201
+    assert sms.json()["id"] != wa["id"]
+    assert sms.json()["channel_type"] == "sms"  # payload channel honoured (was ignored)
+
+
+def test_create_conversation_resolved_thread_not_reused(client):
+    contact = _make_contact(client)
+    first = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_type": "whatsapp"},
+        headers=ORG_HEADERS,
+    ).json()
+    client.patch(
+        f"/v1/conversations/{first['id']}", json={"status": "resolved"}, headers=ORG_HEADERS
+    )
+    again = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_type": "whatsapp"},
+        headers=ORG_HEADERS,
+    )
+    assert again.status_code == 201  # resolved history stays closed; new thread opens
+    assert again.json()["id"] != first["id"]
