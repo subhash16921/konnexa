@@ -17,14 +17,22 @@ export async function DashboardSections() {
     getDashboardStats().catch(() => null),
   ]);
 
-  const openConversations = conversations.filter((c) => c.status === "open").length;
+  // Customer-centric counts: a person with WhatsApp + SMS threads is ONE open
+  // conversation, matching the inbox's grouped-by-contact view.
+  const openConversations = new Set(
+    conversations.filter((c) => c.status === "open").map((c) => c.contact_id),
+  ).size;
   const slaBreachMs = 24 * 60 * 60 * 1000;
   const now = Date.now();
-  const slaBreached = conversations.filter(
-    (c) =>
-      c.status === "open" &&
-      now - new Date(c.last_message_at ?? c.created_at).getTime() > slaBreachMs,
-  ).length;
+  const slaBreached = new Set(
+    conversations
+      .filter(
+        (c) =>
+          c.status === "open" &&
+          now - new Date(c.last_message_at ?? c.created_at).getTime() > slaBreachMs,
+      )
+      .map((c) => c.contact_id),
+  ).size;
   // "What needs attention now" = due today PLUS anything already overdue —
   // counting only today's date hides the most urgent bucket entirely.
   const endOfToday = new Date();
@@ -42,7 +50,10 @@ export async function DashboardSections() {
     {
       label: "Open conversations",
       value: String(openConversations),
-      change: openConversations === 0 ? "None open" : `${openConversations} active threads`,
+      change:
+        openConversations === 0
+          ? "None open"
+          : `${openConversations} customer${openConversations > 1 ? "s" : ""} waiting`,
       tone: "text-primary",
       icon: MessageSquareText,
       href: "/inbox?status=open",
@@ -81,36 +92,41 @@ export async function DashboardSections() {
     },
   ];
 
+  // One card per customer per lane — their channel threads fold together.
   const statusGroups: Record<string, string[]> = { open: [], pending: [], resolved: [] };
+  const laneContacts: Record<string, Set<string>> = {
+    open: new Set(),
+    pending: new Set(),
+    resolved: new Set(),
+  };
   for (const conv of conversations) {
     const key = conv.status in statusGroups ? conv.status : "open";
+    if (laneContacts[key].has(conv.contact_id)) continue;
+    laneContacts[key].add(conv.contact_id);
     if (statusGroups[key].length < LANE_LIMIT) {
       statusGroups[key].push(
-        conv.subject ??
-          (conv.contact_display_name
-            ? `${conv.contact_display_name} · ${conv.channel_type}`
-            : conv.id.slice(0, 8)),
+        conv.contact_display_name ?? conv.subject ?? conv.id.slice(0, 8),
       );
     }
   }
   const workflowLanes = [
     {
       title: "Open",
-      count: conversations.filter((c) => c.status === "open").length,
+      count: laneContacts.open.size,
       items: statusGroups.open,
       href: "/inbox?status=open",
       breached: slaBreached,
     },
     {
       title: "Pending",
-      count: conversations.filter((c) => c.status === "pending").length,
+      count: laneContacts.pending.size,
       items: statusGroups.pending,
       href: "/inbox?status=pending",
       breached: 0,
     },
     {
       title: "Resolved",
-      count: conversations.filter((c) => c.status === "resolved").length,
+      count: laneContacts.resolved.size,
       items: statusGroups.resolved,
       href: "/inbox?status=resolved",
       breached: 0,
