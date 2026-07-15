@@ -199,3 +199,18 @@ def test_send_failure_never_breaks_ingestion(client, db, after_hours_org, autore
         )
     ).all()
     assert len(inbound) == 1  # the customer's message still landed
+
+
+def test_2359_end_means_through_end_of_day(after_hours_org):
+    # end=1439 with an exclusive comparison excluded minute 1439 — an org set
+    # to 00:00–23:59 auto-replied nightly at 23:59 (and CI flaked in exactly
+    # that minute). 23:59 end now means "through end of day".
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    after_hours_org.business_days = "1234567"
+    after_hours_org.business_hours_start = 0
+    after_hours_org.business_hours_end = 1439
+
+    last_minute = datetime(2026, 7, 15, 23, 59, 30, tzinfo=ZoneInfo(after_hours_org.timezone))
+    assert auto_reply.is_within_business_hours(after_hours_org, now=last_minute)
