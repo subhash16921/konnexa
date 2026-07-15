@@ -307,3 +307,121 @@ def test_contact_metadata_survives_list_cache_hit(client, db, org):
         assert second[0]["metadata"]["ctwa"]["sourceid"] == "ad-1234"
     finally:
         app.dependency_overrides.pop(get_redis, None)
+
+
+# ── Message delivery-status callbacks (/twilio/status) ────────────────────────
+
+
+def _seed_outbound_message(db, org_id, *, channel_type, provider_message_id, number):
+    from app.models.crm import Contact
+    from app.models.messaging import ChannelAccount, Conversation, Message
+
+    db.add(
+        ChannelAccount(
+            organization_id=org_id,
+            channel_type=channel_type,
+            provider="twilio",
+            provider_account_id=number,
+            status="active",
+        )
+    )
+    contact = Contact(organization_id=org_id, display_name="Status Callback")
+    db.add(contact)
+    db.flush()
+    convo = Conversation(organization_id=org_id, contact_id=contact.id, channel_type=channel_type)
+    db.add(convo)
+    db.flush()
+    msg = Message(
+        organization_id=org_id,
+        conversation_id=convo.id,
+        contact_id=contact.id,
+        direction="outbound",
+        channel_type=channel_type,
+        body="hello",
+        status="queued",
+        provider_message_id=provider_message_id,
+    )
+    db.add(msg)
+    db.commit()
+    return msg
+
+
+def test_sms_status_callback_updates_message(client, db, org):
+    from sqlalchemy import select
+
+    from app.models.messaging import Message
+
+    msg = _seed_outbound_message(
+        db, org.id, channel_type="sms", provider_message_id="SM-dlr-1", number="+17624726665"
+    )
+    r = client.post(
+        "/v1/webhooks/twilio/status",
+        data={
+            "MessageSid": "SM-dlr-1",
+            "MessageStatus": "delivered",
+            "From": "+17624726665",
+            "To": "+919876543210",
+        },
+    )
+    assert r.status_code == 204
+    db.expire_all()
+    assert db.scalars(select(Message).where(Message.id == msg.id)).one().status == "delivered"
+
+
+def test_whatsapp_status_callback_strips_prefix_for_org_lookup(client, db, org, monkeypatch):
+    # WhatsApp DLRs arrive with "whatsapp:"-prefixed numbers; the org lookup
+    # matches bare E.164 in channel_accounts, so the prefix must be stripped
+    # or RLS context is never set and the update silently no-ops in prod.
+    # The test DB has no RLS, so spy on set_org_context to prove the lookup
+    # actually resolved the org.
+    from sqlalchemy import select
+
+    from app.api.routes import webhooks as webhook_routes
+    from app.models.messaging import Message
+
+    resolved_orgs = []
+    real_set_org_context = webhook_routes.set_org_context
+    monkeypatch.setattr(
+        webhook_routes,
+        "set_org_context",
+        lambda db_, org_id: (resolved_orgs.append(org_id), real_set_org_context(db_, org_id))[1],
+    )
+
+    msg = _seed_outbound_message(
+        db,
+        org.id,
+        channel_type="whatsapp",
+        provider_message_id="SM-dlr-2",
+        number="+17624726665",
+    )
+    r = client.post(
+        "/v1/webhooks/twilio/status",
+        data={
+            "MessageSid": "SM-dlr-2",
+            "MessageStatus": "undelivered",
+            "From": "whatsapp:+17624726665",
+            "To": "whatsapp:+919876543210",
+        },
+    )
+    assert r.status_code == 204
+    assert resolved_orgs == [org.id]  # prefix stripped ⇒ org lookup succeeded
+    db.expire_all()
+    assert db.scalars(select(Message).where(Message.id == msg.id)).one().status == "undelivered"
+
+
+def test_outbound_sends_request_status_callback(monkeypatch):
+    # Every send must ask Twilio for delivery receipts, or Message.status
+    # stays "queued" forever while Twilio actually delivers.
+    from unittest.mock import MagicMock
+
+    from app.services import twilio as twilio_svc
+
+    fake_client = MagicMock()
+    fake_client.messages.create.return_value = MagicMock(sid="SM-x", status="queued")
+    monkeypatch.setattr(twilio_svc, "_client", lambda: fake_client)
+
+    twilio_svc.send_sms(from_number="+15550001111", to_number="+919876543210", body="hi")
+    twilio_svc.send_whatsapp(from_number="+15550001111", to_number="+919876543210", body="hi")
+
+    for call in fake_client.messages.create.call_args_list:
+        assert call.kwargs["status_callback"].endswith("/v1/webhooks/twilio/status")
