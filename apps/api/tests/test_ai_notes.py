@@ -615,3 +615,43 @@ def test_spend_alert_threshold_zero_disables(
     _seed_mtd_spend(db, org)
     _run(url_on_call)
     assert alert_email == []  # 0 = off switch, not alert-on-everything
+
+
+def test_recording_webhook_direct_dial_resolves_org_from_query_param(
+    client, db, recorded_call, webhook_redis, pipeline_recorder
+):
+    # Softphone <Dial> recordings have no conference/dialler Redis mapping —
+    # the org rides the callback URL (signature-covered). Without this
+    # resolution path the recording is stored raw and silently dropped.
+    response = client.post(
+        f"/v1/webhooks/twilio/recording-status?org_id={TEST_ORG_ID}",
+        data={
+            "RecordingSid": REC_SID,
+            "RecordingStatus": "completed",
+            "RecordingUrl": "https://api.twilio.com/rec/" + REC_SID,
+            "CallSid": CALL_SID,
+        },
+    )
+    assert response.status_code == 204
+
+    db.expire_all()
+    call = db.get(Call, recorded_call.id)
+    assert call.recording_sid == REC_SID
+    assert len(pipeline_recorder) == 1
+    assert pipeline_recorder[0][0] == str(recorded_call.id)
+
+
+def test_recording_webhook_garbage_org_param_is_ignored(
+    client, db, recorded_call, webhook_redis, pipeline_recorder
+):
+    response = client.post(
+        "/v1/webhooks/twilio/recording-status?org_id=not-a-uuid",
+        data={
+            "RecordingSid": REC_SID,
+            "RecordingStatus": "completed",
+            "RecordingUrl": "https://api.twilio.com/rec/" + REC_SID,
+            "CallSid": CALL_SID,
+        },
+    )
+    assert response.status_code == 204
+    assert pipeline_recorder == []
