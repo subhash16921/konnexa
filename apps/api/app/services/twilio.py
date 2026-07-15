@@ -45,6 +45,12 @@ class InitiatedCall:
     status: str
 
 
+def _message_status_callback_url() -> str:
+    """Delivery-receipt webhook so Message.status tracks Twilio's lifecycle
+    (queued → sent → delivered / undelivered / failed)."""
+    return f"{settings.api_base_url}/v1/webhooks/twilio/status"
+
+
 def send_sms(*, from_number: str, to_number: str, body: str) -> SentMessage:
     """Send an outbound SMS. Returns the Twilio message SID and initial status."""
     client = _client()
@@ -52,6 +58,7 @@ def send_sms(*, from_number: str, to_number: str, body: str) -> SentMessage:
         from_=from_number,
         to=to_number,
         body=body,
+        status_callback=_message_status_callback_url(),
     )
     return SentMessage(provider_message_id=msg.sid, status=msg.status)
 
@@ -67,6 +74,7 @@ def send_whatsapp(*, from_number: str, to_number: str, body: str) -> SentMessage
         from_=f"whatsapp:{from_number}",
         to=f"whatsapp:{to_number}",
         body=body,
+        status_callback=_message_status_callback_url(),
     )
     return SentMessage(provider_message_id=msg.sid, status=msg.status)
 
