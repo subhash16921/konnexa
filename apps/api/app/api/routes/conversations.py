@@ -344,13 +344,31 @@ def list_conversations(
 @router.post("", response_model=ConversationRead, status_code=201)
 def create_conversation(
     payload: ConversationCreate,
+    response: Response,
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Conversation:
+    # Reuse the open thread for this contact+channel — mirrors the inbound
+    # webhook's find-or-open. Without this, "New conversation" forked a
+    # customer into parallel threads and inbound replies attached to whichever
+    # one the webhook found first (Customer Zero friction, 2026-07-15).
+    existing = db.scalar(
+        select(Conversation).where(
+            Conversation.organization_id == organization_id,
+            Conversation.contact_id == payload.contact_id,
+            Conversation.channel_type == payload.channel_type,
+            Conversation.status == "open",
+        )
+    )
+    if existing:
+        response.status_code = status.HTTP_200_OK
+        return existing
+
     conversation = Conversation(
         organization_id=organization_id,
         contact_id=payload.contact_id,
+        channel_type=payload.channel_type,
         subject=payload.subject,
         priority=payload.priority,
     )
