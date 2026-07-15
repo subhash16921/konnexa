@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     # month (NFR-5); fires once per org per month.
     ai_spend_alert_inr: int = 2000
 
+    # Call recordings on Twilio are deleted after this many days (policy
+    # decision 2026-07-15: one year — QA/dispute window, DPDP-defensible).
+    recording_retention_days: int = 365
+
     # Zoho SMTP — org approval email notifications
     smtp_host: str = "smtppro.zoho.in"
     smtp_port: int = 587
