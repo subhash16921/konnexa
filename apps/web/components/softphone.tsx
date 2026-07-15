@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Call, Device } from "@twilio/voice-sdk";
-import { ChevronDown, ChevronUp, Phone } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, Phone } from "lucide-react";
 
 import { canUseVoice, isServiceMissing, useOrg } from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
@@ -63,6 +63,50 @@ export function Softphone() {
   // Organization id from the voice token — passed to Twilio as a custom param so the
   // TwiML action URL carries RLS context for the outbound call status callback.
   const orgIdRef = useRef<string | null>(null);
+
+  // Draggable position (Aircall-style grip): null = default bottom-right.
+  // Persisted per browser so the agent's chosen spot survives reloads —
+  // the widget can otherwise cover content with no way to move it.
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{ dx: number; dy: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("konnexa-softphone-pos");
+      if (!saved) return;
+      const p = JSON.parse(saved) as { x: number; y: number };
+      // A position saved on a larger screen must not strand it off-viewport.
+      if (p.x >= 0 && p.y >= 0 && p.x < window.innerWidth - 80 && p.y < window.innerHeight - 40) {
+        setPos(p);
+      }
+    } catch {
+      // Corrupt storage → default corner.
+    }
+  }, []);
+
+  function startDrag(e: React.PointerEvent<HTMLElement>) {
+    const box = (e.currentTarget.closest("[data-softphone]") as HTMLElement).getBoundingClientRect();
+    dragRef.current = { dx: e.clientX - box.left, dy: e.clientY - box.top };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function onDrag(e: React.PointerEvent<HTMLElement>) {
+    if (!dragRef.current) return;
+    const width = 288; // w-72
+    const x = Math.min(Math.max(e.clientX - dragRef.current.dx, 8), window.innerWidth - width - 8);
+    const y = Math.min(Math.max(e.clientY - dragRef.current.dy, 8), window.innerHeight - 48);
+    setPos({ x, y });
+  }
+
+  function endDrag(e: React.PointerEvent<HTMLElement>) {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    setPos((p) => {
+      if (p) localStorage.setItem("konnexa-softphone-pos", JSON.stringify(p));
+      return p;
+    });
+  }
 
   const [status, setStatus] = useState<PhoneStatus>("idle");
   const [dialNumber, setDialNumber] = useState("");
@@ -633,7 +677,13 @@ export function Softphone() {
         : AVAILABILITY_DOT[availability];
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 w-72 overflow-hidden rounded-xl border bg-card shadow-lg">
+    <div
+      data-softphone
+      className={`fixed z-50 w-72 overflow-hidden rounded-xl border bg-card shadow-lg ${
+        pos ? "" : "bottom-4 right-4"
+      }`}
+      style={pos ? { left: pos.x, top: pos.y } : undefined}
+    >
       {/* Header — always visible (presence + call status), per embedded-softphone standard */}
       <button
         onClick={() => setCollapsed(!collapsed)}
@@ -641,6 +691,20 @@ export function Softphone() {
         aria-label={collapsed ? "Expand softphone" : "Collapse softphone"}
       >
         <div className="flex min-w-0 items-center gap-2">
+          {/* Drag grip (Aircall pattern) — the widget must be movable or it
+              covers whatever happens to live in the corner. touch-none keeps
+              scrolling from hijacking the drag on touch screens. */}
+          <span
+            role="button"
+            aria-label="Move softphone"
+            onPointerDown={startDrag}
+            onPointerMove={onDrag}
+            onPointerUp={endDrag}
+            onClick={(e) => e.stopPropagation()}
+            className="-ml-1 shrink-0 cursor-move touch-none rounded p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <GripVertical className="h-4 w-4" />
+          </span>
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${headerDot}`} />
           <span className="truncate text-sm font-semibold">
             {gateActive ? "Softphone" : (activeContact ?? "Softphone")}
