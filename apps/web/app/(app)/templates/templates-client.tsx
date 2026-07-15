@@ -15,7 +15,9 @@ import type { Template } from "@/lib/api";
 // ── helpers ────────────────────────────────────────────────────────────────
 
 const LANGUAGES = ["en", "hi", "es", "fr", "pt", "ar", "id", "ms"];
-const KINDS = ["whatsapp", "sms"];
+// "canned" = internal quick reply — insertable in the inbox composer on any
+// channel; never submitted to a provider for approval.
+const KINDS = ["whatsapp", "sms", "canned"];
 
 function approvalTone(status: string): "emerald" | "rose" | "orange" {
   if (status === "approved") return "emerald";

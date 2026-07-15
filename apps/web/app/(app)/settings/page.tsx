@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { AutoReplySettings } from "@/components/auto-reply-settings";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { ActionMenu } from "@/components/ui/action-menu";
@@ -1275,6 +1276,8 @@ export default function SettingsPage() {
             canManage={currentUserRole === "owner" || currentUserRole === "admin"}
           />
 
+          <AutoReplySettings />
+
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -1284,7 +1287,9 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">
-                Notification rules coming soon — new message alerts, task reminders, and trigger workflows.
+                Browser alerts for incoming calls and new inbound messages are controlled by the
+                bell icon in the top bar — enable it once per device. Advanced rules (task
+                reminders, trigger workflows) are on the roadmap.
               </p>
             </CardContent>
           </Card>
