@@ -23,6 +23,7 @@ import type { Call, Contact, ContactChannel, Conversation, Tag, Task } from "@/l
 import { ConfirmModal } from "@/components/confirm-modal";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
 import { FollowUpButton } from "@/components/follow-up-button";
+import { useOrg } from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -71,7 +72,16 @@ function TagChip({
   );
 }
 
+// Fallback until /organizations/me resolves; orgs may define their own
+// pipeline (org.lifecycle_stages) — see useOrg().lifecycleStages.
 const LIFECYCLE_OPTIONS = ["lead", "customer", "inactive"];
+
+function useStageOptions(current?: string): string[] {
+  const { lifecycleStages } = useOrg();
+  const base = lifecycleStages.length ? lifecycleStages : LIFECYCLE_OPTIONS;
+  // A contact whose stage predates a vocabulary change must stay selectable.
+  return current && !base.includes(current) ? [...base, current] : base;
+}
 const CONSENT_OPTIONS = ["unknown", "opted_in", "opted_out"];
 
 function formatDue(isoString: string | null): string {
@@ -176,6 +186,7 @@ function FilterBar({
   tags: Tag[];
   onChange: (f: Filters) => void;
 }) {
+  const stageOptions = useStageOptions();
   const hasActive = Object.values(filters).some(Boolean);
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -187,7 +198,7 @@ function FilterBar({
         className="h-8 rounded-md border bg-background px-2 text-xs"
       >
         <option value="">All stages</option>
-        {LIFECYCLE_OPTIONS.map((o) => (
+        {stageOptions.map((o) => (
           <option key={o} value={o}>{label(o)}</option>
         ))}
       </select>
@@ -250,6 +261,7 @@ function NewContactModal({
   onClose: () => void;
   onCreated: (contact: Contact) => void;
 }) {
+  const stageOptions = useStageOptions();
   const [displayName, setDisplayName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [phone, setPhone] = useState("");
@@ -324,7 +336,7 @@ function NewContactModal({
               onChange={(e) => setLifecycle(e.target.value)}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
-              {LIFECYCLE_OPTIONS.map((o) => <option key={o} value={o}>{label(o)}</option>)}
+              {stageOptions.map((o) => <option key={o} value={o}>{label(o)}</option>)}
             </select>
           </div>
           {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
@@ -351,6 +363,7 @@ function EditContactModal({
   onClose: () => void;
   onUpdated: (contact: Contact) => void;
 }) {
+  const stageOptions = useStageOptions(contact.lifecycle_stage);
   const [displayName, setDisplayName] = useState(contact.display_name);
   const [givenName, setGivenName] = useState(contact.given_name ?? "");
   const [familyName, setFamilyName] = useState(contact.family_name ?? "");
@@ -430,7 +443,7 @@ function EditContactModal({
               onChange={(e) => setLifecycle(e.target.value)}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
-              {LIFECYCLE_OPTIONS.map((o) => <option key={o} value={o}>{label(o)}</option>)}
+              {stageOptions.map((o) => <option key={o} value={o}>{label(o)}</option>)}
             </select>
           </div>
           <div className="space-y-2">

@@ -130,6 +130,8 @@ class OrgRead(BaseModel):
     business_hours_end: int = 1140
     business_days: str = "123456"
     auto_reply_message: str = ""
+    # NULL = the platform default pipeline (lead → prospect → customer → inactive).
+    lifecycle_stages: list[str] | None = None
 
     model_config = {"from_attributes": True}
 
@@ -153,6 +155,21 @@ class OrgUpdate(BaseModel):
     business_hours_end: int | None = Field(default=None, ge=0, le=1439)
     business_days: str | None = Field(default=None, pattern=r"^[1-7]{0,7}$")
     auto_reply_message: str | None = Field(default=None, max_length=1000)
+    lifecycle_stages: list[str] | None = Field(default=None, max_length=10)
+
+    @field_validator("lifecycle_stages")
+    @classmethod
+    def _clean_stages(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        cleaned: list[str] = []
+        for stage in v:
+            slug = stage.strip().lower().replace(" ", "_")[:40]
+            if slug and slug not in cleaned:
+                cleaned.append(slug)
+        if not cleaned:
+            raise ValueError("at least one stage is required")
+        return cleaned
 
 
 class BulkInviteRow(BaseModel):

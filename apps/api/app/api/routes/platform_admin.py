@@ -249,6 +249,8 @@ class UpdateOrgRequest(BaseModel):
     seat_limit: int | None = Field(default=None, ge=1, le=1000)
     timezone: str | None = Field(default=None, max_length=80)
     dlt_entity_id: str | None = Field(default=None, max_length=40)
+    # NULL = platform default (365). Staff-set per client policy.
+    recording_retention_days: int | None = Field(default=None, ge=7, le=3650)
 
 
 class ApproveOrgRequest(BaseModel):
@@ -691,6 +693,7 @@ class OrgDetail(BaseModel):
     twilio_subaccount_sid: str | None = None
     twilio_last_error: str | None = None
     dlt_entity_id: str | None = None
+    recording_retention_days: int | None = None
     created_at: str
     member_count: int = 0
     owner_email: str | None = None
@@ -761,6 +764,7 @@ def get_org_detail(
         twilio_subaccount_sid=org.twilio_subaccount_sid,
         twilio_last_error=org.twilio_last_error,
         dlt_entity_id=org.dlt_entity_id,
+        recording_retention_days=org.recording_retention_days,
         created_at=org.created_at.isoformat(),
         member_count=member_count,
         owner_email=owner.email if owner else None,
@@ -1421,7 +1425,14 @@ def update_org(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org not found")
 
     changes: dict = {}
-    for field in ("name", "is_active", "seat_limit", "timezone", "dlt_entity_id"):
+    for field in (
+        "name",
+        "is_active",
+        "seat_limit",
+        "timezone",
+        "dlt_entity_id",
+        "recording_retention_days",
+    ):
         val = getattr(payload, field)
         if val is not None:
             setattr(org, field, val)
