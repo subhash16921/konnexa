@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -36,6 +36,11 @@ def list_audit_logs(
     db: Session = Depends(get_db),
 ) -> list[AuditLogRead]:
     _, membership = current
+    # The audit trail exposes role changes, entitlement history, and admin
+    # actions — management data, not agent workspace data (Talkdesk/Aircall
+    # agents cannot view configuration or advanced reporting).
+    if membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin or owner required")
 
     stmt = (
         select(AuditLog, User.email)

@@ -287,3 +287,74 @@ def test_twiml_outbound_no_recording_in_unsigned_dev(vclient, org):
     r = vclient.post("/v1/voice/twiml", data={"To": "+15551234567", "OrgId": str(org.id)})
     assert r.status_code == 200
     assert "record=" not in r.text
+
+
+def test_inbound_sticky_routing_prefers_last_agent(vclient, auth, db):
+    # Preferred/last-agent routing: a returning caller reaches the SAME agent
+    # they spoke with when that agent is available; otherwise the call falls
+    # back to any available agent.
+    import uuid as _uuid
+    from datetime import UTC, datetime
+
+    from app.models.identity import Membership as M
+    from app.models.identity import User as U
+    from app.models.messaging import ChannelAccount
+
+    headers, org_id, first_agent_id = auth
+    vclient.patch("/v1/voice/availability", json={"status": "available"}, headers=headers)
+
+    sticky_agent = U(email=f"sticky-{_uuid.uuid4().hex[:6]}@x.com", full_name="Sticky Agent")
+    db.add(sticky_agent)
+    db.flush()
+    sticky_membership = M(
+        organization_id=org_id,
+        user_id=sticky_agent.id,
+        role="agent",
+        status="active",
+        availability_status="available",
+    )
+    db.add(sticky_membership)
+    db.add(
+        ChannelAccount(
+            organization_id=org_id,
+            channel_type="voice",
+            provider="twilio",
+            provider_account_id="+15559998888",
+            status="active",
+        )
+    )
+    caller = "+919812345678"
+    db.add(
+        Call(
+            organization_id=org_id,
+            direction="inbound",
+            call_type="pstn",
+            status="completed",
+            from_number=caller,
+            to_number="+15559998888",
+            agent_user_id=sticky_agent.id,
+            started_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+    sid = "CA" + "5" * 32
+    r = vclient.post(
+        "/v1/voice/twiml/inbound",
+        data={"To": "+15559998888", "From": caller, "CallSid": sid},
+    )
+    assert r.status_code == 200
+    assert f"<Client>{sticky_agent.id}</Client>" in r.text
+
+    # The routed call records the agent — so the NEXT call sticks too.
+    routed = db.scalar(select(Call).where(Call.twilio_call_sid == sid))
+    assert routed.agent_user_id == sticky_agent.id
+
+    # Sticky agent goes on break → falls back to the other available agent.
+    sticky_membership.availability_status = "break"
+    db.commit()
+    r = vclient.post(
+        "/v1/voice/twiml/inbound",
+        data={"To": "+15559998888", "From": caller, "CallSid": "CA" + "6" * 32},
+    )
+    assert f"<Client>{first_agent_id}</Client>" in r.text
