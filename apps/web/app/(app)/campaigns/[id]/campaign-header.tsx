@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Campaign } from "@/lib/api";
 import { PauseResumeButton } from "./pause-resume-button";
+import { SendFromSelect } from "./send-from-select";
 
 const STATUS_TONE: Record<string, "cyan" | "emerald" | "slate" | "rose" | "orange"> = {
   active: "cyan",
@@ -38,6 +39,12 @@ export function CampaignHeader({ campaign }: { campaign: Campaign }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <SendFromSelect
+            campaignId={campaign.id}
+            campaignType={campaign.campaign_type}
+            status={campaign.status}
+            value={campaign.channel_account_id}
+          />
           <PauseResumeButton campaignId={campaign.id} status={campaign.status} />
           {campaign.campaign_type === "voice" && campaign.status === "active" && (
             <Link href={`/campaigns/${campaign.id}/dialler`}>

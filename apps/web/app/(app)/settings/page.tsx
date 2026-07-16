@@ -53,6 +53,7 @@ interface OrgData {
   name: string;
   timezone: string;
   seat_limit: number;
+  lifecycle_stages?: string[] | null;
   entitlements?: Record<string, boolean>;
 }
 
@@ -121,6 +122,7 @@ export default function SettingsPage() {
   const [orgLoadFailed, setOrgLoadFailed] = useState(false);
   const [orgName, setOrgName] = useState("");
   const [orgTimezone, setOrgTimezone] = useState("");
+  const [orgStages, setOrgStages] = useState("");
   const [orgEditing, setOrgEditing] = useState(false);
   const [orgSaving, setOrgSaving] = useState(false);
 
@@ -174,6 +176,7 @@ export default function SettingsPage() {
           setOrg(d);
           setOrgName(d.name ?? "");
           setOrgTimezone(d.timezone ?? "");
+          setOrgStages((d.lifecycle_stages ?? []).join(", "));
         } else {
           setOrgLoadFailed(true);
         }
@@ -232,7 +235,15 @@ export default function SettingsPage() {
       const res = await fetch("/api/organizations/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: orgName, timezone: orgTimezone }),
+        body: JSON.stringify({
+          name: orgName,
+          timezone: orgTimezone,
+          // Explicit null clears custom stages back to the platform default;
+          // omitting the key would silently keep the old vocabulary.
+          lifecycle_stages: orgStages.trim()
+            ? orgStages.split(",").map((x) => x.trim()).filter(Boolean)
+            : null,
+        }),
       });
       if (!res.ok) {
         const d = await res.json();
@@ -253,6 +264,7 @@ export default function SettingsPage() {
   function cancelOrgEdit() {
     setOrgName(org?.name ?? "");
     setOrgTimezone(org?.timezone ?? "");
+    setOrgStages((org?.lifecycle_stages ?? []).join(", "));
     setOrgEditing(false);
   }
 
@@ -580,7 +592,9 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Organisation</CardTitle>
-              {!orgEditing && (
+              {/* PATCH /organizations/me is owner/admin-only (ID-38) — agents
+                  previously saw the button and got a 403 only on save. */}
+              {!orgEditing && (currentUserRole === "owner" || currentUserRole === "admin") && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -616,6 +630,17 @@ export default function SettingsPage() {
                         <option key={tz} value={tz}>{tz}</option>
                       ))}
                     </select>
+                  </label>
+                  <label className="space-y-2 text-sm font-medium text-muted-foreground md:col-span-2">
+                    Pipeline stages
+                    <Input
+                      value={orgStages}
+                      onChange={(e) => setOrgStages(e.target.value)}
+                      placeholder="lead, prospect, customer, inactive"
+                    />
+                    <span className="block text-xs font-normal">
+                      Comma-separated, in pipeline order — used everywhere contacts show a stage.
+                    </span>
                   </label>
                   <div className="flex gap-2 md:col-span-2">
                     <Button type="submit" size="sm" disabled={orgSaving}>
@@ -1168,7 +1193,8 @@ export default function SettingsPage() {
                             )}
                           </div>
                         </div>
-                        {num.status !== "inactive" && (
+                        {num.status !== "inactive" &&
+                          (currentUserRole === "owner" || currentUserRole === "admin") && (
                           <button
                             onClick={() => setConfirmRemovePhone(num.phone_number)}
                             className="mt-0.5 shrink-0 text-muted-foreground hover:text-rose-600"
@@ -1192,7 +1218,9 @@ export default function SettingsPage() {
                   URLs are staff plumbing — they live on the platform-admin
                   org page for manual provisioning (Customer Zero feedback). */}
 
-              {/* Assign form */}
+              {/* Assign form — owner/admin only server-side (ID-39); don't
+                  show agents a form that can only 403. */}
+              {(currentUserRole === "owner" || currentUserRole === "admin") && (
               <form
                 onSubmit={(e) => void handleAssignPhone(e)}
                 className="space-y-3 rounded-lg border bg-muted/30 p-4"
@@ -1236,6 +1264,7 @@ export default function SettingsPage() {
                   {assigningPhone ? "Assigning…" : "Assign number"}
                 </Button>
               </form>
+              )}
             </CardContent>
           </Card>
 

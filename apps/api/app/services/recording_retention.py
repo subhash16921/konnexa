@@ -33,20 +33,24 @@ def purge_expired_recordings(retention_days: int | None = None) -> int:
     Per-org failures are logged and skipped — one org's Twilio hiccup must not
     stall every other tenant's sweep; the next daily run retries whatever is left.
     """
-    days = retention_days if retention_days is not None else settings.recording_retention_days
-    cutoff = datetime.now(UTC) - timedelta(days=days)
     purged = 0
 
     # organizations carries no org_id column and is not RLS-protected — a
     # system session can enumerate tenants; calls are then read per-org.
     with system_db_session() as db:
         org_rows = db.execute(
-            select(Organization.id, Organization.twilio_subaccount_sid).where(
-                Organization.twilio_subaccount_sid.isnot(None)
-            )
+            select(
+                Organization.id,
+                Organization.twilio_subaccount_sid,
+                Organization.recording_retention_days,
+            ).where(Organization.twilio_subaccount_sid.isnot(None))
         ).all()
 
-    for org_id, subaccount_sid in org_rows:
+    now = datetime.now(UTC)
+    for org_id, subaccount_sid, org_days in org_rows:
+        # Per-org override beats the caller's override beats the platform default.
+        days = org_days or retention_days or settings.recording_retention_days
+        cutoff = now - timedelta(days=days)
         try:
             purged += _purge_org(org_id, subaccount_sid, cutoff)
         except Exception:  # noqa: BLE001 — isolate tenants from each other

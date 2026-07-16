@@ -4,13 +4,17 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, or_, select
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
+from app.core.permissions import require_role
 from app.db.session import get_db
-from app.models.crm import Contact, ContactChannel
-from app.models.dialler import CampaignCall
+from app.models.crm import Contact, ContactChannel, ContactTag
+from app.models.dialler import CampaignCall, DNCEntry
+from app.models.messaging import ChannelAccount
 from app.models.templates import Campaign, CampaignRecipient
 from app.schemas.common import decode_cursor
 from app.schemas.templates import (
@@ -99,7 +103,25 @@ def update_campaign(
     )
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    # A send-from number must belong to THIS org and channel — never trust a
+    # raw channel_account_id (channel_accounts SELECT is unrestricted, so a
+    # foreign id would otherwise send from another tenant's number).
+    if updates.get("channel_account_id") is not None:
+        acct = db.scalar(
+            select(ChannelAccount).where(
+                ChannelAccount.id == updates["channel_account_id"],
+                ChannelAccount.organization_id == organization_id,
+                ChannelAccount.channel_type == campaign.campaign_type,
+                ChannelAccount.status == "active",
+            )
+        )
+        if acct is None:
+            raise HTTPException(
+                status_code=422,
+                detail="channel_account_id is not an active account for this campaign's channel",
+            )
+    for field, value in updates.items():
         setattr(campaign, field, value)
     db.commit()
     db.refresh(campaign)
@@ -209,3 +231,134 @@ def list_campaign_recipients(
             )
         )
     return result
+
+
+class AudienceFilter(BaseModel):
+    """Enrol contacts into a campaign by attribute filter (segments v1)."""
+
+    lifecycle_stage: str | None = None
+    source: str | None = None
+    tag_ids: list[uuid.UUID] = Field(default_factory=list)
+    preview: bool = False  # true = count only, enrol nothing
+
+
+class AudienceResult(BaseModel):
+    matched: int
+    enrolled: int
+    skipped_already_enrolled: int
+    flagged_dnc: int
+
+
+@router.post("/{campaign_id}/audience", response_model=AudienceResult)
+def enrol_audience(
+    campaign_id: uuid.UUID,
+    payload: AudienceFilter,
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
+    db: Session = Depends(get_db),
+) -> AudienceResult:
+    """Filter contacts by stage/source/tags and enrol them as recipients.
+
+    DNC-listed numbers are enrolled but flagged is_dnc — the send engine
+    skips them with a visible reason instead of silently dropping them.
+    """
+    _, membership = auth
+    organization_id = membership.organization_id
+    campaign = db.scalar(
+        select(Campaign).where(
+            Campaign.id == campaign_id, Campaign.organization_id == organization_id
+        )
+    )
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    # A finished campaign can never re-activate — enrolled rows would sit
+    # pending forever and skew stats.
+    if campaign.status in ("completed", "archived", "cancelled"):
+        raise HTTPException(
+            status_code=409, detail=f"Cannot add audience to a {campaign.status} campaign"
+        )
+    if not (payload.lifecycle_stage or payload.source or payload.tag_ids):
+        raise HTTPException(status_code=422, detail="At least one filter is required")
+
+    # Fully set-based: no Contact ORM rows are loaded and no id lists are
+    # bound, so a 100k-contact segment enrols in one INSERT…SELECT instead
+    # of timing out (and never hits Postgres's bind-parameter ceiling).
+    filters = [
+        Contact.organization_id == organization_id,
+        Contact.deleted_at.is_(None),
+        # Opted-out contacts are never bulk-messaged (consent > reach).
+        Contact.consent_status != "opted_out",
+    ]
+    if payload.lifecycle_stage:
+        filters.append(Contact.lifecycle_stage == payload.lifecycle_stage)
+    if payload.source:
+        filters.append(Contact.source == payload.source)
+    if payload.tag_ids:
+        filters.append(
+            Contact.id.in_(
+                select(ContactTag.contact_id).where(ContactTag.tag_id.in_(payload.tag_ids))
+            )
+        )
+
+    matched = db.scalar(select(func.count()).select_from(Contact).where(*filters)) or 0
+    if payload.preview:
+        return AudienceResult(
+            matched=matched, enrolled=0, skipped_already_enrolled=0, flagged_dnc=0
+        )
+
+    # is_dnc computed in-database: any of the contact's numbers on the org DNC list.
+    is_dnc_expr = (
+        select(literal(1))
+        .select_from(ContactChannel)
+        .join(
+            DNCEntry,
+            and_(
+                DNCEntry.phone == ContactChannel.channel_value,
+                DNCEntry.organization_id == organization_id,
+            ),
+        )
+        .where(ContactChannel.contact_id == Contact.id)
+        .exists()
+    )
+    source_select = select(
+        func.gen_random_uuid(),
+        literal(organization_id),
+        literal(campaign.id),
+        Contact.id,
+        literal("pending"),
+        is_dnc_expr,
+    ).where(*filters)
+
+    # ON CONFLICT DO NOTHING against uq_campaign_recipient makes enrolment
+    # race-safe AND additive-idempotent; RETURNING gives reliable counts
+    # (rowcount is driver-dependent for ON CONFLICT).
+    inserted = db.execute(
+        pg_insert(CampaignRecipient)
+        .from_select(
+            ["id", "organization_id", "campaign_id", "contact_id", "status", "is_dnc"],
+            source_select,
+        )
+        .on_conflict_do_nothing(index_elements=["campaign_id", "contact_id"])
+        .returning(CampaignRecipient.is_dnc)
+    ).all()
+    enrolled = len(inserted)
+    flagged = sum(1 for (dnc,) in inserted if dnc)
+    skipped = matched - enrolled
+
+    campaign.audience_filter = {
+        **(campaign.audience_filter or {}),
+        "last_enrolment": {
+            "lifecycle_stage": payload.lifecycle_stage,
+            "source": payload.source,
+            "tag_ids": [str(t) for t in payload.tag_ids],
+            "matched": matched,
+            "enrolled": enrolled,
+            "at": datetime.now(UTC).isoformat(),
+        },
+    }
+    db.commit()
+    return AudienceResult(
+        matched=matched,
+        enrolled=enrolled,
+        skipped_already_enrolled=skipped,
+        flagged_dnc=flagged,
+    )

@@ -15,7 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -50,6 +50,11 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     business_hours_end: Mapped[int] = mapped_column(Integer, nullable=False, default=1140)
     business_days: Mapped[str] = mapped_column(String(14), nullable=False, default="123456")
     auto_reply_message: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+
+    # NULL = platform defaults (settings.recording_retention_days / the
+    # standard lead→customer stage list).
+    recording_retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lifecycle_stages: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
     # Twilio multi-tenancy: each org gets one Twilio subaccount. Only the SID is
     # stored here; the subaccount auth_token lives in Key Vault (see

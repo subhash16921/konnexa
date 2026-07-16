@@ -119,6 +119,12 @@ class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    @property
+    def contact_display_name(self) -> str | None:
+        """Resolved contact name (set transiently by the list endpoint —
+        same pattern as Call.contact_name)."""
+        return getattr(self, "_contact_display_name", None)
+
 
 class Tag(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "tags"

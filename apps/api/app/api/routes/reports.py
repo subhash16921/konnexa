@@ -8,9 +8,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
+from app.core.permissions import require_min_role
 from app.db.session import get_db
 from app.models.calls import Call
 from app.models.crm import Task
+from app.models.identity import Membership, User
 from app.models.messaging import Conversation, Message
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -231,3 +233,130 @@ def get_summary(
         messages_sent=messages_sent,
         messages_received=messages_received,
     )
+
+
+class AgentReportRow(BaseModel):
+    user_id: str
+    full_name: str
+    calls_made: int
+    call_minutes: int
+    messages_sent: int
+    conversations_resolved: int
+    tasks_completed: int
+    tasks_open: int
+
+
+@router.get("/agents", response_model=list[AgentReportRow])
+def get_agent_report(
+    days: int = 30,
+    # Team performance is a supervisor+ view — agents/viewers must not see
+    # their peers' productivity numbers.
+    auth: tuple = Depends(require_min_role("supervisor")),
+    db: Session = Depends(get_db),
+) -> list[AgentReportRow]:
+    """Per-agent activity for the period — supervisor view (persona gap #3).
+
+    Attribution: calls by agent_user_id, conversations by assigned_to_user_id
+    at resolution time, tasks by assignee, messages by the conversation's
+    assignee (messages carry no sender id yet — documented approximation).
+    """
+    _, membership = auth
+    organization_id = membership.organization_id
+    days = max(1, min(days, 365))
+    since = datetime.now(UTC) - timedelta(days=days)
+
+    members = db.execute(
+        select(Membership.user_id, User.full_name)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.organization_id == organization_id,
+            Membership.status.in_(("active", "inactive")),
+        )
+    ).all()
+
+    calls = dict(
+        db.execute(
+            select(Call.agent_user_id, func.count())
+            .where(
+                Call.organization_id == organization_id,
+                Call.created_at >= since,
+                Call.agent_user_id.isnot(None),
+            )
+            .group_by(Call.agent_user_id)
+        ).all()
+    )
+    call_secs = dict(
+        db.execute(
+            select(Call.agent_user_id, func.coalesce(func.sum(Call.duration_seconds), 0))
+            .where(
+                Call.organization_id == organization_id,
+                Call.created_at >= since,
+                Call.agent_user_id.isnot(None),
+            )
+            .group_by(Call.agent_user_id)
+        ).all()
+    )
+    resolved = dict(
+        db.execute(
+            select(Conversation.assigned_to_user_id, func.count())
+            .where(
+                Conversation.organization_id == organization_id,
+                Conversation.status == "resolved",
+                Conversation.updated_at >= since,
+                Conversation.assigned_to_user_id.isnot(None),
+            )
+            .group_by(Conversation.assigned_to_user_id)
+        ).all()
+    )
+    msgs = dict(
+        db.execute(
+            select(Conversation.assigned_to_user_id, func.count(Message.id))
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(
+                Message.organization_id == organization_id,
+                Message.direction == "outbound",
+                Message.created_at >= since,
+                Conversation.assigned_to_user_id.isnot(None),
+            )
+            .group_by(Conversation.assigned_to_user_id)
+        ).all()
+    )
+    tasks_done = dict(
+        db.execute(
+            select(Task.assigned_to_user_id, func.count())
+            .where(
+                Task.organization_id == organization_id,
+                Task.status == "completed",
+                Task.completed_at >= since,
+                Task.assigned_to_user_id.isnot(None),
+            )
+            .group_by(Task.assigned_to_user_id)
+        ).all()
+    )
+    tasks_open = dict(
+        db.execute(
+            select(Task.assigned_to_user_id, func.count())
+            .where(
+                Task.organization_id == organization_id,
+                Task.status.in_(("open", "in_progress")),
+                Task.assigned_to_user_id.isnot(None),
+            )
+            .group_by(Task.assigned_to_user_id)
+        ).all()
+    )
+
+    rows = [
+        AgentReportRow(
+            user_id=str(uid),
+            full_name=name,
+            calls_made=calls.get(uid, 0),
+            call_minutes=round((call_secs.get(uid, 0) or 0) / 60),
+            messages_sent=msgs.get(uid, 0),
+            conversations_resolved=resolved.get(uid, 0),
+            tasks_completed=tasks_done.get(uid, 0),
+            tasks_open=tasks_open.get(uid, 0),
+        )
+        for uid, name in members
+    ]
+    rows.sort(key=lambda r: (-r.calls_made, -r.messages_sent, r.full_name))
+    return rows
