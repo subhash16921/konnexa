@@ -10,7 +10,17 @@ from datetime import UTC, datetime, timedelta
 
 import redis as redis_lib
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -45,6 +55,7 @@ from app.schemas.dialler import (
     SessionRead,
 )
 from app.schemas.templates import CampaignStatusUpdate
+from app.services import campaign_sender
 from app.services import twilio as twilio_svc
 from app.services.contact_import import (
     AliasFieldResolver,
@@ -69,7 +80,7 @@ from app.services.dialler import (
 )
 from app.services.dlt import ensure_dlt_compliant
 from app.services.entitlements import SERVICE_VOICE_OUT, ensure_entitled
-from app.workers.service_bus import schedule_dialler_retry
+from app.workers.service_bus import enqueue_workflow, schedule_dialler_retry
 
 router = APIRouter(tags=["dialler"])
 
@@ -615,6 +626,7 @@ def update_session(
 def update_campaign_status(
     campaign_id: uuid.UUID,
     payload: CampaignStatusUpdate,
+    background_tasks: BackgroundTasks,
     auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -655,7 +667,24 @@ def update_campaign_status(
 
     queued = 0
     if new_status == "active":
-        queued = load_campaign_queue(db, r, campaign.id, campaign.organization_id)
+        if campaign.campaign_type == "voice":
+            queued = load_campaign_queue(db, r, campaign.id, campaign.organization_id)
+        else:
+            # Message campaigns (V1 workflow #5): dispatch runs in the worker.
+            payload = {
+                "type": "campaign_send",
+                "campaign_id": str(campaign.id),
+                "org_id": str(campaign.organization_id),
+            }
+            if settings.azure_service_bus_namespace or settings.azure_service_bus_connection_string:
+                enqueue_workflow(payload)
+            else:
+                # Dev fallback — same pattern as the AI-notes pipeline.
+                background_tasks.add_task(
+                    campaign_sender.run_campaign_send,
+                    str(campaign.id),
+                    str(campaign.organization_id),
+                )
 
     return {"status": new_status, "queue_loaded": queued}
 

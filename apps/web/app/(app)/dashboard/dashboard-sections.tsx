@@ -6,16 +6,35 @@ import { MetricCard } from "@/components/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDue, getActiveCalls, getConversations, getDashboardStats, getTasks } from "@/lib/api";
+import { formatDue, getActiveCalls, getContacts, getConversations, getDashboardStats, getNumbers, getReports, getTasks } from "@/lib/api";
+import { OnboardingChecklist } from "@/components/onboarding-checklist";
 
 const LANE_LIMIT = 10;
 
 export async function DashboardSections() {
-  const [conversations, tasks, stats] = await Promise.all([
+  const [conversations, tasks, stats, contacts, numbers, report] = await Promise.all([
     getConversations().catch(() => []),
     getTasks().catch(() => []),
     getDashboardStats().catch(() => null),
+    getContacts().catch(() => []),
+    getNumbers().catch(() => ({ items: [] })),
+    getReports(90).catch(() => null),
   ]);
+
+  const onboardingSteps = [
+    {
+      label: "Assign your phone number",
+      done: numbers.items.some((n) => n.status === "active"),
+      href: "/settings",
+    },
+    { label: "Add your first contact", done: contacts.length > 0, href: "/contacts" },
+    {
+      label: "Start a conversation",
+      done: conversations.length > 0,
+      href: "/inbox",
+    },
+    { label: "Make your first call", done: (report?.total_calls ?? 0) > 0, href: "/contacts" },
+  ];
 
   // Customer-centric counts: a person with WhatsApp + SMS threads is ONE open
   // conversation, matching the inbox's grouped-by-contact view.
@@ -151,6 +170,9 @@ export async function DashboardSections() {
 
   return (
     <>
+      <div className="mb-4">
+        <OnboardingChecklist steps={onboardingSteps} />
+      </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {metrics.map((metric) => (
           <MetricCard key={metric.label} {...metric} />

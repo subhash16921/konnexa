@@ -373,15 +373,32 @@ def create_conversation(
         response.status_code = status.HTTP_200_OK
         return existing
 
-    # Attach the org's active sending account for this channel (mirrors the
-    # webhook path) so outbound dispatch knows which number to send from.
-    account = db.scalar(
-        select(ChannelAccount).where(
-            ChannelAccount.organization_id == organization_id,
-            ChannelAccount.channel_type == payload.channel_type,
-            ChannelAccount.status == "active",
+    # Attach the sending account for this channel (mirrors the webhook path)
+    # so outbound dispatch knows which number to send from. Multi-number
+    # orgs may name one explicitly; it must belong to this org + channel.
+    account = None
+    if payload.channel_account_id:
+        account = db.scalar(
+            select(ChannelAccount).where(
+                ChannelAccount.id == payload.channel_account_id,
+                ChannelAccount.organization_id == organization_id,
+                ChannelAccount.channel_type == payload.channel_type,
+                ChannelAccount.status == "active",
+            )
         )
-    )
+        if account is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="channel_account_id is not an active account for this channel",
+            )
+    if account is None:
+        account = db.scalar(
+            select(ChannelAccount).where(
+                ChannelAccount.organization_id == organization_id,
+                ChannelAccount.channel_type == payload.channel_type,
+                ChannelAccount.status == "active",
+            )
+        )
     conversation = Conversation(
         organization_id=organization_id,
         contact_id=payload.contact_id,

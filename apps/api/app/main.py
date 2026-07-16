@@ -100,6 +100,7 @@ if settings.applicationinsights_connection_string:
     except Exception:  # noqa: BLE001 — never fail startup on telemetry
         logger.exception("Failed to instrument FastAPI for telemetry")
 
+limiter.enabled = settings.rate_limit_enabled
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)

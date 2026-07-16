@@ -6,6 +6,7 @@ import { TabNav } from "./tab-nav";
 import { OverviewTab } from "./overview-tab";
 import { RecipientsSection, RecipientsSkeleton } from "./recipients-section";
 import { UploadTab } from "./upload-tab";
+import { AddAudienceForm } from "./add-audience-form";
 import { DNCSection, DNCSkeleton } from "./dnc-section";
 
 function decodeJwt(token: string): { org_id?: string; sub?: string } | null {
@@ -50,9 +51,12 @@ export default async function CampaignDetailPage({
       {tab === "overview" && <OverviewTab campaign={campaign} />}
 
       {tab === "contacts" && (
-        <Suspense fallback={<RecipientsSkeleton />}>
-          <RecipientsSection campaignId={id} />
-        </Suspense>
+        <>
+          <AddAudienceForm campaignId={id} />
+          <Suspense fallback={<RecipientsSkeleton />}>
+            <RecipientsSection campaignId={id} />
+          </Suspense>
+        </>
       )}
 
       {tab === "upload" && <UploadTab campaignId={id} />}

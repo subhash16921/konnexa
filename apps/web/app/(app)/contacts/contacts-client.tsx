@@ -22,6 +22,8 @@ import {
 import type { Call, Contact, ContactChannel, Conversation, Tag, Task } from "@/lib/api";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
+import { FollowUpButton } from "@/components/follow-up-button";
+import { useOrg } from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -70,7 +72,16 @@ function TagChip({
   );
 }
 
+// Fallback until /organizations/me resolves; orgs may define their own
+// pipeline (org.lifecycle_stages) — see useOrg().lifecycleStages.
 const LIFECYCLE_OPTIONS = ["lead", "customer", "inactive"];
+
+function useStageOptions(current?: string): string[] {
+  const { lifecycleStages } = useOrg();
+  const base = lifecycleStages.length ? lifecycleStages : LIFECYCLE_OPTIONS;
+  // A contact whose stage predates a vocabulary change must stay selectable.
+  return current && !base.includes(current) ? [...base, current] : base;
+}
 const CONSENT_OPTIONS = ["unknown", "opted_in", "opted_out"];
 
 function formatDue(isoString: string | null): string {
@@ -175,6 +186,7 @@ function FilterBar({
   tags: Tag[];
   onChange: (f: Filters) => void;
 }) {
+  const stageOptions = useStageOptions();
   const hasActive = Object.values(filters).some(Boolean);
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -186,7 +198,7 @@ function FilterBar({
         className="h-8 rounded-md border bg-background px-2 text-xs"
       >
         <option value="">All stages</option>
-        {LIFECYCLE_OPTIONS.map((o) => (
+        {stageOptions.map((o) => (
           <option key={o} value={o}>{label(o)}</option>
         ))}
       </select>
@@ -249,6 +261,7 @@ function NewContactModal({
   onClose: () => void;
   onCreated: (contact: Contact) => void;
 }) {
+  const stageOptions = useStageOptions();
   const [displayName, setDisplayName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [phone, setPhone] = useState("");
@@ -323,7 +336,7 @@ function NewContactModal({
               onChange={(e) => setLifecycle(e.target.value)}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
-              {LIFECYCLE_OPTIONS.map((o) => <option key={o} value={o}>{label(o)}</option>)}
+              {stageOptions.map((o) => <option key={o} value={o}>{label(o)}</option>)}
             </select>
           </div>
           {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
@@ -350,6 +363,7 @@ function EditContactModal({
   onClose: () => void;
   onUpdated: (contact: Contact) => void;
 }) {
+  const stageOptions = useStageOptions(contact.lifecycle_stage);
   const [displayName, setDisplayName] = useState(contact.display_name);
   const [givenName, setGivenName] = useState(contact.given_name ?? "");
   const [familyName, setFamilyName] = useState(contact.family_name ?? "");
@@ -429,7 +443,7 @@ function EditContactModal({
               onChange={(e) => setLifecycle(e.target.value)}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
-              {LIFECYCLE_OPTIONS.map((o) => <option key={o} value={o}>{label(o)}</option>)}
+              {stageOptions.map((o) => <option key={o} value={o}>{label(o)}</option>)}
             </select>
           </div>
           <div className="space-y-2">
@@ -938,6 +952,7 @@ function ContactDetail({
               <MessageSquareText className="h-4 w-4" />
               {messagingLoading ? "Opening…" : "Message"}
             </Button>
+            <FollowUpButton contactId={contact.id} contactName={contact.display_name} />
             <Button variant="outline" size="sm" onClick={onEdit} aria-label="Edit contact">
               Edit
             </Button>
@@ -1492,7 +1507,25 @@ export function ContactsClient({
 
   // Debounced server-side search + filter fetch
   const fetchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Snapshot of the SSR view. While the live search+filters still equal it,
+  // the server-rendered page (which "Load more" pages from) is authoritative
+  // and must not be reset — that reset raced a fast Load-more and wiped the
+  // appended page (the CI flake). Keyed off actual change, so React
+  // StrictMode's dev double-invoke can't re-arm it.
+  const initialViewRef = useRef<string>(
+    JSON.stringify({ q: "", lifecycle_stage: "", consent_status: "", source: "", tag_id: "" }),
+  );
   useEffect(() => {
+    const currentView = JSON.stringify({
+      q: search,
+      lifecycle_stage: filters.lifecycle_stage,
+      consent_status: filters.consent_status,
+      source: filters.source,
+      tag_id: filters.tag_id,
+    });
+    if (currentView === initialViewRef.current) {
+      return; // unchanged from the SSR view — leave the initial list intact
+    }
     if (fetchRef.current) clearTimeout(fetchRef.current);
     fetchRef.current = setTimeout(async () => {
       const params = new URLSearchParams();

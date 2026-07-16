@@ -25,6 +25,21 @@ log = logging.getLogger(__name__)
 
 # (kind/channel, name, body) — the sales pack: intro, follow-up,
 # site-visit/demo confirmation, re-engagement, per channel.
+# Inbox quick replies (kind="canned") — the composer's template picker offers
+# these on every channel; sales teams expect a starter set on day one.
+_CANNED_PACK: list[tuple[str, str]] = [
+    ("Quick reply — greeting", "Hi {{name}}! Thanks for reaching out — how can I help you today?"),
+    (
+        "Quick reply — will call back",
+        "Hi {{name}}, got your message — I'll call you back shortly. "
+        "Is there a time that works best?",
+    ),
+    (
+        "Quick reply — thanks & close",
+        "Thank you {{name}}! Feel free to message us here anytime — happy to help.",
+    ),
+]
+
 _TEMPLATE_PACK: list[tuple[str, str, str]] = [
     (
         "whatsapp",
@@ -125,6 +140,20 @@ def seed_org_defaults(db: Session, org_id: uuid.UUID) -> dict[str, int]:
                     body=body,
                     variables={},
                     status="draft",
+                )
+            )
+            created["templates"] += 1
+        for name, body in _CANNED_PACK:
+            db.add(
+                Template(
+                    organization_id=org_id,
+                    name=name,
+                    kind="canned",
+                    channel_type="whatsapp",
+                    language="en",
+                    body=body,
+                    variables={},
+                    status="approved",
                 )
             )
             created["templates"] += 1

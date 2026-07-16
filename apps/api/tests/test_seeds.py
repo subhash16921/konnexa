@@ -47,10 +47,10 @@ class TestSelfServeSeeding:
         org_id = _org_id_by_slug(db, "seeded-org")
         db.expire_all()
 
-        assert _counts(db, org_id) == {"templates": 8, "dispositions": 5, "tags": 3}
+        assert _counts(db, org_id) == {"templates": 11, "dispositions": 5, "tags": 3}
 
         templates = db.scalars(select(Template).where(Template.organization_id == org_id)).all()
-        assert {t.kind for t in templates} == {"whatsapp", "sms"}
+        assert {t.kind for t in templates} == {"whatsapp", "sms", "canned"}
         # The four pack intents exist per channel.
         names = " ".join(t.name for t in templates).lower()
         for intent in ("intro", "follow-up", "confirmation", "re-engagement"):
@@ -145,4 +145,4 @@ class TestConsoleSeeding:
         assert r.status_code == 201, r.text
         org_id = uuid.UUID(r.json()["org"]["id"])
         db.expire_all()
-        assert _counts(db, org_id) == {"templates": 8, "dispositions": 5, "tags": 3}
+        assert _counts(db, org_id) == {"templates": 11, "dispositions": 5, "tags": 3}

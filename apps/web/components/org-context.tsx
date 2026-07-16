@@ -13,6 +13,8 @@ export type Entitlements = Record<string, boolean>;
 
 interface OrgContextValue {
   entitlements: Entitlements | null;
+  /** Org's pipeline vocabulary; defaults until /organizations/me resolves. */
+  lifecycleStages: string[];
   /** True once the entitlements fetch has settled (success OR failure). Lets
    * background work (e.g. softphone device init) wait for a definitive map
    * without breaking fail-open: a failed load settles with `entitlements`
@@ -22,6 +24,7 @@ interface OrgContextValue {
 
 const OrgContext = createContext<OrgContextValue>({
   entitlements: null,
+  lifecycleStages: ["lead", "prospect", "customer", "inactive"],
   entitlementsLoaded: false,
 });
 
@@ -36,17 +39,26 @@ const OUTBOUND_MESSAGING_SERVICES = ["sms:outbound", "whatsapp:outbound"] as con
 
 export function OrgProvider({ children }: { children: React.ReactNode }) {
   const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
+  const [lifecycleStages, setLifecycleStages] = useState<string[]>([
+    "lead",
+    "prospect",
+    "customer",
+    "inactive",
+  ]);
   const [entitlementsLoaded, setEntitlementsLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/organizations/me")
       .then((r) => (r.ok ? r.json() : null))
-      .then((org: { entitlements?: Entitlements } | null) => {
-        if (cancelled) return;
-        if (org?.entitlements) setEntitlements(org.entitlements);
-        setEntitlementsLoaded(true);
-      })
+      .then(
+        (org: { entitlements?: Entitlements; lifecycle_stages?: string[] | null } | null) => {
+          if (cancelled) return;
+          if (org?.entitlements) setEntitlements(org.entitlements);
+          if (org?.lifecycle_stages?.length) setLifecycleStages(org.lifecycle_stages);
+          setEntitlementsLoaded(true);
+        },
+      )
       .catch(() => {
         // Leave null — UI shows everything; the server is the enforcer.
         if (!cancelled) setEntitlementsLoaded(true);
@@ -57,7 +69,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <OrgContext.Provider value={{ entitlements, entitlementsLoaded }}>
+    <OrgContext.Provider value={{ entitlements, lifecycleStages, entitlementsLoaded }}>
       {children}
     </OrgContext.Provider>
   );
