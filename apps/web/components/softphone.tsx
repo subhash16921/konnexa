@@ -54,6 +54,15 @@ const NOT_READY_REASONS = ["Lunch", "Meeting", "Training", "Personal", "Short br
 // dial failures). 31005 arrives BOTH as a device error with err.code and as a
 // call-level ConnectionError whose code only appears in the message — mapping
 // just one path leaked raw SDK text to agents (found live, twice).
+function isNormalCallOutcome(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: number })?.code;
+  return (
+    code === 31005 || code === 31003 || message.includes("31005") ||
+    message.includes("31003") || message.includes("HANGUP")
+  );
+}
+
 function friendlyVoiceError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   const code = (err as { code?: number })?.code;
@@ -228,6 +237,15 @@ export function Softphone() {
   // Presence never controls the live call. If the agent changes state mid-call,
   // defer it (pending) and apply once the call ends — the CCaaS standard.
   // Going to Break (when idle) prompts for a Not-Ready reason code first.
+  // Call-outcome notices are transient (Genesys-style toast semantics): they
+  // dismiss themselves and never outlive the next agent action. Hard faults
+  // (status === "error") stay until Retry.
+  useEffect(() => {
+    if (!error || status === "error") return;
+    const t = setTimeout(() => setError(null), 8000);
+    return () => clearTimeout(t);
+  }, [error, status]);
+
   const handleAvailabilityClick = (s: AvailabilityStatus) => {
     const onCall =
       status === "connecting" ||
@@ -239,6 +257,7 @@ export function Softphone() {
       return;
     }
     setShowReasonPicker(false);
+    if (error && status !== "error") setError(null);
     if (s === "break") {
       setShowReasonPicker(true);
       return;
@@ -326,7 +345,7 @@ export function Softphone() {
           return;
         }
         setError(friendlyVoiceError(err));
-        setStatus("error");
+        setStatus(isNormalCallOutcome(err) ? "idle" : "error");
         stopTimer();
       });
 
@@ -914,7 +933,10 @@ export function Softphone() {
                 type="tel"
                 placeholder="+1 (555) 000-0000"
                 value={dialNumber}
-                onChange={(e) => setDialNumber(e.target.value)}
+                onChange={(e) => {
+                  setDialNumber(e.target.value);
+                  if (error && status !== "error") setError(null);
+                }}
                 disabled={status === "connecting" || outboundMissing}
                 className="font-mono"
               />
