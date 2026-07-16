@@ -71,6 +71,7 @@ export interface Call {
   disposition: string | null;
   notes: string | null;
   contact_name: string | null;
+  ai_summary: string | null;
   agent_user_id: string | null;
 }
 
