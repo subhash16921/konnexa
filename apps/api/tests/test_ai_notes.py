@@ -25,7 +25,7 @@ from app.models.identity import Organization
 from app.models.ops import WebhookEvent
 from app.services import ai_notes
 from app.services.transcription import TranscriptionError, TranscriptionResult
-from tests.conftest import ORG_HEADERS, TEST_ORG_ID
+from tests.conftest import TEST_ORG_ID
 
 CONF_SID = "CF" + "1" * 32
 CALL_SID = "CA" + "2" * 32
@@ -45,6 +45,26 @@ def webhook_redis(monkeypatch):
     r = fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(webhooks_module, "get_redis", lambda: r)
     return r
+
+
+@pytest.fixture()
+def owner_headers(db, org):
+    """Bearer token for an org owner — call-data endpoints are role-scoped now
+    and no longer accept header-only auth."""
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
+    user = User(
+        email=f"owner-{uuid.uuid4().hex[:6]}@{org.slug}.example",
+        full_name="Owner",
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=user.id, role="owner"))
+    db.commit()
+    token = create_access_token(user_id=str(user.id), org_id=str(org.id), role="owner")
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture()
@@ -418,7 +438,7 @@ def test_pipeline_skips_when_entitlement_revoked(db, url_on_call, stt_ok, llm, m
 # ---------------------------------------------------------------------------
 
 
-def test_get_ai_notes_returns_note(client, db, org, recorded_call):
+def test_get_ai_notes_returns_note(client, db, org, recorded_call, owner_headers):
     db.add(
         CallAINote(
             call_id=recorded_call.id,
@@ -433,7 +453,7 @@ def test_get_ai_notes_returns_note(client, db, org, recorded_call):
     )
     db.commit()
 
-    response = client.get(f"/v1/calls/{recorded_call.id}/ai-notes", headers=ORG_HEADERS)
+    response = client.get(f"/v1/calls/{recorded_call.id}/ai-notes", headers=owner_headers)
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "completed"
@@ -442,19 +462,19 @@ def test_get_ai_notes_returns_note(client, db, org, recorded_call):
     assert body["latency_ms"] == 8000
 
 
-def test_get_ai_notes_404_when_absent(client, recorded_call):
-    response = client.get(f"/v1/calls/{recorded_call.id}/ai-notes", headers=ORG_HEADERS)
+def test_get_ai_notes_404_when_absent(client, recorded_call, owner_headers):
+    response = client.get(f"/v1/calls/{recorded_call.id}/ai-notes", headers=owner_headers)
     assert response.status_code == 404
 
 
-def test_get_ai_notes_404_cross_org(client, db, org, recorded_call):
+def test_get_ai_notes_404_cross_org(client, db, org, recorded_call, owner_headers):
     other = Organization(id=uuid.uuid4(), name="Other", slug=f"other-{uuid.uuid4().hex[:6]}")
     db.add(other)
     db.flush()
     db.add(CallAINote(call_id=recorded_call.id, organization_id=other.id, status="completed"))
     db.commit()
 
-    response = client.get(f"/v1/calls/{recorded_call.id}/ai-notes", headers=ORG_HEADERS)
+    response = client.get(f"/v1/calls/{recorded_call.id}/ai-notes", headers=owner_headers)
     assert response.status_code == 404  # note belongs to another org
 
 
@@ -698,7 +718,7 @@ def _master_creds(monkeypatch):
 
 
 def test_stream_recording_serves_full_body_with_master_auth(
-    client, db, org, recorded_call, monkeypatch
+    client, db, org, recorded_call, monkeypatch, owner_headers
 ):
     # Softphone recordings live on the MASTER account; the endpoint must pick
     # the owning account's creds from the URL (same rule as the AI pipeline).
@@ -706,7 +726,7 @@ def test_stream_recording_serves_full_body_with_master_auth(
     _seed_recording_url(db, org, recorded_call, owner_sid=MASTER_SID)
     seen = _stub_audio(monkeypatch)
 
-    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=ORG_HEADERS)
+    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=owner_headers)
     assert response.status_code == 200
     assert response.content == b"0123456789"
     assert response.headers["content-type"].startswith("audio/mpeg")
@@ -716,7 +736,9 @@ def test_stream_recording_serves_full_body_with_master_auth(
     assert seen["url"].endswith(f"{REC_SID}.mp3")  # extensionless → .mp3
 
 
-def test_stream_recording_range_semantics(client, db, org, recorded_call, monkeypatch):
+def test_stream_recording_range_semantics(
+    client, db, org, recorded_call, monkeypatch, owner_headers
+):
     # The seek bar only works when ranges are honoured EXACTLY (RFC 7233):
     # bounded, open-ended, and suffix ranges → 206; unsatisfiable → 416.
     _master_creds(monkeypatch)
@@ -724,54 +746,68 @@ def test_stream_recording_range_semantics(client, db, org, recorded_call, monkey
     seen = _stub_audio(monkeypatch)
     url = f"/v1/calls/{recorded_call.id}/recording"
 
-    r = client.get(url, headers={**ORG_HEADERS, "Range": "bytes=2-5"})
+    r = client.get(url, headers={**owner_headers, "Range": "bytes=2-5"})
     assert (r.status_code, r.content) == (206, b"2345")
     assert r.headers["content-range"] == "bytes 2-5/10"
 
-    r = client.get(url, headers={**ORG_HEADERS, "Range": "bytes=7-"})
+    r = client.get(url, headers={**owner_headers, "Range": "bytes=7-"})
     assert (r.status_code, r.content) == (206, b"789")
     assert r.headers["content-range"] == "bytes 7-9/10"
 
-    r = client.get(url, headers={**ORG_HEADERS, "Range": "bytes=-3"})
+    r = client.get(url, headers={**owner_headers, "Range": "bytes=-3"})
     assert (r.status_code, r.content) == (206, b"789")
     assert r.headers["content-range"] == "bytes 7-9/10"
 
     # End clamped to the file size.
-    r = client.get(url, headers={**ORG_HEADERS, "Range": "bytes=8-999"})
+    r = client.get(url, headers={**owner_headers, "Range": "bytes=8-999"})
     assert (r.status_code, r.content) == (206, b"89")
 
     # Start beyond EOF / garbage → 416 with the total advertised.
-    r = client.get(url, headers={**ORG_HEADERS, "Range": "bytes=99-"})
+    r = client.get(url, headers={**owner_headers, "Range": "bytes=99-"})
     assert r.status_code == 416
     assert r.headers["content-range"] == "bytes */10"
-    r = client.get(url, headers={**ORG_HEADERS, "Range": "bytes=zz-5"})
+    r = client.get(url, headers={**owner_headers, "Range": "bytes=zz-5"})
     assert r.status_code == 416
 
     # One upstream fetch served every request above (scrub-session cache).
     assert seen["fetches"] == 1
 
 
-def test_stream_recording_404_when_no_recording(client, db, org, recorded_call):
+def test_stream_recording_404_when_no_recording(client, db, org, recorded_call, owner_headers):
     recorded_call.recording_url = None
     db.commit()
-    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=ORG_HEADERS)
+    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=owner_headers)
     assert response.status_code == 404
 
 
-def test_stream_recording_refuses_foreign_account_url(client, db, org, recorded_call, monkeypatch):
+def test_stream_recording_refuses_foreign_account_url(
+    client, db, org, recorded_call, monkeypatch, owner_headers
+):
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "twilio_account_sid", MASTER_SID)
     monkeypatch.setattr(settings, "twilio_auth_token", "master-token")
     _seed_recording_url(db, org, recorded_call, owner_sid="AC" + "f" * 32)
 
-    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=ORG_HEADERS)
+    response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=owner_headers)
     assert response.status_code == 502
 
 
 def test_calls_list_carries_ai_summary(client, db, org, recorded_call):
     # The summary rides the row — hiding it behind the Recording expander
-    # buried the most useful column (found live).
+    # buried the most useful column (found live). The call log is role-scoped
+    # now, so authenticate as an owner (header-only auth no longer suffices).
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
+    owner = User(
+        email=f"owner-sum@{org.slug}.example",
+        full_name="Owner",
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(owner)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=owner.id, role="owner"))
     db.add(
         CallAINote(
             call_id=recorded_call.id,
@@ -781,7 +817,8 @@ def test_calls_list_carries_ai_summary(client, db, org, recorded_call):
         )
     )
     db.commit()
+    token = create_access_token(user_id=str(owner.id), org_id=str(org.id), role="owner")
 
-    rows = client.get("/v1/calls", headers=ORG_HEADERS).json()
+    rows = client.get("/v1/calls", headers={"Authorization": f"Bearer {token}"}).json()
     row = next(r for r in rows if r["id"] == str(recorded_call.id))
     assert row["ai_summary"] == "Prospect asked for a callback after breakfast."
