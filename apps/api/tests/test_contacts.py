@@ -342,3 +342,35 @@ def test_live_duplicate_still_conflicts(client):
         headers=ORG_HEADERS,
     )
     assert dup.status_code == 409
+
+
+def test_contact_calls_timeline_matches_by_number(client, db, org):
+    # Softphone calls recorded without a contact_id must still appear on the
+    # contact's Activity timeline (matched via the contact's numbers).
+    from datetime import UTC, datetime
+
+    from app.models.calls import Call
+
+    from .conftest import ORG_HEADERS
+
+    contact = client.post(
+        "/v1/contacts",
+        json={"display_name": "Timeline Test", "phone_number": "+919888877777"},
+        headers=ORG_HEADERS,
+    ).json()
+    db.add(
+        Call(
+            organization_id=org.id,
+            direction="outbound",
+            call_type="webrtc",
+            status="completed",
+            to_number="+919888877777",
+            contact_id=None,  # the pre-fix softphone shape
+            started_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+    rows = client.get(f"/v1/contacts/{contact['id']}/calls", headers=ORG_HEADERS).json()
+    assert len(rows) == 1
+    assert rows[0]["to_number"] == "+919888877777"

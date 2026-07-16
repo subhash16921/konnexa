@@ -20,12 +20,12 @@ import {
   X,
 } from "lucide-react";
 
+import { GlobalSearch } from "@/components/global-search";
 import { Softphone } from "@/components/softphone";
 import { NotificationsToggle } from "@/components/notifications-toggle";
 import { hasNoMessaging, isServiceMissing, useOrg } from "@/components/org-context";
 import { SoftphoneProvider } from "@/components/softphone-context";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { UserMenu } from "@/components/user-menu";
 import { cn } from "@/lib/utils";
 
@@ -163,14 +163,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <Input
-                className="max-w-xl border-0 bg-muted shadow-none"
-                placeholder="Search contacts, conversations, calls"
-                aria-label="Global search"
-              />
-            </div>
+            <GlobalSearch />
             <NotificationsToggle />
             <UserMenu />
           </header>

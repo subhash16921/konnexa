@@ -737,7 +737,8 @@ export function InboxClient({
   });
   const [loadingConvs, setLoadingConvs] = useState(false);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(
-    initialConversations[0]?.contact_id ?? null,
+    // Deep link (?contact=<id>) — global search and screen-pop land here.
+    searchParams.get("contact") ?? initialConversations[0]?.contact_id ?? null,
   );
   // Which channel the Reply composer sends on; re-defaulted per selection.
   const [replyChannel, setReplyChannel] = useState<"whatsapp" | "sms">("whatsapp");
@@ -1419,7 +1420,7 @@ export function InboxClient({
                       aria-label="Call contact"
                       onClick={() => {
                         if (callableChannels.length === 1) {
-                          requestDial(callableChannels[0].channel_value, activeContact?.display_name);
+                          requestDial(callableChannels[0].channel_value, activeContact?.display_name, activeContact?.id);
                         } else {
                           setShowCallPicker((v) => !v);
                         }
@@ -1434,7 +1435,7 @@ export function InboxClient({
                             key={ch.id}
                             className="flex w-full flex-col px-3 py-2 text-left text-xs hover:bg-muted"
                             onClick={() => {
-                              requestDial(ch.channel_value, activeContact?.display_name);
+                              requestDial(ch.channel_value, activeContact?.display_name, activeContact?.id);
                               setShowCallPicker(false);
                             }}
                           >
