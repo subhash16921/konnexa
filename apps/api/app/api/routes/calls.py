@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import re
+import threading
+import time
 import uuid
+from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
-from starlette.background import BackgroundTask
 
 from app.api.deps import get_organization_id
 from app.db.session import get_db
@@ -122,20 +124,84 @@ def update_call_status(
     return call
 
 
+# ── Recording audio: local RFC-7233 range server ─────────────────────────────
+#
+# Browsers only draw a working seek bar when the origin honours byte ranges
+# EXACTLY (206 + Content-Range, 416 on unsatisfiable). Twilio's .mp3 media is
+# transcoded on the fly and can't be trusted with Range — forwarding it while
+# advertising Accept-Ranges broke the player (bar pinned full at 0:06/0:33).
+# So we fetch the full audio once (32 kbps mp3 ≈ 240 KB/min), cache briefly,
+# and serve ranges ourselves.
+
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+_AUDIO_CACHE: OrderedDict[str, tuple[float, bytes, str]] = OrderedDict()
+_AUDIO_CACHE_LOCK = threading.Lock()
+_AUDIO_CACHE_TTL = 900.0  # scrub-session length, not a durability promise
+_AUDIO_CACHE_MAX_ENTRIES = 8
+_AUDIO_CACHE_MAX_ENTRY_BYTES = 8 * 1024 * 1024  # don't hold hour-long calls
+
+
+def _fetch_recording_audio(url: str, sid: str, token: str) -> tuple[bytes, str]:
+    """Full recording bytes + content type, with a small TTL/LRU cache so a
+    scrubbing session doesn't re-download from Twilio on every seek."""
+    now = time.monotonic()
+    with _AUDIO_CACHE_LOCK:
+        hit = _AUDIO_CACHE.get(url)
+        if hit and now - hit[0] < _AUDIO_CACHE_TTL:
+            _AUDIO_CACHE.move_to_end(url)
+            return hit[1], hit[2]
+
+    resp = httpx.get(url, auth=(sid, token), timeout=httpx.Timeout(60.0))
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail="Provider refused the recording fetch")
+    content = resp.content
+    ctype = resp.headers.get("content-type", "audio/mpeg").split(";")[0].strip()
+
+    if len(content) <= _AUDIO_CACHE_MAX_ENTRY_BYTES:
+        with _AUDIO_CACHE_LOCK:
+            _AUDIO_CACHE[url] = (now, content, ctype)
+            _AUDIO_CACHE.move_to_end(url)
+            while len(_AUDIO_CACHE) > _AUDIO_CACHE_MAX_ENTRIES:
+                _AUDIO_CACHE.popitem(last=False)
+    return content, ctype
+
+
+def _parse_range(header: str, total: int) -> tuple[int, int] | None:
+    """Single-range bytes=a-b / a- / -n → (start, end) inclusive, or None."""
+    m = _RANGE_RE.match(header.strip())
+    if not m:
+        return None
+    start_s, end_s = m.group(1), m.group(2)
+    if start_s == "" and end_s == "":
+        return None
+    if start_s == "":  # suffix: last n bytes
+        n = int(end_s)
+        if n == 0:
+            return None
+        start = max(total - n, 0)
+        return (start, total - 1)
+    start = int(start_s)
+    if start >= total:
+        return None
+    end = min(int(end_s), total - 1) if end_s else total - 1
+    if end < start:
+        return None
+    return (start, end)
+
+
 @router.get("/{call_id}/recording")
 def stream_call_recording(
     call_id: uuid.UUID,
     request: Request,
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
-) -> StreamingResponse:
-    """Stream a call recording's audio through the platform.
+) -> Response:
+    """Serve a call recording with exact byte-range semantics.
 
     Twilio media URLs require the owning account's basic auth, so the browser
     can never play a RecordingUrl directly — this endpoint authenticates with
     the right account (master for softphone calls, subaccount for dialler)
-    and streams the bytes. Range requests and length headers pass through so
-    <audio> gets a working duration/progress bar and can seek.
+    and answers Range requests itself so <audio> gets a real seek bar.
     """
     call = db.scalar(
         select(Call).where(Call.id == call_id, Call.organization_id == organization_id)
@@ -156,36 +222,24 @@ def stream_call_recording(
     except transcription.TranscriptionError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    upstream_headers: dict[str, str] = {}
+    content, ctype = _fetch_recording_audio(str(parsed), sid, token)
+    total = len(content)
+    common = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+
     range_header = request.headers.get("range")
     if range_header:
-        upstream_headers["Range"] = range_header
+        rng = _parse_range(range_header, total)
+        if rng is None:
+            return Response(
+                status_code=416,
+                headers={**common, "Content-Range": f"bytes */{total}"},
+            )
+        start, end = rng
+        return Response(
+            content[start : end + 1],
+            status_code=206,
+            media_type=ctype,
+            headers={**common, "Content-Range": f"bytes {start}-{end}/{total}"},
+        )
 
-    # auth goes on the Client, not build_request (httpx has no auth kwarg there).
-    client = httpx.Client(timeout=httpx.Timeout(30.0), auth=(sid, token))
-    upstream = client.send(
-        client.build_request("GET", str(parsed), headers=upstream_headers), stream=True
-    )
-    if upstream.status_code not in (200, 206):
-        upstream.close()
-        client.close()
-        raise HTTPException(status_code=502, detail="Provider refused the recording fetch")
-
-    def _close() -> None:
-        upstream.close()
-        client.close()
-
-    # Without Content-Length/Range passthrough the browser can't compute a
-    # duration — the progress bar sits at zero while audio plays (found live).
-    headers = {"Cache-Control": "private, max-age=3600", "Accept-Ranges": "bytes"}
-    for h in ("content-length", "content-range"):
-        if h in upstream.headers:
-            headers[h] = upstream.headers[h]
-
-    return StreamingResponse(
-        upstream.iter_bytes(),
-        status_code=upstream.status_code,
-        media_type=upstream.headers.get("content-type", "audio/mpeg"),
-        background=BackgroundTask(_close),
-        headers=headers,
-    )
+    return Response(content, media_type=ctype, headers=common)
