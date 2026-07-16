@@ -371,6 +371,23 @@ def test_contact_calls_timeline_matches_by_number(client, db, org):
     )
     db.commit()
 
-    rows = client.get(f"/v1/contacts/{contact['id']}/calls", headers=ORG_HEADERS).json()
+    # The timeline endpoint is role-scoped now — authenticate as a real user.
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
+    owner = User(
+        email=f"owner-tl@{org.slug}.example",
+        full_name="Owner",
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(owner)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=owner.id, role="owner"))
+    db.commit()
+    token = create_access_token(user_id=str(owner.id), org_id=str(org.id), role="owner")
+
+    rows = client.get(
+        f"/v1/contacts/{contact['id']}/calls", headers={"Authorization": f"Bearer {token}"}
+    ).json()
     assert len(rows) == 1
     assert rows[0]["to_number"] == "+919888877777"

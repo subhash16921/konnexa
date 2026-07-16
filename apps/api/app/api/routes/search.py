@@ -13,11 +13,13 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_organization_id
+from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
+from app.models.identity import Membership, User
 from app.models.messaging import Conversation
+from app.services.call_visibility import own_calls_clause, sees_org_wide_calls
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -58,9 +60,11 @@ class SearchResults(BaseModel):
 @router.get("", response_model=SearchResults)
 def global_search(
     q: str = Query(min_length=2, max_length=100),
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SearchResults:
+    user, membership = current
+    organization_id = membership.organization_id
     like = f"%{q}%"
 
     # Contacts: by name or any channel value.
@@ -109,22 +113,25 @@ def global_search(
         )
         .scalar_subquery()
     )
-    calls = list(
-        db.scalars(
-            select(Call)
-            .where(
-                Call.organization_id == organization_id,
-                or_(
-                    Call.to_number.ilike(like),
-                    Call.from_number.ilike(like),
-                    Call.to_number.in_(matched_numbers),
-                    Call.from_number.in_(matched_numbers),
-                ),
-            )
-            .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
-            .limit(_SECTION_LIMIT)
+    calls_stmt = (
+        select(Call)
+        .where(
+            Call.organization_id == organization_id,
+            or_(
+                Call.to_number.ilike(like),
+                Call.from_number.ilike(like),
+                Call.to_number.in_(matched_numbers),
+                Call.from_number.in_(matched_numbers),
+            ),
         )
+        .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
+        .limit(_SECTION_LIMIT)
     )
+    # Same visibility rule as the call log — search must not become the ID
+    # oracle that leaks other agents' calls.
+    if not sees_org_wide_calls(membership):
+        calls_stmt = calls_stmt.where(own_calls_clause(user))
+    calls = list(db.scalars(calls_stmt))
     name_by_number: dict[str, str] = {}
     if calls:
         rows = db.execute(

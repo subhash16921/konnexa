@@ -18,12 +18,13 @@ from app.db.session import SessionLocal, set_org_context, system_db_session
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.dialler import CampaignCall, CampaignSession
-from app.models.identity import Membership, Organization
+from app.models.identity import Organization
 from app.models.messaging import ChannelAccount, Conversation, Message
 from app.models.ops import WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient
 from app.schemas.webhooks import WebhookAccepted
 from app.services import auto_reply
+from app.services.call_routing import pick_inbound_agent
 from app.services.dialler import (
     ACW_KEY,
     STATS_KEY,
@@ -362,6 +363,12 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
             contact = _find_or_create_contact(
                 db, organization_id=org_id, channel_type="voice", channel_value=from_number
             )
+            # Pick the agent BEFORE creating the Call so the row carries
+            # attribution — this powers agent-scoped call history, per-agent
+            # reports, and sticky routing (shared with routes/voice.py).
+            membership = pick_inbound_agent(
+                db, org_id, from_number=from_number or None, caller_contact_id=contact.id
+            )
             call = Call(
                 organization_id=org_id,
                 contact_id=contact.id,
@@ -371,6 +378,7 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
                 status="ringing",
                 from_number=from_number,
                 to_number=to_number,
+                agent_user_id=membership.user_id if membership else None,
                 twilio_call_sid=call_sid,
                 started_at=datetime.now(UTC),
             )
@@ -379,15 +387,6 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
             set_org_context(db, org_id)
             db.refresh(call)
             _publish_call_update(org_id, call)
-
-            # Find an available agent to route to
-            membership = db.scalars(
-                select(Membership).where(
-                    Membership.organization_id == org_id,
-                    Membership.status == "active",
-                    Membership.availability_status == "available",
-                )
-            ).first()
 
             response = VoiceResponse()
             if membership:
