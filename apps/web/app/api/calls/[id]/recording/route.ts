@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
-// Binary passthrough — proxyJSON would corrupt the audio bytes. Range and
-// length headers travel both ways so <audio> gets a duration bar and seeking.
+// Binary passthrough — proxyJSON would corrupt the audio bytes. The API is a
+// real RFC-7233 range server; mirror its status (200/206/416) and range
+// headers exactly or the browser's seek bar breaks.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const cookieStore = await cookies();
@@ -19,17 +20,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     },
     cache: "no-store",
   });
-  if (!res.ok || !res.body) {
-    return NextResponse.json({ error: "Recording not available" }, { status: res.status });
-  }
-  const headers: Record<string, string> = {
-    "Content-Type": res.headers.get("content-type") ?? "audio/mpeg",
-    "Cache-Control": "private, max-age=3600",
-    "Accept-Ranges": "bytes",
-  };
-  for (const h of ["content-length", "content-range"]) {
+
+  const headers: Record<string, string> = {};
+  for (const h of ["content-type", "content-length", "content-range", "accept-ranges"]) {
     const v = res.headers.get(h);
     if (v) headers[h] = v;
   }
-  return new NextResponse(res.body, { status: res.status, headers });
+  if (res.ok || res.status === 416) {
+    headers["Cache-Control"] = "private, max-age=3600";
+    return new NextResponse(res.body, { status: res.status, headers });
+  }
+  return NextResponse.json({ error: "Recording not available" }, { status: res.status });
 }
