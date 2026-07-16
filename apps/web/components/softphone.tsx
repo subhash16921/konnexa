@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Call, Device } from "@twilio/voice-sdk";
-import { ChevronDown, ChevronUp, GripVertical, Phone } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, GripVertical, Phone } from "lucide-react";
 
 import { canUseVoice, isServiceMissing, useOrg } from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
@@ -151,6 +151,8 @@ export function Softphone() {
   const [acwSeconds, setAcwSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [incomingFrom, setIncomingFrom] = useState<string | null>(null);
+  // Screen-pop: the current call's contact id, resolved from the peer number.
+  const [callContactId, setCallContactId] = useState<string | null>(null);
   const [availability, setAvailability] = useState<AvailabilityStatus>("offline");
   const [availabilityReason, setAvailabilityReason] = useState<string | null>(null);
   const [pendingAvailability, setPendingAvailability] = useState<AvailabilityStatus | null>(null);
@@ -653,6 +655,33 @@ export function Softphone() {
     error: "rose",
   };
 
+  // Resolve the live call's peer number to a contact for the screen-pop
+  // button (Genesys/Talkdesk: the agent always has one-click access to the
+  // customer record from the active interaction).
+  const peerNumber =
+    status === "incoming" || (incomingFrom && status === "in-call" && !dialNumber)
+      ? incomingFrom
+      : dialNumber || incomingFrom;
+  useEffect(() => {
+    const live = ["connecting", "ringing", "in-call", "incoming", "wrap-up"].includes(status);
+    if (!live) {
+      setCallContactId(null);
+      return;
+    }
+    if (!peerNumber) return;
+    let cancelled = false;
+    fetch(`/api/contacts?q=${encodeURIComponent(peerNumber)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: { id: string }[]) => {
+        if (!cancelled && Array.isArray(rows) && rows[0]) setCallContactId(rows[0].id);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, peerNumber]);
+
   // The header badge shows the EFFECTIVE state: the call state while on a call
   // ("On call" + timer), wrap-up while in ACW, otherwise the agent's presence —
   // never the ambiguous line-idle "Ready".
@@ -707,10 +736,12 @@ export function Softphone() {
   return (
     <div
       data-softphone
-      className={`fixed z-50 w-72 overflow-hidden rounded-xl border bg-card shadow-lg ${
+      className={`fixed z-50 flex w-72 flex-col overflow-hidden rounded-xl border bg-card shadow-lg ${
         pos ? "" : "bottom-4 right-4"
       }`}
-      style={pos ? { left: pos.x, top: pos.y } : undefined}
+      // When parked low on the screen, expansion (incoming call → wrap-up
+      // form) must scroll inside the widget, never clip below the viewport.
+      style={pos ? { left: pos.x, top: pos.y, maxHeight: `calc(100vh - ${pos.y + 8}px)` } : undefined}
     >
       {/* Header — always visible (presence + call status), per embedded-softphone
           standard. The WHOLE bar drags (6px threshold); a clean click collapses. */}
@@ -757,7 +788,7 @@ export function Softphone() {
       )}
 
       {!collapsed && !gateActive && (
-        <div className="flex flex-col gap-3 p-3">
+        <div className="flex flex-col gap-3 overflow-y-auto p-3">
           {/* Availability toggle */}
           <div className="flex gap-1.5">
             {(["available", "break", "offline"] as AvailabilityStatus[]).map((s) => (
@@ -856,6 +887,18 @@ export function Softphone() {
                 rows={2}
                 className="resize-none rounded-md border bg-background px-2 py-1.5 text-sm"
               />
+              {callContactId && (
+                <a
+                  href={`/contacts?select=${callContactId}`}
+                  target="_blank"
+                  rel="noopener"
+                  className="flex items-center justify-center gap-1.5 rounded-md border bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  aria-label="Open customer page"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  View contact
+                </a>
+              )}
               <Button onClick={() => void completeWrapUp()} className="w-full">
                 Done
               </Button>
@@ -881,6 +924,18 @@ export function Softphone() {
               Talkdesk pattern); whatever is typed pre-fills ACW on hang-up. */}
           {status === "in-call" && (
             <div className="flex flex-col gap-2">
+              {callContactId && (
+                <a
+                  href={`/contacts?select=${callContactId}`}
+                  target="_blank"
+                  rel="noopener"
+                  className="flex items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  aria-label="Open customer page"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  View contact
+                </a>
+              )}
               <textarea
                 value={acwNotes}
                 onChange={(e) => setAcwNotes(e.target.value)}
