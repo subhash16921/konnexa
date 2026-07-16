@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 import type { Call, Device } from "@twilio/voice-sdk";
 import { ChevronDown, ChevronUp, ExternalLink, GripVertical, Phone } from "lucide-react";
@@ -944,16 +945,14 @@ export function Softphone() {
                 className="resize-none rounded-md border bg-background px-2 py-1.5 text-sm"
               />
               {callContactId && (
-                <a
+                <Link
                   href={`/contacts?select=${callContactId}`}
-                  target="_blank"
-                  rel="noopener"
                   className="flex items-center justify-center gap-1.5 rounded-md border bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                   aria-label="Open customer page"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   View contact
-                </a>
+                </Link>
               )}
               <Button onClick={() => void completeWrapUp()} className="w-full">
                 Done
@@ -984,16 +983,14 @@ export function Softphone() {
           {status === "in-call" && (
             <div className="flex flex-col gap-2">
               {callContactId && (
-                <a
+                <Link
                   href={`/contacts?select=${callContactId}`}
-                  target="_blank"
-                  rel="noopener"
                   className="flex items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   aria-label="Open customer page"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   View contact
-                </a>
+                </Link>
               )}
               <textarea
                 value={acwNotes}

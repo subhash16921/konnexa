@@ -37,6 +37,7 @@ class CallRead(Timestamped):
     disposition: str | None = None
     notes: str | None = None
     contact_name: str | None = None
+    ai_summary: str | None = None
     agent_user_id: uuid.UUID | None = None
 
 

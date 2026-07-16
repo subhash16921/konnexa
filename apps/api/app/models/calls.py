@@ -66,3 +66,8 @@ class Call(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     def contact_name(self) -> str | None:
         """Resolved contact display name (set transiently by the list endpoint)."""
         return getattr(self, "_contact_name", None)
+
+    @property
+    def ai_summary(self) -> str | None:
+        """Completed AI note summary (set transiently by the list endpoint)."""
+        return getattr(self, "_ai_summary", None)
