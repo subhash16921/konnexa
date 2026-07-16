@@ -4,7 +4,7 @@ import { BarChart2, MessageSquareText, Phone, CheckSquare, Send } from "lucide-r
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getReports } from "@/lib/api";
+import { getAgentReport, getReports } from "@/lib/api";
 import type { DayCount } from "@/lib/api";
 
 // ── mini bar chart (pure CSS) ─────────────────────────────────────────────────
@@ -124,7 +124,10 @@ export default async function ReportsPage({
   const { period: periodParam } = await searchParams;
   const period = Math.min(90, Math.max(7, Number(periodParam) || 30));
 
-  const r = await getReports(period).catch(() => null);
+  const [r, agents] = await Promise.all([
+    getReports(period).catch(() => null),
+    getAgentReport(period).catch(() => []),
+  ]);
 
   if (!r) {
     return (
@@ -315,6 +318,43 @@ export default async function ReportsPage({
           </CardContent>
         </Card>
       </div>
+
+      {/* Per-agent activity (supervisor view) */}
+      {agents.length > 0 && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>Team activity</CardTitle>
+          </CardHeader>
+          <CardContent className="overflow-x-auto p-0">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Agent</th>
+                  <th className="px-4 py-3 font-medium">Calls</th>
+                  <th className="px-4 py-3 font-medium">Talk time</th>
+                  <th className="px-4 py-3 font-medium">Messages sent</th>
+                  <th className="px-4 py-3 font-medium">Resolved</th>
+                  <th className="px-4 py-3 font-medium">Tasks done</th>
+                  <th className="px-4 py-3 font-medium">Tasks open</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {agents.map((a) => (
+                  <tr key={a.user_id}>
+                    <td className="px-4 py-3 font-medium">{a.full_name}</td>
+                    <td className="px-4 py-3">{a.calls_made}</td>
+                    <td className="px-4 py-3">{a.call_minutes} min</td>
+                    <td className="px-4 py-3">{a.messages_sent}</td>
+                    <td className="px-4 py-3">{a.conversations_resolved}</td>
+                    <td className="px-4 py-3">{a.tasks_completed}</td>
+                    <td className="px-4 py-3">{a.tasks_open}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }

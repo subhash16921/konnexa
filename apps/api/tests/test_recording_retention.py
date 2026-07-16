@@ -129,3 +129,19 @@ def test_purge_isolates_org_failures(db, org, monkeypatch):
     monkeypatch.setattr(recording_retention.twilio_svc, "client_for_org", _client_for_org)
 
     assert recording_retention.purge_expired_recordings() == 1
+
+
+def test_per_org_retention_override(db, org, monkeypatch):
+    # Org says 30 days; the 40-day-old recording goes even though the
+    # platform default (365) would have kept it.
+    org.twilio_subaccount_sid = SUB_SID
+    org.recording_retention_days = 30
+    db.commit()
+    old = _call(db, sid="RE" + "7" * 32, age_days=40)
+
+    fake_client = MagicMock()
+    monkeypatch.setattr(recording_retention.twilio_svc, "client_for_org", lambda sid: fake_client)
+
+    assert recording_retention.purge_expired_recordings() == 1
+    db.expire_all()
+    assert db.get(Call, old.id).recording_sid is None

@@ -80,11 +80,11 @@ test("inbox groups a customer's channel threads into one row with a merged timel
   await page.goto("/inbox");
 
   // ONE row for the two-channel customer, showing both channel badges.
-  const susheelRow = page.getByRole("button", { name: "Susheel Grouped" });
+  const susheelRow = page.getByRole("button", { name: "Susheel Grouped", exact: true });
   await expect(susheelRow).toHaveCount(1);
   await expect(susheelRow.getByText("whatsapp", { exact: true })).toBeVisible();
   await expect(susheelRow.getByText("sms", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Solo Whatsapp" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Solo Whatsapp", exact: true })).toHaveCount(1);
 
   // Merged timeline: messages from BOTH threads in one view.
   await susheelRow.click();
@@ -112,12 +112,12 @@ test("inbox groups a customer's channel threads into one row with a merged timel
 
   // Sending on a channel with no thread yet find-or-opens one — and the
   // customer still has exactly one row afterwards.
-  await page.getByRole("button", { name: "Solo Whatsapp" }).click();
+  await page.getByRole("button", { name: "Solo Whatsapp", exact: true }).click();
   await page.getByRole("group", { name: "Send via channel" }).getByText("SMS").click();
   await page.getByLabel("Message body").fill("first sms to solo");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("first sms to solo")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Solo Whatsapp" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Solo Whatsapp", exact: true })).toHaveCount(1);
 
   const soloConvs = await request
     .get(`${API}/v1/conversations?limit=50`, { headers: auth })

@@ -92,6 +92,7 @@ export interface Task {
   id: string;
   organization_id: string;
   contact_id: string | null;
+  contact_display_name: string | null;
   conversation_id: string | null;
   assigned_to_user_id: string | null;
   title: string;
@@ -390,6 +391,29 @@ export function getDNCList(orgId: string) {
 
 export function getReports(days = 30) {
   return apiFetch<ReportsSummary>(`/reports/summary?days=${days}`, false);
+}
+
+export interface AgentReportRow {
+  user_id: string;
+  full_name: string;
+  calls_made: number;
+  call_minutes: number;
+  messages_sent: number;
+  conversations_resolved: number;
+  tasks_completed: number;
+  tasks_open: number;
+}
+
+export interface PhoneNumbersList {
+  items: { phone_number: string; channel_types: string[]; status: string }[];
+}
+
+export function getNumbers() {
+  return apiFetch<PhoneNumbersList>("/numbers", false);
+}
+
+export function getAgentReport(days = 30) {
+  return apiFetch<AgentReportRow[]>(`/reports/agents?days=${days}`, false);
 }
 
 export interface DashboardStats {

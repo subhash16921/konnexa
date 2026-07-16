@@ -17,6 +17,7 @@ interface OrgDetail {
   is_active: boolean;
   seat_limit: number;
   dlt_entity_id: string | null;
+  recording_retention_days: number | null;
   approval_status: string;
   twilio_status: string;
   twilio_subaccount_sid: string | null;
@@ -96,7 +97,7 @@ export default function OrgDetailPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [edit, setEdit] = useState({ name: "", seat_limit: "10", timezone: "", is_active: true, dlt_entity_id: "" });
+  const [edit, setEdit] = useState({ name: "", seat_limit: "10", timezone: "", is_active: true, dlt_entity_id: "", recording_retention_days: "" });
   const [webhookUrls, setWebhookUrls] = useState<{ sms: string; voice: string } | null>(null);
 
   useEffect(() => {
@@ -121,6 +122,7 @@ export default function OrgDetailPage() {
       timezone: detail.timezone,
       is_active: detail.is_active,
       dlt_entity_id: detail.dlt_entity_id ?? "",
+      recording_retention_days: detail.recording_retention_days ? String(detail.recording_retention_days) : "",
     });
     const ents = await paFetch(`/api/platform-admin/orgs/${id}/entitlements`);
     if (ents.ok) setEntitlements((await ents.json()) as Entitlement[]);
@@ -198,6 +200,9 @@ export default function OrgDetailPage() {
         name: edit.name,
         seat_limit: parseInt(edit.seat_limit, 10),
         dlt_entity_id: edit.dlt_entity_id.trim() || null,
+        recording_retention_days: edit.recording_retention_days
+          ? parseInt(edit.recording_retention_days, 10)
+          : null,
         timezone: edit.timezone,
         is_active: edit.is_active,
       }),
@@ -274,6 +279,10 @@ export default function OrgDetailPage() {
               <label htmlFor="ed-dlt">DLT entity ID</label>
               <input id="ed-dlt" value={edit.dlt_entity_id} maxLength={40} placeholder="India DLT principal entity" onChange={(e) => setEdit({ ...edit, dlt_entity_id: e.target.value })} />
             </div>
+            <div className="pa-field">
+              <label htmlFor="ed-retention">Recording retention (days)</label>
+              <input id="ed-retention" type="number" min={7} max={3650} value={edit.recording_retention_days} placeholder="Platform default (365)" onChange={(e) => setEdit({ ...edit, recording_retention_days: e.target.value })} />
+            </div>
             <div className="pa-field pa-field-checkbox">
               <label htmlFor="ed-active">
                 <input id="ed-active" type="checkbox" checked={edit.is_active} onChange={(e) => setEdit({ ...edit, is_active: e.target.checked })} /> Org active
@@ -300,6 +309,7 @@ export default function OrgDetailPage() {
             <div><dt>Seats</dt><dd>{org.member_count} / {org.seat_limit}</dd></div>
             <div><dt>Timezone</dt><dd>{org.timezone}</dd></div>
             <div><dt>DLT entity</dt><dd>{org.dlt_entity_id ? <span className="pa-mono">{org.dlt_entity_id}</span> : "—"}</dd></div>
+            <div><dt>Recording retention</dt><dd>{org.recording_retention_days ? `${org.recording_retention_days} days` : "365 days (default)"}</dd></div>
           </dl>
 
           {org.twilio_last_error && (

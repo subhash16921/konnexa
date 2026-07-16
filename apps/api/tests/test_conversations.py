@@ -437,3 +437,60 @@ def test_cursor_page_does_not_poison_default_list_cache(client, db):
         assert len(client.get("/v1/conversations", headers=ORG_HEADERS).json()) == 3
     finally:
         client.app.dependency_overrides.pop(route_get_redis, None)
+
+
+def test_create_conversation_with_explicit_sending_account(client, db, org):
+    # Multi-number orgs pick the number a new thread sends from.
+    from app.models.messaging import ChannelAccount
+
+    a1 = ChannelAccount(
+        organization_id=org.id,
+        channel_type="whatsapp",
+        provider="twilio",
+        provider_account_id="+15550001111",
+        status="active",
+    )
+    a2 = ChannelAccount(
+        organization_id=org.id,
+        channel_type="whatsapp",
+        provider="twilio",
+        provider_account_id="+15550002222",
+        status="active",
+    )
+    db.add_all([a1, a2])
+    db.commit()
+
+    contact = _make_contact(client)
+    r = client.post(
+        "/v1/conversations",
+        json={"contact_id": contact["id"], "channel_account_id": str(a2.id)},
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 201, r.text
+    from app.models.messaging import Conversation
+
+    assert db.get(Conversation, uuid.UUID(r.json()["id"])).channel_account_id == a2.id
+
+    # Wrong-channel / inactive / foreign account ids are rejected, not ignored.
+    sms_acct = ChannelAccount(
+        organization_id=org.id,
+        channel_type="sms",
+        provider="twilio",
+        provider_account_id="+15550003333",
+        status="active",
+    )
+    db.add(sms_acct)
+    db.commit()
+    contact2 = client.post(
+        "/v1/contacts", json={"display_name": "Second"}, headers=ORG_HEADERS
+    ).json()
+    r = client.post(
+        "/v1/conversations",
+        json={
+            "contact_id": contact2["id"],
+            "channel_type": "whatsapp",
+            "channel_account_id": str(sms_acct.id),
+        },
+        headers=ORG_HEADERS,
+    )
+    assert r.status_code == 422

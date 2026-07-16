@@ -471,6 +471,20 @@ async def twilio_status_callback(request: Request) -> Response:
             ).first()
             if msg:
                 msg.status = message_status
+                # Campaign recipients track their message's delivery outcome —
+                # the recipients table is what a campaign owner actually watches.
+                recipient = db.scalars(
+                    select(CampaignRecipient).where(CampaignRecipient.message_id == msg.id)
+                ).first()
+                if recipient:
+                    if message_status == "delivered" and recipient.status == "sent":
+                        recipient.status = "delivered"
+                    elif message_status in ("failed", "undelivered") and recipient.status in (
+                        "sent",
+                        "delivered",
+                    ):
+                        recipient.status = "failed"
+                        recipient.last_error = f"provider: {message_status}"
                 db.commit()
                 # Nudge open inboxes so delivery ticks update without a page
                 # refresh (same channel the inbound path publishes to).

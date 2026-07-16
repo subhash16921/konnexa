@@ -25,6 +25,16 @@ interface MonitorState {
 
 export default function SupervisorDashboard() {
   const [snapshots, setSnapshots] = useState<AgentSessionSnapshot[]>([]);
+  // Agent NAMES, not UUID prefixes — supervisors think in people.
+  const [memberNames, setMemberNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    fetch("/api/members")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: { user_id: string; full_name: string }[]) =>
+        setMemberNames(Object.fromEntries(rows.map((m) => [m.user_id, m.full_name]))),
+      )
+      .catch(() => {});
+  }, []);
   const [connected, setConnected] = useState(false);
   const [monitors, setMonitors] = useState<Record<string, MonitorState>>({});
   const [error, setError] = useState<string | null>(null);
@@ -190,8 +200,8 @@ export default function SupervisorDashboard() {
                     return (
                       <tr key={snap.session_id}>
                         <td className="py-3 pr-4">
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {snap.agent_user_id.slice(0, 8)}…
+                          <span className="text-sm font-medium">
+                            {memberNames[snap.agent_user_id] ?? `${snap.agent_user_id.slice(0, 8)}…`}
                           </span>
                         </td>
                         <td className="py-3 pr-4">

@@ -9,6 +9,9 @@ export DATABASE_URL="postgresql+psycopg://postgres:postgres@${PGHOST}:5432/konne
 export INTERNAL_ADMIN_KEY="${INTERNAL_ADMIN_KEY:-e2e-internal-key}"
 export WEB_BASE_URL="http://127.0.0.1:3000"
 export ENVIRONMENT="local"
+# The suite registers 6+ orgs from one IP in <1 min — production limits
+# (5/min on register) would 429 late specs (bit CI repeatedly).
+export RATE_LIMIT_ENABLED="false"
 # Explicitly blank Twilio creds: a developer's apps/api/.env may hold real ones,
 # and an e2e org approval would otherwise provision a REAL Twilio subaccount.
 export TWILIO_ACCOUNT_SID=""

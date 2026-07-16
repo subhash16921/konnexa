@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import urllib.parse
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -142,3 +143,36 @@ def remove_number(
         row.status = "inactive"
     db.commit()
     log.info("Deactivated number %s for org %s", decoded, membership.organization_id)
+
+
+class ChannelAccountEntry(BaseModel):
+    id: uuid.UUID
+    channel_type: str
+    phone_number: str
+    status: str
+
+
+@router.get("/accounts", response_model=list[ChannelAccountEntry])
+def list_channel_accounts(
+    channel_type: str | None = None,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ChannelAccountEntry]:
+    """Active sending accounts (one per number+channel) — powers the
+    multi-number "send from" pickers on conversations and campaigns."""
+    _user, membership = current
+    stmt = select(ChannelAccount).where(
+        ChannelAccount.organization_id == membership.organization_id,
+        ChannelAccount.status == "active",
+    )
+    if channel_type:
+        stmt = stmt.where(ChannelAccount.channel_type == channel_type)
+    return [
+        ChannelAccountEntry(
+            id=row.id,
+            channel_type=row.channel_type,
+            phone_number=row.provider_account_id,
+            status=row.status,
+        )
+        for row in db.scalars(stmt)
+    ]

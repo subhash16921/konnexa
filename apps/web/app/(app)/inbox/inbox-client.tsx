@@ -19,6 +19,7 @@ import {
 
 import type { Contact, Conversation, Member, Message, Task, Template } from "@/lib/api";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
+import { FollowUpButton } from "@/components/follow-up-button";
 import { useKeyboard } from "@/hooks/use-keyboard";
 import { notify, playMessageChirp } from "@/lib/notifications";
 import {
@@ -252,6 +253,19 @@ function NewConversationModal({
   const [channelType, setChannelType] = useState("whatsapp");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Multi-number orgs pick the sending number; single-number orgs never see it.
+  const [accounts, setAccounts] = useState<
+    { id: string; channel_type: string; phone_number: string }[]
+  >([]);
+  const [fromAccountId, setFromAccountId] = useState("");
+
+  useEffect(() => {
+    fetch("/api/numbers/accounts")
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setAccounts)
+      .catch(() => {});
+  }, []);
+  const channelAccounts = accounts.filter((a) => a.channel_type === channelType);
 
   const filtered = contacts.filter((c) =>
     c.display_name.toLowerCase().includes(search.toLowerCase()),
@@ -270,6 +284,9 @@ function NewConversationModal({
           contact_id: selectedContact.id,
           channel_type: channelType,
           subject: subject || null,
+          ...(channelAccounts.length > 1 && fromAccountId
+            ? { channel_account_id: fromAccountId }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -362,13 +379,37 @@ function NewConversationModal({
             <select
               id="nc-channel"
               value={channelType}
-              onChange={(e) => setChannelType(e.target.value)}
+              onChange={(e) => {
+                setChannelType(e.target.value);
+                setFromAccountId("");
+              }}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             >
               <option value="whatsapp">WhatsApp</option>
               <option value="sms">SMS</option>
             </select>
           </div>
+
+          {channelAccounts.length > 1 && (
+            <div className="space-y-2">
+              <label htmlFor="nc-from" className="text-sm font-medium">
+                Send from
+              </label>
+              <select
+                id="nc-from"
+                value={fromAccountId}
+                onChange={(e) => setFromAccountId(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              >
+                <option value="">Default number</option>
+                {channelAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.phone_number}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="space-y-2">
             <label htmlFor="subject" className="text-sm font-medium">
@@ -809,6 +850,11 @@ export function InboxClient({
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
     setLoadingMore(true);
+    // Bump BEFORE the fetch: an SSE/poll refresh racing this append computes
+    // its limit from pagesRef — with the old value it would REPLACE the list
+    // with page one and eat the appended rows (the CI 50-vs-51 failure).
+    const prevPages = pagesRef.current;
+    pagesRef.current = Math.min(pagesRef.current + 1, 4);
     try {
       const f = filtersRef.current;
       const qs = new URLSearchParams();
@@ -824,8 +870,12 @@ export function InboxClient({
           return [...prev, ...more.filter((c) => !seen.has(c.id))];
         });
         setNextCursor(res.headers.get("X-Next-Cursor"));
-        pagesRef.current = Math.min(pagesRef.current + 1, 4);
+      } else {
+        pagesRef.current = prevPages;
       }
+    } catch (err) {
+      pagesRef.current = prevPages;
+      throw err;
     } finally {
       setLoadingMore(false);
     }
@@ -1398,6 +1448,12 @@ export function InboxClient({
                 ) : null;
               })()}
               {selectedGroup && (
+                <FollowUpButton
+                  contactId={selectedGroup.contactId}
+                  contactName={selectedGroup.name}
+                />
+              )}
+              {selectedGroup && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -1639,12 +1695,14 @@ export function InboxClient({
                         <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                         {upgradePrompt(replyChannel)}
                       </div>
-                    ) : (
+                    ) : replyChannel === "whatsapp" ? (
+                      // 24h session window is a WhatsApp concept — showing it
+                      // on SMS was misleading (SMS has no session window).
                       <div className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
                         <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
                         24h service window
                       </div>
-                    )}
+                    ) : null}
                     {selectedGroup && !composeBlocked && (
                       <button
                         type="button"
