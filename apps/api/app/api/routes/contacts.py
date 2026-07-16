@@ -18,7 +18,7 @@ from fastapi import (
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_organization_id
+from app.api.deps import get_current_user, get_organization_id
 from app.core.cache import CONTACTS_LIST_CACHE_KEY, cache_bust, cache_get, cache_set
 from app.core.limiter import limiter
 from app.core.permissions import require_role
@@ -42,6 +42,7 @@ from app.schemas.conversations import ConversationRead
 from app.schemas.dialler import ContactUploadResult
 from app.schemas.tags import ContactTagAdd, TagRead
 from app.schemas.tasks import TaskRead
+from app.services.call_visibility import sees_org_wide_calls
 from app.services.contact_import import (
     AliasFieldResolver,
     ImportPipeline,
@@ -439,9 +440,11 @@ def delete_contact(
 def list_contact_calls(
     contact_id: uuid.UUID,
     limit: int = Query(default=50, ge=1, le=200),
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> list[Call]:
+) -> list[CallRead]:
+    user, membership = current
+    organization_id = membership.organization_id
     _assert_contact(contact_id, organization_id, db)
     # Match by contact_id OR the contact's numbers: softphone calls recorded
     # before the dial flow carried a contact id (and click-to-call from pages
@@ -483,7 +486,16 @@ def list_contact_calls(
     for c in calls:
         party = c.from_number if c.direction == "inbound" else c.to_number
         c._contact_name = name_map.get(party)
-    return calls
+    # The merged timeline stays visible to agents (core CRM), but recordings
+    # and wrap-up notes on colleagues' calls are theirs alone — redact rather
+    # than hide the row (matches the call-log scoping in routes/calls.py).
+    rows = [CallRead.model_validate(c) for c in calls]
+    if not sees_org_wide_calls(membership):
+        for row, c in zip(rows, calls, strict=True):
+            if c.agent_user_id is not None and c.agent_user_id != user.id:
+                row.recording_url = None
+                row.notes = None
+    return rows
 
 
 @router.get("/{contact_id}/tasks", response_model=list[TaskRead])
