@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
+from app.core.permissions import require_min_role
 from app.db.session import get_db
 from app.models.calls import Call
 from app.models.crm import Task
@@ -248,7 +249,9 @@ class AgentReportRow(BaseModel):
 @router.get("/agents", response_model=list[AgentReportRow])
 def get_agent_report(
     days: int = 30,
-    organization_id=Depends(get_organization_id),
+    # Team performance is a supervisor+ view — agents/viewers must not see
+    # their peers' productivity numbers.
+    auth: tuple = Depends(require_min_role("supervisor")),
     db: Session = Depends(get_db),
 ) -> list[AgentReportRow]:
     """Per-agent activity for the period — supervisor view (persona gap #3).
@@ -257,13 +260,18 @@ def get_agent_report(
     at resolution time, tasks by assignee, messages by the conversation's
     assignee (messages carry no sender id yet — documented approximation).
     """
+    _, membership = auth
+    organization_id = membership.organization_id
     days = max(1, min(days, 365))
     since = datetime.now(UTC) - timedelta(days=days)
 
     members = db.execute(
         select(Membership.user_id, User.full_name)
         .join(User, User.id == Membership.user_id)
-        .where(Membership.organization_id == organization_id, Membership.status == "active")
+        .where(
+            Membership.organization_id == organization_id,
+            Membership.status.in_(("active", "inactive")),
+        )
     ).all()
 
     calls = dict(

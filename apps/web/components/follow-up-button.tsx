@@ -17,8 +17,13 @@ const PRESETS: { label: string; due: () => Date }[] = [
     due: () => {
       const d = new Date();
       d.setHours(18, 0, 0, 0);
-      if (d.getTime() < Date.now()) d.setTime(Date.now() + 2 * 3600_000);
-      return d;
+      if (d.getTime() >= Date.now()) return d;
+      // Past 18:00 — nudge two hours out, but never spill into tomorrow
+      // (that would mislabel a "later today" task as due overnight).
+      const soon = new Date(Date.now() + 2 * 3600_000);
+      const endOfDay = new Date();
+      endOfDay.setHours(23, 59, 0, 0);
+      return soon < endOfDay ? soon : endOfDay;
     },
   },
   {

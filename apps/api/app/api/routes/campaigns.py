@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
@@ -13,6 +14,7 @@ from app.core.permissions import require_role
 from app.db.session import get_db
 from app.models.crm import Contact, ContactChannel, ContactTag
 from app.models.dialler import CampaignCall, DNCEntry
+from app.models.messaging import ChannelAccount
 from app.models.templates import Campaign, CampaignRecipient
 from app.schemas.common import decode_cursor
 from app.schemas.templates import (
@@ -101,7 +103,25 @@ def update_campaign(
     )
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    # A send-from number must belong to THIS org and channel — never trust a
+    # raw channel_account_id (channel_accounts SELECT is unrestricted, so a
+    # foreign id would otherwise send from another tenant's number).
+    if updates.get("channel_account_id") is not None:
+        acct = db.scalar(
+            select(ChannelAccount).where(
+                ChannelAccount.id == updates["channel_account_id"],
+                ChannelAccount.organization_id == organization_id,
+                ChannelAccount.channel_type == campaign.campaign_type,
+                ChannelAccount.status == "active",
+            )
+        )
+        if acct is None:
+            raise HTTPException(
+                status_code=422,
+                detail="channel_account_id is not an active account for this campaign's channel",
+            )
+    for field, value in updates.items():
         setattr(campaign, field, value)
     db.commit()
     db.refresh(campaign)
@@ -250,12 +270,20 @@ def enrol_audience(
     )
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
+    # A finished campaign can never re-activate — enrolled rows would sit
+    # pending forever and skew stats.
+    if campaign.status in ("completed", "archived", "cancelled"):
+        raise HTTPException(
+            status_code=409, detail=f"Cannot add audience to a {campaign.status} campaign"
+        )
     if not (payload.lifecycle_stage or payload.source or payload.tag_ids):
         raise HTTPException(status_code=422, detail="At least one filter is required")
 
     stmt = select(Contact).where(
         Contact.organization_id == organization_id,
         Contact.deleted_at.is_(None),
+        # Opted-out contacts are never bulk-messaged (consent > reach).
+        Contact.consent_status != "opted_out",
     )
     if payload.lifecycle_stage:
         stmt = stmt.where(Contact.lifecycle_stage == payload.lifecycle_stage)
@@ -291,26 +319,41 @@ def enrol_audience(
         for cid, value in rows:
             contact_phones.setdefault(cid, set()).add(value)
 
-    enrolled = 0
     skipped = 0
+    rows = []
     flagged = 0
     for contact in contacts:
         if contact.id in already:
             skipped += 1
             continue
         is_dnc = bool(dnc_phones & contact_phones.get(contact.id, set()))
-        db.add(
-            CampaignRecipient(
-                organization_id=organization_id,
-                campaign_id=campaign.id,
-                contact_id=contact.id,
-                status="pending",
-                is_dnc=is_dnc,
-            )
+        rows.append(
+            {
+                "organization_id": organization_id,
+                "campaign_id": campaign.id,
+                "contact_id": contact.id,
+                "status": "pending",
+                "is_dnc": is_dnc,
+            }
         )
-        enrolled += 1
         if is_dnc:
             flagged += 1
+
+    enrolled = 0
+    if rows:
+        # ON CONFLICT DO NOTHING against uq_campaign_recipient closes the
+        # read-then-insert race (double-click / concurrent enrol): a contact
+        # already enrolled by a racing request is skipped, never duplicated.
+        # RETURNING counts the actually-inserted rows reliably (rowcount is
+        # driver-dependent for ON CONFLICT).
+        inserted = db.execute(
+            pg_insert(CampaignRecipient)
+            .values(rows)
+            .on_conflict_do_nothing(index_elements=["campaign_id", "contact_id"])
+            .returning(CampaignRecipient.id)
+        ).all()
+        enrolled = len(inserted)
+    skipped += len(rows) - enrolled
 
     campaign.audience_filter = {
         **(campaign.audience_filter or {}),

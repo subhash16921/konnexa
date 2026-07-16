@@ -238,9 +238,11 @@ export default function SettingsPage() {
         body: JSON.stringify({
           name: orgName,
           timezone: orgTimezone,
-          ...(orgStages.trim()
-            ? { lifecycle_stages: orgStages.split(",").map((x) => x.trim()).filter(Boolean) }
-            : {}),
+          // Explicit null clears custom stages back to the platform default;
+          // omitting the key would silently keep the old vocabulary.
+          lifecycle_stages: orgStages.trim()
+            ? orgStages.split(",").map((x) => x.trim()).filter(Boolean)
+            : null,
         }),
       });
       if (!res.ok) {

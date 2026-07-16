@@ -87,8 +87,6 @@ def test_agent_report_attributes_activity_per_agent(client, db, org):
     from app.models.identity import Membership, User
     from app.models.messaging import Conversation, Message
 
-    from .conftest import ORG_HEADERS
-
     agent = User(email=f"agent-{_uuid.uuid4().hex[:6]}@x.com", full_name="Asha Agent")
     idle = User(email=f"idle-{_uuid.uuid4().hex[:6]}@x.com", full_name="Idle Ivan")
     db.add_all([agent, idle])
@@ -140,9 +138,22 @@ def test_agent_report_attributes_activity_per_agent(client, db, org):
             assigned_to_user_id=agent.id,
         )
     )
-    db.commit()
+    # Supervisor+ only: mint a supervisor token for the report caller.
+    from app.core.security import create_access_token, hash_password
 
-    rows = client.get("/v1/reports/agents", headers=ORG_HEADERS).json()
+    boss = User(
+        email=f"boss-{_uuid.uuid4().hex[:6]}@x.com",
+        full_name="Boss",
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(boss)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=boss.id, role="supervisor", status="active"))
+    db.commit()
+    boss_token = create_access_token(user_id=str(boss.id), org_id=str(org.id), role="supervisor")
+    boss_headers = {"Authorization": f"Bearer {boss_token}"}
+
+    rows = client.get("/v1/reports/agents", headers=boss_headers).json()
     by_name = {r["full_name"]: r for r in rows}
     asha = by_name["Asha Agent"]
     assert asha["calls_made"] == 1
@@ -152,3 +163,21 @@ def test_agent_report_attributes_activity_per_agent(client, db, org):
     assert asha["tasks_completed"] == 1
     ivan = by_name["Idle Ivan"]
     assert ivan["calls_made"] == 0 and ivan["messages_sent"] == 0
+
+
+def test_agent_report_denied_to_agents(client, db, org):
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
+    agent = User(
+        email=f"peon-{__import__('uuid').uuid4().hex[:6]}@x.com",
+        full_name="Peon",
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(agent)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=agent.id, role="agent", status="active"))
+    db.commit()
+    agent_token = create_access_token(user_id=str(agent.id), org_id=str(org.id), role="agent")
+    headers = {"Authorization": f"Bearer {agent_token}"}
+    assert client.get("/v1/reports/agents", headers=headers).status_code == 403

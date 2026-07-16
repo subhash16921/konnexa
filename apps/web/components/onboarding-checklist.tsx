@@ -14,7 +14,11 @@ export type OnboardingStep = { label: string; done: boolean; href: string };
 export function OnboardingChecklist({ steps }: { steps: OnboardingStep[] }) {
   const [dismissed, setDismissed] = useState(true);
   useEffect(() => {
-    setDismissed(localStorage.getItem("konnexa-onboarding-dismissed") === "1");
+    try {
+      setDismissed(localStorage.getItem("konnexa-onboarding-dismissed") === "1");
+    } catch {
+      setDismissed(false);
+    }
   }, []);
 
   const remaining = steps.filter((s) => !s.done).length;
@@ -30,7 +34,11 @@ export function OnboardingChecklist({ steps }: { steps: OnboardingStep[] }) {
           aria-label="Dismiss getting-started checklist"
           className="text-muted-foreground hover:text-foreground"
           onClick={() => {
-            localStorage.setItem("konnexa-onboarding-dismissed", "1");
+            try {
+              localStorage.setItem("konnexa-onboarding-dismissed", "1");
+            } catch {
+              /* storage blocked — dismiss for this session only */
+            }
             setDismissed(true);
           }}
         >

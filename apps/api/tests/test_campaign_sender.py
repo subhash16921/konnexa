@@ -349,3 +349,76 @@ def test_activation_endpoint_dispatches_whatsapp_campaign(db, monkeypatch):
     db.expire_all()
     assert db.get(Campaign, uuid.UUID(camp["id"])).status == "completed"
     assert db.query(CampaignRecipient).filter_by(campaign_id=camp["id"]).one().status == "sent"
+
+
+def test_dnc_added_after_enrolment_is_skipped_at_send(db, org, sends):
+    from app.models.dialler import DNCEntry
+
+    campaign = _seed_campaign(db, org)
+    recipient = _seed_recipient(db, org, campaign, name="Late DNC")
+    # Number is on the DNC list but the recipient row was NOT flagged at enrolment.
+    ch = db.query(ContactChannel).filter_by(contact_id=recipient.contact_id).one()
+    db.add(DNCEntry(organization_id=org.id, phone=ch.channel_value, source="agent_flag"))
+    db.commit()
+
+    _run(campaign)
+
+    assert sends == []
+    db.expire_all()
+    assert db.get(CampaignRecipient, recipient.id).status == "failed"
+    assert "do-not-contact" in db.get(CampaignRecipient, recipient.id).last_error
+
+
+def test_opted_out_contact_is_skipped(db, org, sends):
+    from app.models.crm import Contact
+
+    campaign = _seed_campaign(db, org)
+    recipient = _seed_recipient(db, org, campaign, name="Opted Out")
+    contact = db.get(Contact, recipient.contact_id)
+    contact.consent_status = "opted_out"
+    db.commit()
+
+    _run(campaign)
+
+    assert sends == []
+    db.expire_all()
+    assert db.get(CampaignRecipient, recipient.id).status == "failed"
+    assert "opted out" in db.get(CampaignRecipient, recipient.id).last_error
+
+
+def test_wrong_channel_account_falls_back_to_valid_number(db, org, sends):
+    # A campaign whose channel_account_id is an SMS account on a WhatsApp
+    # campaign must fall back to a valid WhatsApp number, not fail everyone.
+    from app.models.messaging import ChannelAccount
+
+    campaign = _seed_campaign(db, org)  # seeds a valid whatsapp account
+    sms_acct = ChannelAccount(
+        organization_id=org.id, channel_type="sms", provider="twilio",
+        provider_account_id="+15559999999", status="active",
+    )
+    db.add(sms_acct)
+    db.flush()
+    campaign.channel_account_id = sms_acct.id
+    db.commit()
+    _seed_recipient(db, org, campaign, name="Fallback")
+
+    _run(campaign)
+
+    assert len(sends) == 1
+    assert sends[0]["from"] == "+15550001111"  # the valid whatsapp account
+
+
+def test_name_containing_phone_placeholder_is_not_injected(db, org, sends):
+    campaign = _seed_campaign(db, org)
+    _seed_recipient(db, org, campaign, name="{{phone}}")
+    _run(campaign)
+    # Single-pass render: the literal {{phone}} in the name stays literal,
+    # never substituted with the recipient's number.
+    assert sends[0]["body"] == "Hi {{phone}}, offer inside!"
+
+
+def test_empty_name_gets_neutral_greeting(db, org, sends):
+    campaign = _seed_campaign(db, org)
+    _seed_recipient(db, org, campaign, name="   ")
+    _run(campaign)
+    assert sends[0]["body"] == "Hi there, offer inside!"

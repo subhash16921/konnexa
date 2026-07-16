@@ -1507,14 +1507,24 @@ export function ContactsClient({
 
   // Debounced server-side search + filter fetch
   const fetchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const filterEffectRan = useRef(false);
+  // Snapshot of the SSR view. While the live search+filters still equal it,
+  // the server-rendered page (which "Load more" pages from) is authoritative
+  // and must not be reset — that reset raced a fast Load-more and wiped the
+  // appended page (the CI flake). Keyed off actual change, so React
+  // StrictMode's dev double-invoke can't re-arm it.
+  const initialViewRef = useRef<string>(
+    JSON.stringify({ q: "", lifecycle_stage: "", consent_status: "", source: "", tag_id: "" }),
+  );
   useEffect(() => {
-    // Skip the mount run: the server already rendered the initial page, and
-    // the no-filter branch below would RESET the list 300ms in — racing a
-    // fast "Load more" and wiping the appended page (the CI pagination flake).
-    if (!filterEffectRan.current) {
-      filterEffectRan.current = true;
-      return;
+    const currentView = JSON.stringify({
+      q: search,
+      lifecycle_stage: filters.lifecycle_stage,
+      consent_status: filters.consent_status,
+      source: filters.source,
+      tag_id: filters.tag_id,
+    });
+    if (currentView === initialViewRef.current) {
+      return; // unchanged from the SSR view — leave the initial list intact
     }
     if (fetchRef.current) clearTimeout(fetchRef.current);
     fetchRef.current = setTimeout(async () => {

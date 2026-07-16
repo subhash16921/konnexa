@@ -1425,18 +1425,18 @@ def update_org(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Org not found")
 
     changes: dict = {}
-    for field in (
-        "name",
-        "is_active",
-        "seat_limit",
-        "timezone",
-        "dlt_entity_id",
-        "recording_retention_days",
-    ):
+    provided = payload.model_dump(exclude_unset=True)
+    for field in ("name", "is_active", "seat_limit", "timezone", "dlt_entity_id"):
         val = getattr(payload, field)
         if val is not None:
             setattr(org, field, val)
             changes[field] = val
+    # recording_retention_days honours an explicit null = "reset to platform
+    # default" (the other fields keep the non-null guard so a stray null never
+    # blanks the org name/timezone).
+    if "recording_retention_days" in provided:
+        org.recording_retention_days = provided["recording_retention_days"]
+        changes["recording_retention_days"] = provided["recording_retention_days"]
 
     _audit(
         db,
