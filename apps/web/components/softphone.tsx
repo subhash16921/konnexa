@@ -50,6 +50,25 @@ const AVAILABILITY_DOT: Record<AvailabilityStatus, string> = {
 // Kept to 5, activity-specific and respectful, per CCaaS best practice.
 const NOT_READY_REASONS = ["Lunch", "Meeting", "Training", "Personal", "Short break"] as const;
 
+// One voice-error vocabulary for every path (device errors, call errors,
+// dial failures). 31005 arrives BOTH as a device error with err.code and as a
+// call-level ConnectionError whose code only appears in the message — mapping
+// just one path leaked raw SDK text to agents (found live, twice).
+function friendlyVoiceError(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: number })?.code;
+  if (code === 31005 || message.includes("31005") || message.includes("HANGUP")) {
+    return "Call ended — the other side was busy or declined.";
+  }
+  if (code === 31003 || message.includes("31003")) {
+    return "Call timed out — no answer.";
+  }
+  if (code === 31201 || message.toLowerCase().includes("microphone")) {
+    return "Microphone unavailable — check browser permissions.";
+  }
+  return message;
+}
+
 export function Softphone() {
   const { collapsed, setCollapsed, pendingDial, clearPendingDial, notifyCallEnded,
     inboundCallId, clearInboundCallId } =
@@ -84,9 +103,14 @@ export function Softphone() {
     }
   }, []);
 
+  // The WHOLE header is the drag surface (users grab the bar, not a tiny
+  // grip). A 6px movement threshold separates drag from the collapse click.
+  const draggedRef = useRef(false);
+
   function startDrag(e: React.PointerEvent<HTMLElement>) {
     const box = (e.currentTarget.closest("[data-softphone]") as HTMLElement).getBoundingClientRect();
     dragRef.current = { dx: e.clientX - box.left, dy: e.clientY - box.top };
+    draggedRef.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
   }
 
@@ -95,6 +119,14 @@ export function Softphone() {
     const width = 288; // w-72
     const x = Math.min(Math.max(e.clientX - dragRef.current.dx, 8), window.innerWidth - width - 8);
     const y = Math.min(Math.max(e.clientY - dragRef.current.dy, 8), window.innerHeight - 48);
+    if (!draggedRef.current) {
+      const cur = pos ?? {
+        x: window.innerWidth - width - 16,
+        y: (document.querySelector("[data-softphone]") as HTMLElement)?.getBoundingClientRect().top ?? y,
+      };
+      if (Math.abs(x - cur.x) < 6 && Math.abs(y - cur.y) < 6) return;
+      draggedRef.current = true;
+    }
     setPos({ x, y });
   }
 
@@ -102,10 +134,12 @@ export function Softphone() {
     if (!dragRef.current) return;
     dragRef.current = null;
     e.currentTarget.releasePointerCapture(e.pointerId);
-    setPos((p) => {
-      if (p) localStorage.setItem("konnexa-softphone-pos", JSON.stringify(p));
-      return p;
-    });
+    if (draggedRef.current) {
+      setPos((p) => {
+        if (p) localStorage.setItem("konnexa-softphone-pos", JSON.stringify(p));
+        return p;
+      });
+    }
   }
 
   const [status, setStatus] = useState<PhoneStatus>("idle");
@@ -289,17 +323,7 @@ export function Softphone() {
           setDeviceKey((k) => k + 1);
           return;
         }
-        // 31005 = gateway hangup: the far end was busy, declined, or the
-        // carrier dropped the leg — a normal call outcome, not a phone fault.
-        // Showing the raw SDK error made a declined call look like an outage
-        // (Customer Zero live finding).
-        if (err.code === 31005) {
-          setError("Call ended — the other side was busy or declined.");
-          setStatus("error");
-          stopTimer();
-          return;
-        }
-        setError(err.message);
+        setError(friendlyVoiceError(err));
         setStatus("error");
         stopTimer();
       });
@@ -462,6 +486,8 @@ export function Softphone() {
       const to = number.trim();
       if (!to) return;
       setError(null);
+      setAcwNotes("");
+      setAcwDisposition("");
       setStatus("connecting");
 
       const device = deviceRef.current ?? (await initDevice());
@@ -506,12 +532,12 @@ export function Softphone() {
           }
         });
         call.on("error", (err: Error) => {
-          setError(err.message);
+          setError(friendlyVoiceError(err));
           setStatus("error");
           stopTimer();
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Call failed");
+        setError(friendlyVoiceError(err));
         setStatus("error");
       }
     },
@@ -554,6 +580,8 @@ export function Softphone() {
       callIdRef.current = inboundCallId;
       clearInboundCallId();
     }
+    setAcwNotes("");
+    setAcwDisposition("");
     setStatus("in-call");
     startTimer();
   };
@@ -684,25 +712,21 @@ export function Softphone() {
       }`}
       style={pos ? { left: pos.x, top: pos.y } : undefined}
     >
-      {/* Header — always visible (presence + call status), per embedded-softphone standard */}
+      {/* Header — always visible (presence + call status), per embedded-softphone
+          standard. The WHOLE bar drags (6px threshold); a clean click collapses. */}
       <button
-        onClick={() => setCollapsed(!collapsed)}
-        className="flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left hover:bg-muted/40"
+        onClick={() => {
+          if (draggedRef.current) return; // drag release, not a click
+          setCollapsed(!collapsed);
+        }}
+        onPointerDown={startDrag}
+        onPointerMove={onDrag}
+        onPointerUp={endDrag}
+        className="flex w-full cursor-move touch-none items-center justify-between gap-2 border-b px-3 py-2 text-left hover:bg-muted/40"
         aria-label={collapsed ? "Expand softphone" : "Collapse softphone"}
       >
         <div className="flex min-w-0 items-center gap-2">
-          {/* Drag grip (Aircall pattern) — the widget must be movable or it
-              covers whatever happens to live in the corner. touch-none keeps
-              scrolling from hijacking the drag on touch screens. */}
-          <span
-            role="button"
-            aria-label="Move softphone"
-            onPointerDown={startDrag}
-            onPointerMove={onDrag}
-            onPointerUp={endDrag}
-            onClick={(e) => e.stopPropagation()}
-            className="-ml-1 shrink-0 cursor-move touch-none rounded p-0.5 text-muted-foreground hover:text-foreground"
-          >
+          <span aria-hidden className="-ml-1 shrink-0 text-muted-foreground">
             <GripVertical className="h-4 w-4" />
           </span>
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${headerDot}`} />
@@ -852,6 +876,34 @@ export function Softphone() {
                 className="font-mono"
               />
             )}
+
+          {/* In-call notes — same fields as wrap-up, available live (Genesys/
+              Talkdesk pattern); whatever is typed pre-fills ACW on hang-up. */}
+          {status === "in-call" && (
+            <div className="flex flex-col gap-2">
+              <textarea
+                value={acwNotes}
+                onChange={(e) => setAcwNotes(e.target.value)}
+                placeholder="Call notes — carried into wrap-up…"
+                rows={3}
+                aria-label="In-call notes"
+                className="resize-none rounded-md border bg-background px-2 py-1.5 text-sm"
+              />
+              <select
+                value={acwDisposition}
+                onChange={(e) => setAcwDisposition(e.target.value)}
+                aria-label="Disposition (early)"
+                className="rounded-md border bg-background px-2 py-1.5 text-sm text-muted-foreground"
+              >
+                <option value="">Disposition (pick anytime)…</option>
+                {DISPOSITIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Call / Hangup */}
           {status === "in-call" || status === "ringing" ? (
