@@ -164,6 +164,9 @@ export function Softphone() {
   const [callContactId, setCallContactId] = useState<string | null>(null);
   // Known contact id for the dial in flight (click-to-call from a contact).
   const dialContactIdRef = useRef<string | null>(null);
+  // Unanswered-call auto-disposition: logged once per call record, editable.
+  const [autoLogged, setAutoLogged] = useState(false);
+  const autoLoggedCallRef = useRef<string | null>(null);
   const [availability, setAvailability] = useState<AvailabilityStatus>("offline");
   const [availabilityReason, setAvailabilityReason] = useState<string | null>(null);
   const [pendingAvailability, setPendingAvailability] = useState<AvailabilityStatus | null>(null);
@@ -239,6 +242,25 @@ export function Softphone() {
   // Presence never controls the live call. If the agent changes state mid-call,
   // defer it (pending) and apply once the call ends — the CCaaS standard.
   // Going to Break (when idle) prompts for a Not-Ready reason code first.
+  // Unanswered/declined calls auto-log a "No answer" disposition (enterprise
+  // standard: every attempt gets an outcome) — one tap to edit, zero taps to
+  // keep dialling. Guarded per call record so device- and call-level error
+  // events can't double-log.
+  function autoLogNoAnswer() {
+    const id = callIdRef.current;
+    if (!id || autoLoggedCallRef.current === id) return;
+    autoLoggedCallRef.current = id;
+    void fetch(`/api/voice/calls/${id}/disposition`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ disposition: "No answer" }),
+    })
+      .then((r) => {
+        if (r.ok) setAutoLogged(true);
+      })
+      .catch(() => {});
+  }
+
   // Call-outcome notices are transient (Genesys-style toast semantics): they
   // dismiss themselves and never outlive the next agent action. Hard faults
   // (status === "error") stay until Retry.
@@ -347,7 +369,12 @@ export function Softphone() {
           return;
         }
         setError(friendlyVoiceError(err));
-        setStatus(isNormalCallOutcome(err) ? "idle" : "error");
+        if (isNormalCallOutcome(err)) {
+          autoLogNoAnswer();
+          setStatus("idle");
+        } else {
+          setStatus("error");
+        }
         stopTimer();
       });
 
@@ -509,6 +536,7 @@ export function Softphone() {
       const to = number.trim();
       if (!to) return;
       setError(null);
+      setAutoLogged(false);
       setAcwNotes("");
       setAcwDisposition("");
       setStatus("connecting");
@@ -559,6 +587,7 @@ export function Softphone() {
           }
         });
         call.on("error", (err: Error) => {
+          if (isNormalCallOutcome(err)) autoLogNoAnswer();
           setError(friendlyVoiceError(err));
           setStatus("error");
           stopTimer();
@@ -706,7 +735,7 @@ export function Softphone() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [status, peerNumber]);
 
   // The header badge shows the EFFECTIVE state: the call state while on a call
@@ -1030,6 +1059,23 @@ export function Softphone() {
           )}
 
           {error && <p className="text-xs text-destructive">{error}</p>}
+          {autoLogged && error && (
+            <p className="text-xs text-muted-foreground">
+              Logged as “No answer” ·{" "}
+              <button
+                type="button"
+                className="underline hover:text-foreground"
+                onClick={() => {
+                  setAcwDisposition("No answer");
+                  setAutoLogged(false);
+                  setError(null);
+                  setStatus("wrap-up");
+                }}
+              >
+                Edit
+              </button>
+            </p>
+          )}
           {status === "error" && (
             <Button variant="outline" onClick={handleRetry} className="w-full">
               Retry

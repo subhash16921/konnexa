@@ -737,7 +737,8 @@ export function InboxClient({
   });
   const [loadingConvs, setLoadingConvs] = useState(false);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(
-    initialConversations[0]?.contact_id ?? null,
+    // Deep link (?contact=<id>) — global search and screen-pop land here.
+    searchParams.get("contact") ?? initialConversations[0]?.contact_id ?? null,
   );
   // Which channel the Reply composer sends on; re-defaulted per selection.
   const [replyChannel, setReplyChannel] = useState<"whatsapp" | "sms">("whatsapp");
