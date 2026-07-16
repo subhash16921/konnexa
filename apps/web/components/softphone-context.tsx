@@ -7,13 +7,14 @@ import { notify, playRingBurst } from "@/lib/notifications";
 interface PendingDial {
   number: string;
   contactName?: string;
+  contactId?: string;
 }
 
 interface SoftphoneContextValue {
   collapsed: boolean;
   setCollapsed: (v: boolean) => void;
   pendingDial?: PendingDial;
-  requestDial: (number: string, contactName?: string) => void;
+  requestDial: (number: string, contactName?: string, contactId?: string) => void;
   clearPendingDial: () => void;
   callEndedAt: number;
   notifyCallEnded: () => void;
@@ -55,10 +56,13 @@ export function SoftphoneProvider({ children }: { children: React.ReactNode }) {
     return () => es.close();
   }, []);
 
-  const requestDial = useCallback((number: string, contactName?: string) => {
-    setPendingDial({ number, contactName });
-    setCollapsed(false);
-  }, []);
+  const requestDial = useCallback(
+    (number: string, contactName?: string, contactId?: string) => {
+      setPendingDial({ number, contactName, contactId });
+      setCollapsed(false);
+    },
+    [],
+  );
 
   const clearPendingDial = useCallback(() => setPendingDial(undefined), []);
   const notifyCallEnded = useCallback(() => setCallEndedAt(Date.now()), []);

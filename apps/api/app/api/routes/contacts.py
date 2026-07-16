@@ -443,10 +443,25 @@ def list_contact_calls(
     db: Session = Depends(get_db),
 ) -> list[Call]:
     _assert_contact(contact_id, organization_id, db)
+    # Match by contact_id OR the contact's numbers: softphone calls recorded
+    # before the dial flow carried a contact id (and click-to-call from pages
+    # without one) would otherwise never appear on the timeline (found live:
+    # 'No activity yet' beside a visible call history).
+    numbers_subq = select(ContactChannel.channel_value).where(
+        ContactChannel.contact_id == contact_id,
+        ContactChannel.organization_id == organization_id,
+    )
     calls = list(
         db.scalars(
             select(Call)
-            .where(Call.organization_id == organization_id, Call.contact_id == contact_id)
+            .where(
+                Call.organization_id == organization_id,
+                or_(
+                    Call.contact_id == contact_id,
+                    Call.to_number.in_(numbers_subq),
+                    Call.from_number.in_(numbers_subq),
+                ),
+            )
             .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
             .limit(limit)
         )

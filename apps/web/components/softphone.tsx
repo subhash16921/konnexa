@@ -162,6 +162,8 @@ export function Softphone() {
   const [incomingFrom, setIncomingFrom] = useState<string | null>(null);
   // Screen-pop: the current call's contact id, resolved from the peer number.
   const [callContactId, setCallContactId] = useState<string | null>(null);
+  // Known contact id for the dial in flight (click-to-call from a contact).
+  const dialContactIdRef = useRef<string | null>(null);
   const [availability, setAvailability] = useState<AvailabilityStatus>("offline");
   const [availabilityReason, setAvailabilityReason] = useState<string | null>(null);
   const [pendingAvailability, setPendingAvailability] = useState<AvailabilityStatus | null>(null);
@@ -530,7 +532,11 @@ export function Softphone() {
               const res = await fetch("/api/voice/calls", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ to_number: to, twilio_call_sid: call.parameters?.CallSid }),
+                body: JSON.stringify({
+                  to_number: to,
+                  twilio_call_sid: call.parameters?.CallSid,
+                  ...(dialContactIdRef.current ? { contact_id: dialContactIdRef.current } : {}),
+                }),
               });
               const data = await res.json();
               if (data?.id) callIdRef.current = data.id;
@@ -575,12 +581,14 @@ export function Softphone() {
   // nothing dials — but don't prefill controls that can't use the number.
   useEffect(() => {
     if (!pendingDial || status !== "idle" || !entitlementsLoaded) return;
-    const { number, contactName } = pendingDial;
+    const { number, contactName, contactId } = pendingDial;
     clearPendingDial();
     setCollapsed(false);
     if (gateActive || outboundMissing) return;
     setDialNumber(number);
     setActiveContact(contactName);
+    if (contactId) setCallContactId(contactId);
+    dialContactIdRef.current = contactId ?? null;
     if (availability !== "offline") void dial(number);
   }, [
     pendingDial,
