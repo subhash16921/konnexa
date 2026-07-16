@@ -728,8 +728,16 @@ export function CallsClient({
                         <td className="px-4 py-3">
                           <Badge tone={STATUS_TONE[call.status] ?? "slate"}>{displayStatus(call.status)}</Badge>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="max-w-md px-4 py-3">
                           <NotesCell call={call} onSaved={handleNotesSaved} />
+                          {call.ai_summary && (
+                            <p
+                              className="mt-1 line-clamp-2 text-xs italic text-muted-foreground"
+                              title={call.ai_summary}
+                            >
+                              ✨ {call.ai_summary}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1">
