@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
 from app.db.session import get_db
+from app.models.ai import CallAINote
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.identity import Organization
@@ -89,6 +90,19 @@ def list_calls(
     for c in calls:
         party = c.from_number if c.direction == "inbound" else c.to_number
         c._contact_name = name_map.get(party)
+    # AI note summaries ride the row (one batched query) — hiding them behind
+    # the Recording expander buried the most useful column (found live).
+    if calls:
+        summaries = dict(
+            db.execute(
+                select(CallAINote.call_id, CallAINote.summary).where(
+                    CallAINote.call_id.in_([c.id for c in calls]),
+                    CallAINote.status == "completed",
+                )
+            ).all()
+        )
+        for c in calls:
+            c._ai_summary = summaries.get(c.id)
     return calls
 
 

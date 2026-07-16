@@ -767,3 +767,21 @@ def test_stream_recording_refuses_foreign_account_url(client, db, org, recorded_
 
     response = client.get(f"/v1/calls/{recorded_call.id}/recording", headers=ORG_HEADERS)
     assert response.status_code == 502
+
+
+def test_calls_list_carries_ai_summary(client, db, org, recorded_call):
+    # The summary rides the row — hiding it behind the Recording expander
+    # buried the most useful column (found live).
+    db.add(
+        CallAINote(
+            call_id=recorded_call.id,
+            organization_id=org.id,
+            status="completed",
+            summary="Prospect asked for a callback after breakfast.",
+        )
+    )
+    db.commit()
+
+    rows = client.get("/v1/calls", headers=ORG_HEADERS).json()
+    row = next(r for r in rows if r["id"] == str(recorded_call.id))
+    assert row["ai_summary"] == "Prospect asked for a callback after breakfast."
