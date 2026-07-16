@@ -1,10 +1,35 @@
 from __future__ import annotations
 
+import pytest
+
 from .conftest import ORG_HEADERS
 
 
-def test_reports_summary_empty(client):
-    r = client.get("/v1/reports/summary", headers=ORG_HEADERS)
+def _role_headers(db, org, role, name):
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
+    user = User(
+        email=f"{name}@{org.slug}.example",
+        full_name=name,
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=user.id, role=role, status="active"))
+    db.commit()
+    token = create_access_token(user_id=str(user.id), org_id=str(org.id), role=role)
+    return user, {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def owner_headers(db, org):
+    """Summary is role-scoped now — header-only auth no longer suffices."""
+    return _role_headers(db, org, "owner", "owner-rep")[1]
+
+
+def test_reports_summary_empty(client, owner_headers):
+    r = client.get("/v1/reports/summary", headers=owner_headers)
     assert r.status_code == 200
     data = r.json()
     assert data["total_conversations"] == 0
@@ -15,7 +40,7 @@ def test_reports_summary_empty(client):
     assert len(data["conversations_by_day"]) == 30
 
 
-def test_reports_summary_counts_conversations(client):
+def test_reports_summary_counts_conversations(client, owner_headers):
     # Three DISTINCT contacts: create_conversation now reuses the open thread
     # per contact+channel, so same-contact repeats would collapse into one.
     for i in range(3):
@@ -27,7 +52,7 @@ def test_reports_summary_counts_conversations(client):
             json={"contact_id": contact["id"]},
             headers=ORG_HEADERS,
         )
-    r = client.get("/v1/reports/summary", headers=ORG_HEADERS)
+    r = client.get("/v1/reports/summary", headers=owner_headers)
     assert r.status_code == 200
     data = r.json()
     assert data["total_conversations"] == 3
@@ -35,15 +60,15 @@ def test_reports_summary_counts_conversations(client):
     assert data["conversations_resolved"] == 0
 
 
-def test_reports_summary_period_days(client):
-    r = client.get("/v1/reports/summary?days=7", headers=ORG_HEADERS)
+def test_reports_summary_period_days(client, owner_headers):
+    r = client.get("/v1/reports/summary?days=7", headers=owner_headers)
     assert r.status_code == 200
     data = r.json()
     assert data["period_days"] == 7
     assert len(data["conversations_by_day"]) == 7
 
 
-def test_reports_summary_counts_messages(client):
+def test_reports_summary_counts_messages(client, owner_headers):
     contact = client.post("/v1/contacts", json={"display_name": "Test"}, headers=ORG_HEADERS).json()
     conv = client.post(
         "/v1/conversations",
@@ -60,20 +85,25 @@ def test_reports_summary_counts_messages(client):
         json={"conversation_id": conv["id"], "body": "hey", "direction": "inbound"},
         headers=ORG_HEADERS,
     )
-    r = client.get("/v1/reports/summary", headers=ORG_HEADERS)
+    r = client.get("/v1/reports/summary", headers=owner_headers)
     assert r.status_code == 200
     data = r.json()
     assert data["messages_sent"] == 1
     assert data["messages_received"] == 1
 
 
-def test_reports_summary_isolates_orgs(client):
+def test_reports_summary_isolates_orgs(client, db):
     import uuid
 
-    other_org = {"X-Organization-Id": str(uuid.uuid4())}
+    from app.models.identity import Organization
+
+    other = Organization(id=uuid.uuid4(), name="Other", slug=f"other-{uuid.uuid4().hex[:6]}")
+    db.add(other)
+    db.commit()
+    _user, other_headers = _role_headers(db, other, "owner", "owner-iso")
     contact = client.post("/v1/contacts", json={"display_name": "Test"}, headers=ORG_HEADERS).json()
     client.post("/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS)
-    r = client.get("/v1/reports/summary", headers=other_org)
+    r = client.get("/v1/reports/summary", headers=other_headers)
     assert r.status_code == 200
     assert r.json()["total_conversations"] == 0
 
@@ -181,3 +211,86 @@ def test_agent_report_denied_to_agents(client, db, org):
     agent_token = create_access_token(user_id=str(agent.id), org_id=str(org.id), role="agent")
     headers = {"Authorization": f"Bearer {agent_token}"}
     assert client.get("/v1/reports/agents", headers=headers).status_code == 403
+
+
+def test_summary_and_dashboard_are_personal_for_agents(client, db, org):
+    # "Agents must only see their calls and their stats": summary and dashboard
+    # count MY calls, MY assigned conversations/tasks, MY messages — while a
+    # supervisor keeps the org-wide numbers.
+    import uuid as _uuid
+    from datetime import UTC, datetime
+
+    from app.models.calls import Call
+    from app.models.crm import Contact, Task
+    from app.models.messaging import Conversation, Message
+
+    me, my_headers = _role_headers(db, org, "agent", "agent-me")
+    other, _ = _role_headers(db, org, "agent", "agent-other")
+    _boss, boss_headers = _role_headers(db, org, "supervisor", "boss-rep")
+
+    contact = Contact(organization_id=org.id, display_name="C")
+    db.add(contact)
+    db.flush()
+    now = datetime.now(UTC)
+    for agent in (me, other):
+        db.add(
+            Call(
+                organization_id=org.id,
+                direction="outbound",
+                call_type="webrtc",
+                status="completed",
+                agent_user_id=agent.id,
+                started_at=now,
+            )
+        )
+        conv = Conversation(
+            organization_id=org.id,
+            contact_id=contact.id,
+            channel_type="whatsapp" if agent is me else "sms",
+            status="open",
+            assigned_to_user_id=agent.id,
+        )
+        db.add(conv)
+        db.flush()
+        db.add(
+            Message(
+                organization_id=org.id,
+                conversation_id=conv.id,
+                direction="outbound",
+                channel_type=conv.channel_type,
+                body="hi",
+                sender_user_id=agent.id,
+            )
+        )
+        db.add(
+            Task(
+                organization_id=org.id,
+                title=f"t-{_uuid.uuid4().hex[:4]}",
+                status="open",
+                # "now" is always inside today's org-timezone window; +1h can
+                # cross the local midnight and vanish from tasks_due_today.
+                due_at=now,
+                assigned_to_user_id=agent.id,
+            )
+        )
+    db.commit()
+
+    mine = client.get("/v1/reports/summary", headers=my_headers).json()
+    assert mine["total_calls"] == 1
+    assert mine["total_conversations"] == 1
+    assert mine["tasks_open"] == 1
+    assert mine["messages_sent"] == 1
+
+    boss = client.get("/v1/reports/summary", headers=boss_headers).json()
+    assert boss["total_calls"] == 2
+    assert boss["total_conversations"] == 2
+
+    my_dash = client.get("/v1/dashboard/stats", headers=my_headers).json()
+    assert my_dash == {
+        "open_conversations": 1,
+        "tasks_due_today": 1,
+        "calls_today": 1,
+        "messages_today": 1,
+    }
+    boss_dash = client.get("/v1/dashboard/stats", headers=boss_headers).json()
+    assert boss_dash["calls_today"] == 2 and boss_dash["open_conversations"] == 2
