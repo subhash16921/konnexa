@@ -10,7 +10,7 @@ import redis as redis_lib
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
@@ -23,6 +23,8 @@ from app.core.redis import get_async_redis, get_redis
 from app.db.session import SessionLocal, get_db, set_org_context
 from app.models.calls import Call
 from app.models.identity import Membership, User
+from app.services.call_routing import pick_inbound_agent
+from app.services.call_visibility import can_view_call, sees_org_wide_calls
 from app.services.entitlements import (
     SERVICE_VOICE_IN,
     SERVICE_VOICE_OUT,
@@ -54,6 +56,7 @@ def _call_event(call: Call) -> dict:
         "twilio_call_sid": call.twilio_call_sid,
         "disposition": call.disposition,
         "notes": (call.payload or {}).get("acw_notes"),
+        "agent_user_id": str(call.agent_user_id) if call.agent_user_id else None,
     }
 
 
@@ -285,8 +288,13 @@ async def calls_stream(
     Each data frame is a JSON Call event (see _call_event). Sends a keepalive
     comment every 15 s to survive proxy idle timeouts.
     """
-    _, membership = current
+    user, membership = current
     channel = CALLS_CH.format(membership.organization_id)
+    # Mirror the call-log scoping: agents/viewers only receive frames for
+    # their own + unattributed calls, or the live feed would repopulate the
+    # very rows the list hides (and leak colleagues' wrap-up notes).
+    org_wide = sees_org_wide_calls(membership)
+    own_id = str(user.id)
 
     async def event_generator():
         async_r = get_async_redis()
@@ -300,6 +308,13 @@ async def calls_stream(
                 message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
                 now = asyncio.get_event_loop().time()
                 if message and message.get("type") == "message":
+                    if not org_wide:
+                        try:
+                            frame_agent = json.loads(message["data"]).get("agent_user_id")
+                        except (ValueError, TypeError, AttributeError):
+                            frame_agent = None
+                        if frame_agent is not None and frame_agent != own_id:
+                            continue
                     yield f"data: {message['data']}\n\n"
                     last_keepalive = now
                 elif now - last_keepalive >= 15:
@@ -359,13 +374,10 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
         caller_contact_id: uuid.UUID | None = None
 
         if account:
-            # Sticky-agent routing (industry: preferred/last-agent routing —
-            # Genesys, Webex, Exotel): a caller who spoke to an agent before
-            # reaches the SAME agent when they are available; otherwise fall
-            # back to the first available agent.
+            # Sticky-agent routing lives in services/call_routing.py — shared
+            # with the provisioned-number webhook path so both behave the same.
             from app.models.crm import ContactChannel
 
-            last_agent_id = None
             if from_number:
                 set_org_context(db, account.organization_id)
                 caller_contact_id = db.scalar(
@@ -376,42 +388,12 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
                     )
                     .limit(1)
                 )
-                last_agent_id = db.scalar(
-                    select(Call.agent_user_id)
-                    .where(
-                        Call.organization_id == account.organization_id,
-                        Call.agent_user_id.isnot(None),
-                        or_(
-                            Call.from_number == from_number,
-                            Call.to_number == from_number,
-                        )
-                        if caller_contact_id is None
-                        else or_(
-                            Call.contact_id == caller_contact_id,
-                            Call.from_number == from_number,
-                            Call.to_number == from_number,
-                        ),
-                    )
-                    .order_by(Call.started_at.desc().nullslast())
-                    .limit(1)
-                )
-            if last_agent_id:
-                membership = db.scalars(
-                    select(Membership).where(
-                        Membership.organization_id == account.organization_id,
-                        Membership.user_id == last_agent_id,
-                        Membership.status == "active",
-                        Membership.availability_status == "available",
-                    )
-                ).first()
-            if membership is None:
-                membership = db.scalars(
-                    select(Membership).where(
-                        Membership.organization_id == account.organization_id,
-                        Membership.status == "active",
-                        Membership.availability_status == "available",
-                    )
-                ).first()
+            membership = pick_inbound_agent(
+                db,
+                account.organization_id,
+                from_number=from_number or None,
+                caller_contact_id=caller_contact_id,
+            )
             if membership:
                 agent_identity = str(membership.user_id)
                 routed_org_id = account.organization_id
@@ -513,12 +495,16 @@ def create_outbound_call(
 ) -> dict:
     """Record an outbound call initiated from the browser softphone."""
     ensure_entitled(db, organization_id, SERVICE_VOICE_OUT)
+    user, _membership = current_user
     call = Call(
         organization_id=organization_id,
         contact_id=payload.get("contact_id"),
         direction="outbound",
         call_type="webrtc",
         status="initiated",
+        # Attribution: powers agent-scoped call history, per-agent reports,
+        # and sticky routing for callbacks to numbers this agent dialled.
+        agent_user_id=user.id,
         from_number=payload.get("from_number") or settings.twilio_from_number,
         to_number=payload.get("to_number"),
         twilio_call_sid=payload.get("twilio_call_sid"),
@@ -546,8 +532,14 @@ def set_call_disposition(
     r: redis_lib.Redis = Depends(get_redis),
 ) -> dict:
     """After-Call Work: record the call's disposition (+ wrap-up notes)."""
+    user, membership = current_user
     call = db.get(Call, call_id)
-    if call is None or call.organization_id != organization_id:
+    if (
+        call is None
+        or call.organization_id != organization_id
+        # Same rule as the call log — an agent only wraps up their own calls.
+        or not can_view_call(call, user, membership)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Call not found")
     if body.disposition is not None:
         call.disposition = body.disposition

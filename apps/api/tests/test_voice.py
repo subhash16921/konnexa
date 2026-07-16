@@ -358,3 +358,218 @@ def test_inbound_sticky_routing_prefers_last_agent(vclient, auth, db):
         data={"To": "+15559998888", "From": caller, "CallSid": "CA" + "6" * 32},
     )
     assert f"<Client>{first_agent_id}</Client>" in r.text
+
+
+def test_call_log_is_agent_scoped(client, db, org):
+    # Agents see THEIR calls only (Aircall/Talkdesk default); the org-wide
+    # log belongs to supervisors/admins/owners.
+    from datetime import UTC, datetime
+
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership as M
+    from app.models.identity import User as U
+
+    def role_user(role, name):
+        u = U(
+            email=f"{name}@{org.slug}.example",
+            full_name=name,
+            password_hash=hash_password("x" * 10),
+        )
+        db.add(u)
+        db.flush()
+        db.add(M(organization_id=org.id, user_id=u.id, role=role))
+        db.commit()
+        token = create_access_token(user_id=str(u.id), org_id=str(org.id), role=role)
+        return u, {"Authorization": f"Bearer {token}"}
+
+    agent_a, headers_a = role_user("agent", "agent-a")
+    _owner, headers_owner = role_user("owner", "owner-x")
+
+    for who, num in ((agent_a.id, "+911110001111"), (None, "+912220002222")):
+        db.add(
+            Call(
+                organization_id=org.id,
+                direction="outbound",
+                call_type="webrtc",
+                status="completed",
+                to_number=num,
+                agent_user_id=who,
+                started_at=datetime.now(UTC),
+            )
+        )
+    db.commit()
+
+    # Own + unattributed: the NULL-agent row stays visible so nobody loses
+    # pre-attribution history (see services/call_visibility.py).
+    agent_rows = client.get("/v1/calls", headers=headers_a).json()
+    assert {r["to_number"] for r in agent_rows} == {"+911110001111", "+912220002222"}
+
+    owner_rows = client.get("/v1/calls", headers=headers_owner).json()
+    assert {r["to_number"] for r in owner_rows} == {"+911110001111", "+912220002222"}
+
+
+def test_outbound_call_record_carries_agent(vclient, auth, db):
+    headers, _org_id, user_id = auth
+    sid = "CA" + "7" * 32
+    resp = vclient.post(
+        "/v1/voice/calls",
+        json={"to_number": "+919999911111", "twilio_call_sid": sid},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    call = db.scalar(select(Call).where(Call.twilio_call_sid == sid))
+    assert str(call.agent_user_id) == str(user_id)
+
+
+@pytest.fixture()
+def visibility_org(client, db, org):
+    """Two agents + supervisor + viewer, one attributed call each agent,
+    one unattributed legacy call. Returns (users, headers, calls) by key."""
+    from datetime import UTC, datetime
+
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership as M
+    from app.models.identity import User as U
+
+    users, headers = {}, {}
+    for key, role in (
+        ("agent_a", "agent"),
+        ("agent_b", "agent"),
+        ("supervisor", "supervisor"),
+        ("viewer", "viewer"),
+    ):
+        u = U(
+            email=f"{key}@{org.slug}.example",
+            full_name=key,
+            password_hash=hash_password("x" * 10),
+        )
+        db.add(u)
+        db.flush()
+        db.add(M(organization_id=org.id, user_id=u.id, role=role))
+        users[key] = u
+        token = create_access_token(user_id=str(u.id), org_id=str(org.id), role=role)
+        headers[key] = {"Authorization": f"Bearer {token}"}
+    calls = {}
+    for key, agent in (("a", users["agent_a"].id), ("b", users["agent_b"].id), ("legacy", None)):
+        c = Call(
+            organization_id=org.id,
+            direction="outbound",
+            call_type="webrtc",
+            status="completed",
+            to_number=f"+91888000{len(calls)}111",
+            agent_user_id=agent,
+            recording_url=(
+                f"https://api.twilio.com/2010-04-01/Accounts/AC{'0' * 32}"
+                f"/Recordings/RE{str(len(calls)) * 32}"
+            ),
+            started_at=datetime.now(UTC),
+        )
+        db.add(c)
+        calls[key] = c
+    db.commit()
+    return users, headers, calls
+
+
+def test_call_visibility_matrix(client, visibility_org):
+    # Agents/viewers: own + unattributed (nobody loses pre-attribution history);
+    # supervisor and above: the org-wide log.
+    _users, headers, calls = visibility_org
+
+    def visible(who):
+        return {r["to_number"] for r in client.get("/v1/calls", headers=headers[who]).json()}
+
+    assert visible("agent_a") == {calls["a"].to_number, calls["legacy"].to_number}
+    assert visible("viewer") == {calls["legacy"].to_number}
+    assert visible("supervisor") == {c.to_number for c in calls.values()}
+
+
+def test_agent_blocked_from_colleagues_call_objects(client, db, visibility_org):
+    # Direct-object access must enforce the same rule as the list: recording
+    # stream, AI notes, disposition, and status PATCH all 404 for a call the
+    # agent does not own.
+    from app.models.ai import CallAINote
+
+    _users, headers, calls = visibility_org
+    foreign = calls["b"]
+    db.add(
+        CallAINote(
+            call_id=foreign.id,
+            organization_id=foreign.organization_id,
+            status="completed",
+            summary="secret",
+        )
+    )
+    db.commit()
+    a = headers["agent_a"]
+
+    assert client.get(f"/v1/calls/{foreign.id}/recording", headers=a).status_code == 404
+    assert client.get(f"/v1/calls/{foreign.id}/ai-notes", headers=a).status_code == 404
+    assert (
+        client.post(
+            f"/v1/voice/calls/{foreign.id}/disposition", json={"disposition": "spam"}, headers=a
+        ).status_code
+        == 404
+    )
+    assert (
+        client.patch(
+            f"/v1/calls/{foreign.id}/status", json={"status": "failed"}, headers=a
+        ).status_code
+        == 404
+    )
+    # ...while the owning agent can wrap up their own call.
+    assert (
+        client.post(
+            f"/v1/voice/calls/{calls['a'].id}/disposition",
+            json={"disposition": "interested"},
+            headers=headers["agent_a"],
+        ).status_code
+        == 200
+    )
+
+
+def test_contact_timeline_redacts_foreign_recordings_for_agents(client, db, org, visibility_org):
+    # The merged timeline stays visible (core CRM), but recording/notes of a
+    # colleague's call are redacted for agent-role viewers.
+    from app.models.crm import Contact, ContactChannel
+
+    _users, headers, calls = visibility_org
+    foreign = calls["b"]
+    contact = Contact(organization_id=org.id, display_name="Timeline", lifecycle_stage="lead")
+    db.add(contact)
+    db.flush()
+    db.add(
+        ContactChannel(
+            organization_id=org.id,
+            contact_id=contact.id,
+            channel_type="voice",
+            channel_value=foreign.to_number,
+            is_primary=True,
+        )
+    )
+    foreign.payload = {"acw_notes": "colleague's private wrap-up"}
+    db.commit()
+
+    rows = client.get(f"/v1/contacts/{contact.id}/calls", headers=headers["agent_a"]).json()
+    row = next(r for r in rows if r["id"] == str(foreign.id))
+    assert row["recording_url"] is None and row["notes"] is None
+
+    sup_rows = client.get(f"/v1/contacts/{contact.id}/calls", headers=headers["supervisor"]).json()
+    sup_row = next(r for r in sup_rows if r["id"] == str(foreign.id))
+    assert sup_row["recording_url"] is not None
+    assert sup_row["notes"] == "colleague's private wrap-up"
+
+
+def test_global_search_scopes_calls_for_agents(client, visibility_org):
+    _users, headers, calls = visibility_org
+    q = calls["b"].to_number[1:8]  # number fragment matching agent B's call
+
+    hit_ids = {
+        c["id"] for c in client.get(f"/v1/search?q={q}", headers=headers["agent_a"]).json()["calls"]
+    }
+    assert str(calls["b"].id) not in hit_ids
+
+    sup_ids = {
+        c["id"]
+        for c in client.get(f"/v1/search?q={q}", headers=headers["supervisor"]).json()["calls"]
+    }
+    assert str(calls["b"].id) in sup_ids

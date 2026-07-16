@@ -13,15 +13,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_organization_id
+from app.api.deps import get_current_user, get_organization_id
 from app.db.session import get_db
 from app.models.ai import CallAINote
 from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
-from app.models.identity import Organization
+from app.models.identity import Membership, Organization, User
 from app.schemas.calls import CallCreate, CallRead, CallStatusUpdate
 from app.schemas.common import decode_cursor
 from app.services import transcription
+from app.services.call_visibility import can_view_call, own_calls_clause, sees_org_wide_calls
 from app.services.entitlements import SERVICE_VOICE_OUT, ensure_entitled
 
 router = APIRouter(prefix="/calls", tags=["calls"])
@@ -37,15 +38,21 @@ def list_calls(
     to_date: datetime | None = Query(default=None),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=200),
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Call]:
+    user, membership = current
+    organization_id = membership.organization_id
     stmt = (
         select(Call)
         .where(Call.organization_id == organization_id)
         .order_by(Call.started_at.desc().nullslast(), Call.id.desc())
         .limit(limit)
     )
+    # Agents (and viewers) see their own + unattributed calls (Aircall/Talkdesk
+    # default); the org-wide log is a supervisor/admin/owner surface.
+    if not sees_org_wide_calls(membership):
+        stmt = stmt.where(own_calls_clause(user))
     if call_status:
         stmt = stmt.where(Call.status == call_status)
     if direction:
@@ -125,11 +132,16 @@ def create_call(
 def update_call_status(
     call_id: uuid.UUID,
     payload: CallStatusUpdate,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Call:
+    user, membership = current
     call = db.get(Call, call_id)
-    if not call or call.organization_id != organization_id:
+    if (
+        not call
+        or call.organization_id != membership.organization_id
+        or not can_view_call(call, user, membership)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Call not found")
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(call, field, value)
@@ -207,7 +219,7 @@ def _parse_range(header: str, total: int) -> tuple[int, int] | None:
 def stream_call_recording(
     call_id: uuid.UUID,
     request: Request,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     """Serve a call recording with exact byte-range semantics.
@@ -217,10 +229,12 @@ def stream_call_recording(
     the right account (master for softphone calls, subaccount for dialler)
     and answers Range requests itself so <audio> gets a real seek bar.
     """
+    user, membership = current
+    organization_id = membership.organization_id
     call = db.scalar(
         select(Call).where(Call.id == call_id, Call.organization_id == organization_id)
     )
-    if call is None or not call.recording_url:
+    if call is None or not call.recording_url or not can_view_call(call, user, membership):
         raise HTTPException(status_code=404, detail="Recording not found")
     org = db.get(Organization, organization_id)
 
