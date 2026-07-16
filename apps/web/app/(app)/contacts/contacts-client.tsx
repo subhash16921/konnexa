@@ -1493,6 +1493,23 @@ export function ContactsClient({
   const [selectedId, setSelectedId] = useState<string | null>(
     searchParams.get("select"),
   );
+  // Deep link (?select=<id>, used by the softphone screen-pop): the contact
+  // may live beyond the first page — fetch and prepend so the panel renders.
+  useEffect(() => {
+    const want = searchParams.get("select");
+    if (!want) return;
+    setContacts((prev) => {
+      if (prev.some((c) => c.id === want)) return prev;
+      void fetch(`/api/contacts/${want}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((c: Contact | null) => {
+          if (c) setContacts((cur) => (cur.some((x) => x.id === c.id) ? cur : [c, ...cur]));
+        })
+        .catch(() => {});
+      return prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [bulkSelected, setBulkSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
