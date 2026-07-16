@@ -10,7 +10,7 @@ import redis as redis_lib
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
@@ -356,15 +356,62 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
         agent_identity: str | None = None
         membership = None
         routed_org_id: uuid.UUID | None = None
+        caller_contact_id: uuid.UUID | None = None
 
         if account:
-            membership = db.scalars(
-                select(Membership).where(
-                    Membership.organization_id == account.organization_id,
-                    Membership.status == "active",
-                    Membership.availability_status == "available",
+            # Sticky-agent routing (industry: preferred/last-agent routing —
+            # Genesys, Webex, Exotel): a caller who spoke to an agent before
+            # reaches the SAME agent when they are available; otherwise fall
+            # back to the first available agent.
+            from app.models.crm import ContactChannel
+
+            last_agent_id = None
+            if from_number:
+                set_org_context(db, account.organization_id)
+                caller_contact_id = db.scalar(
+                    select(ContactChannel.contact_id)
+                    .where(
+                        ContactChannel.organization_id == account.organization_id,
+                        ContactChannel.channel_value == from_number,
+                    )
+                    .limit(1)
                 )
-            ).first()
+                last_agent_id = db.scalar(
+                    select(Call.agent_user_id)
+                    .where(
+                        Call.organization_id == account.organization_id,
+                        Call.agent_user_id.isnot(None),
+                        or_(
+                            Call.from_number == from_number,
+                            Call.to_number == from_number,
+                        )
+                        if caller_contact_id is None
+                        else or_(
+                            Call.contact_id == caller_contact_id,
+                            Call.from_number == from_number,
+                            Call.to_number == from_number,
+                        ),
+                    )
+                    .order_by(Call.started_at.desc().nullslast())
+                    .limit(1)
+                )
+            if last_agent_id:
+                membership = db.scalars(
+                    select(Membership).where(
+                        Membership.organization_id == account.organization_id,
+                        Membership.user_id == last_agent_id,
+                        Membership.status == "active",
+                        Membership.availability_status == "available",
+                    )
+                ).first()
+            if membership is None:
+                membership = db.scalars(
+                    select(Membership).where(
+                        Membership.organization_id == account.organization_id,
+                        Membership.status == "active",
+                        Membership.availability_status == "available",
+                    )
+                ).first()
             if membership:
                 agent_identity = str(membership.user_id)
                 routed_org_id = account.organization_id
@@ -391,6 +438,8 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
                 status="ringing",
                 from_number=from_number or None,
                 to_number=to_number or None,
+                contact_id=caller_contact_id,
+                agent_user_id=membership.user_id if membership else None,
                 twilio_call_sid=call_sid,
                 started_at=datetime.now(UTC),
             )

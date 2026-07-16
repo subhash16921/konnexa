@@ -579,6 +579,39 @@ export default function SettingsPage() {
 
   const pendingInvites = invites.filter((i) => !i.accepted_at);
 
+  const isManager = currentUserRole === "owner" || currentUserRole === "admin";
+
+  // Agents/supervisors/viewers get personal settings only — org configuration,
+  // numbers, subscription, and the staff roster are management surfaces
+  // (Talkdesk/Aircall default agent roles cannot view or configure settings).
+  if (!isManager) {
+    return (
+      <>
+        <PageHeader title="Settings" description="Your personal preferences." />
+        <div className="max-w-xl space-y-5">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-primary" />
+                <CardTitle>Notifications</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground">
+                Browser alerts for incoming calls and new inbound messages are controlled by the
+                bell icon in the top bar — enable it once per device.
+              </p>
+            </CardContent>
+          </Card>
+          <p className="text-sm text-muted-foreground">
+            Organisation settings, phone numbers, and team management are handled by your
+            workspace admin.
+          </p>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
