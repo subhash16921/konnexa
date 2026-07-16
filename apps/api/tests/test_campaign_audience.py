@@ -45,9 +45,7 @@ def setup(aclient, db):
     ).json()
 
     def contact(name, *, stage="lead", source=None, phone=None, tag=None):
-        c = Contact(
-            organization_id=org_id, display_name=name, lifecycle_stage=stage, source=source
-        )
+        c = Contact(organization_id=org_id, display_name=name, lifecycle_stage=stage, source=source)
         db.add(c)
         db.flush()
         if phone:

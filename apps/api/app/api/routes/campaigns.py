@@ -275,9 +275,7 @@ def enrol_audience(
 
     already = set(
         db.scalars(
-            select(CampaignRecipient.contact_id).where(
-                CampaignRecipient.campaign_id == campaign.id
-            )
+            select(CampaignRecipient.contact_id).where(CampaignRecipient.campaign_id == campaign.id)
         )
     )
     dnc_phones = set(
