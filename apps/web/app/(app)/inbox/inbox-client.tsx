@@ -850,6 +850,11 @@ export function InboxClient({
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
     setLoadingMore(true);
+    // Bump BEFORE the fetch: an SSE/poll refresh racing this append computes
+    // its limit from pagesRef — with the old value it would REPLACE the list
+    // with page one and eat the appended rows (the CI 50-vs-51 failure).
+    const prevPages = pagesRef.current;
+    pagesRef.current = Math.min(pagesRef.current + 1, 4);
     try {
       const f = filtersRef.current;
       const qs = new URLSearchParams();
@@ -865,8 +870,12 @@ export function InboxClient({
           return [...prev, ...more.filter((c) => !seen.has(c.id))];
         });
         setNextCursor(res.headers.get("X-Next-Cursor"));
-        pagesRef.current = Math.min(pagesRef.current + 1, 4);
+      } else {
+        pagesRef.current = prevPages;
       }
+    } catch (err) {
+      pagesRef.current = prevPages;
+      throw err;
     } finally {
       setLoadingMore(false);
     }

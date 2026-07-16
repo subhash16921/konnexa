@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     # 1 msg/sec; faster risks carrier filtering. 0 in tests.
     campaign_send_pacing_seconds: float = 1.0
 
+    # SlowAPI toggle — e2e servers disable it (a full suite registers many
+    # orgs from one IP in under a minute and trips the 5/min register limit).
+    rate_limit_enabled: bool = True
+
     # Zoho SMTP — org approval email notifications
     smtp_host: str = "smtppro.zoho.in"
     smtp_port: int = 587
