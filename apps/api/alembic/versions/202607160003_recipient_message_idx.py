@@ -18,9 +18,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.create_index(
-        "ix_campaign_recipients_message_id", "campaign_recipients", ["message_id"]
-    )
+    op.create_index("ix_campaign_recipients_message_id", "campaign_recipients", ["message_id"])
 
 
 def downgrade() -> None:
