@@ -939,7 +939,7 @@ function ContactDetail({
               size="sm"
               disabled={!dialNumber}
               aria-label={`Call ${contact.display_name}`}
-              onClick={() => requestDial(dialNumber, contact.display_name)}
+              onClick={() => requestDial(dialNumber, contact.display_name, contact.id)}
             >
               <Phone className="h-4 w-4" /> Call
             </Button>
