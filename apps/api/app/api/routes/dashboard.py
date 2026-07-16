@@ -5,15 +5,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_organization_id
+from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.calls import Call
 from app.models.crm import Task
-from app.models.identity import Organization
+from app.models.identity import Membership, Organization, User
 from app.models.messaging import Conversation, Message
+from app.services.call_visibility import own_calls_clause, sees_org_wide_calls
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -43,55 +44,61 @@ def org_day_bounds(tz_name: str | None, now: datetime | None = None) -> tuple[da
 
 @router.get("/stats", response_model=DashboardStats)
 def get_stats(
-    organization_id=Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DashboardStats:
+    user, membership = current
+    organization_id = membership.organization_id
     org = db.get(Organization, organization_id)
     today_start, today_end = org_day_bounds(org.timezone if org else None)
+    # Agents/viewers get THEIR numbers, not the org's (same rule as the call
+    # log): their assigned conversations/tasks, own calls, own messages.
+    personal = not sees_org_wide_calls(membership)
 
-    open_convos = (
-        db.scalar(
-            select(func.count()).where(
-                Conversation.organization_id == organization_id,
-                Conversation.status == "open",
+    convo_stmt = select(func.count()).where(
+        Conversation.organization_id == organization_id,
+        Conversation.status == "open",
+    )
+    if personal:
+        convo_stmt = convo_stmt.where(Conversation.assigned_to_user_id == user.id)
+    open_convos = db.scalar(convo_stmt) or 0
+
+    tasks_stmt = select(func.count()).where(
+        Task.organization_id == organization_id,
+        Task.status.in_(("open", "in_progress")),
+        Task.due_at >= today_start,
+        Task.due_at < today_end,
+    )
+    if personal:
+        tasks_stmt = tasks_stmt.where(Task.assigned_to_user_id == user.id)
+    tasks_due = db.scalar(tasks_stmt) or 0
+
+    calls_stmt = select(func.count()).where(
+        Call.organization_id == organization_id,
+        Call.started_at >= today_start,
+        Call.started_at < today_end,
+    )
+    if personal:
+        calls_stmt = calls_stmt.where(own_calls_clause(user))
+    calls_today = db.scalar(calls_stmt) or 0
+
+    msg_stmt = select(func.count()).where(
+        Message.organization_id == organization_id,
+        Message.created_at >= today_start,
+        Message.created_at < today_end,
+    )
+    if personal:
+        my_conversations = select(Conversation.id).where(
+            Conversation.organization_id == organization_id,
+            Conversation.assigned_to_user_id == user.id,
+        )
+        msg_stmt = msg_stmt.where(
+            or_(
+                Message.sender_user_id == user.id,
+                Message.conversation_id.in_(my_conversations),
             )
         )
-        or 0
-    )
-
-    tasks_due = (
-        db.scalar(
-            select(func.count()).where(
-                Task.organization_id == organization_id,
-                Task.status.in_(("open", "in_progress")),
-                Task.due_at >= today_start,
-                Task.due_at < today_end,
-            )
-        )
-        or 0
-    )
-
-    calls_today = (
-        db.scalar(
-            select(func.count()).where(
-                Call.organization_id == organization_id,
-                Call.started_at >= today_start,
-                Call.started_at < today_end,
-            )
-        )
-        or 0
-    )
-
-    messages_today = (
-        db.scalar(
-            select(func.count()).where(
-                Message.organization_id == organization_id,
-                Message.created_at >= today_start,
-                Message.created_at < today_end,
-            )
-        )
-        or 0
-    )
+    messages_today = db.scalar(msg_stmt) or 0
 
     return DashboardStats(
         open_conversations=open_convos,

@@ -4,16 +4,17 @@ from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_organization_id
+from app.api.deps import get_current_user
 from app.core.permissions import require_min_role
 from app.db.session import get_db
 from app.models.calls import Call
 from app.models.crm import Task
 from app.models.identity import Membership, User
 from app.models.messaging import Conversation, Message
+from app.services.call_visibility import own_calls_clause, sees_org_wide_calls
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -48,10 +49,32 @@ class ReportsSummary(BaseModel):
 @router.get("/summary", response_model=ReportsSummary)
 def get_summary(
     days: int = 30,
-    organization_id=Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ReportsSummary:
+    user, membership = current
+    organization_id = membership.organization_id
     since = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
+
+    # Agents/viewers get THEIR stats, not the org's (same rule as the call
+    # log): assigned conversations/tasks, own calls, own/assigned messages.
+    personal = not sees_org_wide_calls(membership)
+    conv_scope = [Conversation.assigned_to_user_id == user.id] if personal else []
+    task_scope = [Task.assigned_to_user_id == user.id] if personal else []
+    call_scope = [own_calls_clause(user)] if personal else []
+    if personal:
+        my_conversations = select(Conversation.id).where(
+            Conversation.organization_id == organization_id,
+            Conversation.assigned_to_user_id == user.id,
+        )
+        msg_scope = [
+            or_(
+                Message.sender_user_id == user.id,
+                Message.conversation_id.in_(my_conversations),
+            )
+        ]
+    else:
+        msg_scope = []
 
     # ── Conversations ──────────────────────────────────────────────────────────
     total_convos = (
@@ -59,6 +82,7 @@ def get_summary(
             select(func.count()).where(
                 Conversation.organization_id == organization_id,
                 Conversation.created_at >= since,
+                *conv_scope,
             )
         )
         or 0
@@ -69,6 +93,7 @@ def get_summary(
             select(func.count()).where(
                 Conversation.organization_id == organization_id,
                 Conversation.status == "open",
+                *conv_scope,
             )
         )
         or 0
@@ -79,6 +104,7 @@ def get_summary(
             select(func.count()).where(
                 Conversation.organization_id == organization_id,
                 Conversation.status == "resolved",
+                *conv_scope,
             )
         )
         or 0
@@ -93,6 +119,7 @@ def get_summary(
         .where(
             Conversation.organization_id == organization_id,
             Conversation.created_at >= since,
+            *conv_scope,
         )
         .group_by(func.date(Conversation.created_at))
         .order_by(func.date(Conversation.created_at))
@@ -111,6 +138,7 @@ def get_summary(
             select(func.count()).where(
                 Call.organization_id == organization_id,
                 Call.started_at >= since,
+                *call_scope,
             )
         )
         or 0
@@ -122,6 +150,7 @@ def get_summary(
                 Call.organization_id == organization_id,
                 Call.started_at >= since,
                 Call.status == "completed",
+                *call_scope,
             )
         )
         or 0
@@ -133,6 +162,7 @@ def get_summary(
                 Call.organization_id == organization_id,
                 Call.started_at >= since,
                 Call.status.in_(["no-answer", "missed", "busy"]),
+                *call_scope,
             )
         )
         or 0
@@ -144,6 +174,7 @@ def get_summary(
                 Call.organization_id == organization_id,
                 Call.started_at >= since,
                 Call.direction == "inbound",
+                *call_scope,
             )
         )
         or 0
@@ -155,6 +186,7 @@ def get_summary(
                 Call.organization_id == organization_id,
                 Call.started_at >= since,
                 Call.direction == "outbound",
+                *call_scope,
             )
         )
         or 0
@@ -166,6 +198,7 @@ def get_summary(
             select(func.count()).where(
                 Task.organization_id == organization_id,
                 Task.status.in_(["open", "in_progress"]),
+                *task_scope,
             )
         )
         or 0
@@ -177,6 +210,7 @@ def get_summary(
                 Task.organization_id == organization_id,
                 Task.status == "completed",
                 Task.completed_at >= since,
+                *task_scope,
             )
         )
         or 0
@@ -188,6 +222,7 @@ def get_summary(
                 Task.organization_id == organization_id,
                 Task.priority == "high",
                 Task.status.in_(["open", "in_progress"]),
+                *task_scope,
             )
         )
         or 0
@@ -200,6 +235,7 @@ def get_summary(
                 Message.organization_id == organization_id,
                 Message.created_at >= since,
                 Message.direction == "outbound",
+                *msg_scope,
             )
         )
         or 0
@@ -211,6 +247,7 @@ def get_summary(
                 Message.organization_id == organization_id,
                 Message.created_at >= since,
                 Message.direction == "inbound",
+                *msg_scope,
             )
         )
         or 0
