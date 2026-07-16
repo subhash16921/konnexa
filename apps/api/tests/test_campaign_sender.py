@@ -393,8 +393,11 @@ def test_wrong_channel_account_falls_back_to_valid_number(db, org, sends):
 
     campaign = _seed_campaign(db, org)  # seeds a valid whatsapp account
     sms_acct = ChannelAccount(
-        organization_id=org.id, channel_type="sms", provider="twilio",
-        provider_account_id="+15559999999", status="active",
+        organization_id=org.id,
+        channel_type="sms",
+        provider="twilio",
+        provider_account_id="+15559999999",
+        status="active",
     )
     db.add(sms_acct)
     db.flush()
@@ -422,3 +425,41 @@ def test_empty_name_gets_neutral_greeting(db, org, sends):
     _seed_recipient(db, org, campaign, name="   ")
     _run(campaign)
     assert sends[0]["body"] == "Hi there, offer inside!"
+
+
+def test_dlr_flips_recipient_to_delivered_and_failed(db, org, sends):
+    # Delivery callbacks must reach the recipients table — "sent" forever is
+    # the metric gap a campaign owner notices first.
+    from fastapi.testclient import TestClient
+
+    from app.db.session import get_db
+    from app.main import app
+
+    campaign = _seed_campaign(db, org)
+    r1 = _seed_recipient(db, org, campaign, name="Del")
+    r2 = _seed_recipient(db, org, campaign, name="Und")
+    _run(campaign)  # both sent, provider ids SM-1 / SM-2
+
+    def _get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = _get_db
+    with TestClient(app) as client:
+        for sid, status in (("SM-1", "delivered"), ("SM-2", "undelivered")):
+            resp = client.post(
+                "/v1/webhooks/twilio/status",
+                data={
+                    "MessageSid": sid,
+                    "MessageStatus": status,
+                    "From": "+15550001111",
+                    "To": "+919800000000",
+                },
+            )
+            assert resp.status_code == 204
+    app.dependency_overrides.clear()
+
+    db.expire_all()
+    assert db.get(CampaignRecipient, r1.id).status == "delivered"
+    failed = db.get(CampaignRecipient, r2.id)
+    assert failed.status == "failed"
+    assert "undelivered" in failed.last_error

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -279,81 +279,70 @@ def enrol_audience(
     if not (payload.lifecycle_stage or payload.source or payload.tag_ids):
         raise HTTPException(status_code=422, detail="At least one filter is required")
 
-    stmt = select(Contact).where(
+    # Fully set-based: no Contact ORM rows are loaded and no id lists are
+    # bound, so a 100k-contact segment enrols in one INSERT…SELECT instead
+    # of timing out (and never hits Postgres's bind-parameter ceiling).
+    filters = [
         Contact.organization_id == organization_id,
         Contact.deleted_at.is_(None),
         # Opted-out contacts are never bulk-messaged (consent > reach).
         Contact.consent_status != "opted_out",
-    )
+    ]
     if payload.lifecycle_stage:
-        stmt = stmt.where(Contact.lifecycle_stage == payload.lifecycle_stage)
+        filters.append(Contact.lifecycle_stage == payload.lifecycle_stage)
     if payload.source:
-        stmt = stmt.where(Contact.source == payload.source)
+        filters.append(Contact.source == payload.source)
     if payload.tag_ids:
-        stmt = stmt.where(
+        filters.append(
             Contact.id.in_(
                 select(ContactTag.contact_id).where(ContactTag.tag_id.in_(payload.tag_ids))
             )
         )
-    contacts = list(db.scalars(stmt))
+
+    matched = db.scalar(select(func.count()).select_from(Contact).where(*filters)) or 0
     if payload.preview:
         return AudienceResult(
-            matched=len(contacts), enrolled=0, skipped_already_enrolled=0, flagged_dnc=0
+            matched=matched, enrolled=0, skipped_already_enrolled=0, flagged_dnc=0
         )
 
-    already = set(
-        db.scalars(
-            select(CampaignRecipient.contact_id).where(CampaignRecipient.campaign_id == campaign.id)
+    # is_dnc computed in-database: any of the contact's numbers on the org DNC list.
+    is_dnc_expr = (
+        select(literal(1))
+        .select_from(ContactChannel)
+        .join(
+            DNCEntry,
+            and_(
+                DNCEntry.phone == ContactChannel.channel_value,
+                DNCEntry.organization_id == organization_id,
+            ),
         )
+        .where(ContactChannel.contact_id == Contact.id)
+        .exists()
     )
-    dnc_phones = set(
-        db.scalars(select(DNCEntry.phone).where(DNCEntry.organization_id == organization_id))
-    )
-    contact_phones: dict[uuid.UUID, set[str]] = {}
-    if dnc_phones and contacts:
-        rows = db.execute(
-            select(ContactChannel.contact_id, ContactChannel.channel_value).where(
-                ContactChannel.contact_id.in_([c.id for c in contacts])
-            )
-        ).all()
-        for cid, value in rows:
-            contact_phones.setdefault(cid, set()).add(value)
+    source_select = select(
+        func.gen_random_uuid(),
+        literal(organization_id),
+        literal(campaign.id),
+        Contact.id,
+        literal("pending"),
+        is_dnc_expr,
+    ).where(*filters)
 
-    skipped = 0
-    rows = []
-    flagged = 0
-    for contact in contacts:
-        if contact.id in already:
-            skipped += 1
-            continue
-        is_dnc = bool(dnc_phones & contact_phones.get(contact.id, set()))
-        rows.append(
-            {
-                "organization_id": organization_id,
-                "campaign_id": campaign.id,
-                "contact_id": contact.id,
-                "status": "pending",
-                "is_dnc": is_dnc,
-            }
+    # ON CONFLICT DO NOTHING against uq_campaign_recipient makes enrolment
+    # race-safe AND additive-idempotent; RETURNING gives reliable counts
+    # (rowcount is driver-dependent for ON CONFLICT).
+    inserted = db.execute(
+        pg_insert(CampaignRecipient)
+        .from_select(
+            ["id", "organization_id", "campaign_id", "contact_id", "status", "is_dnc"],
+            source_select,
         )
-        if is_dnc:
-            flagged += 1
-
-    enrolled = 0
-    if rows:
-        # ON CONFLICT DO NOTHING against uq_campaign_recipient closes the
-        # read-then-insert race (double-click / concurrent enrol): a contact
-        # already enrolled by a racing request is skipped, never duplicated.
-        # RETURNING counts the actually-inserted rows reliably (rowcount is
-        # driver-dependent for ON CONFLICT).
-        inserted = db.execute(
-            pg_insert(CampaignRecipient)
-            .values(rows)
-            .on_conflict_do_nothing(index_elements=["campaign_id", "contact_id"])
-            .returning(CampaignRecipient.id)
-        ).all()
-        enrolled = len(inserted)
-    skipped += len(rows) - enrolled
+        .on_conflict_do_nothing(index_elements=["campaign_id", "contact_id"])
+        .returning(CampaignRecipient.is_dnc)
+    ).all()
+    enrolled = len(inserted)
+    flagged = sum(1 for (dnc,) in inserted if dnc)
+    skipped = matched - enrolled
 
     campaign.audience_filter = {
         **(campaign.audience_filter or {}),
@@ -361,14 +350,14 @@ def enrol_audience(
             "lifecycle_stage": payload.lifecycle_stage,
             "source": payload.source,
             "tag_ids": [str(t) for t in payload.tag_ids],
-            "matched": len(contacts),
+            "matched": matched,
             "enrolled": enrolled,
             "at": datetime.now(UTC).isoformat(),
         },
     }
     db.commit()
     return AudienceResult(
-        matched=len(contacts),
+        matched=matched,
         enrolled=enrolled,
         skipped_already_enrolled=skipped,
         flagged_dnc=flagged,

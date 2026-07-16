@@ -99,6 +99,8 @@ class CampaignRecipient(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_campaign_recipients_campaign_status", "campaign_id", "status"),
         Index("ix_campaign_recipients_contact_id", "contact_id"),
+        # Delivery callbacks resolve recipients by their message row.
+        Index("ix_campaign_recipients_message_id", "message_id"),
         # One enrolment per contact per campaign — races on audience-enrol and
         # ON CONFLICT DO NOTHING both rely on this.
         UniqueConstraint("campaign_id", "contact_id", name="uq_campaign_recipient"),
