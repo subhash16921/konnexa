@@ -59,3 +59,30 @@ class AuditLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     target_type: Mapped[str] = mapped_column(String(80), nullable=False)
     target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+class ApiKey(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A programmatic access credential for the public API. Only the SHA-256
+    hash of the secret is stored; the raw key is shown once at creation.
+    `prefix` is the non-secret leading segment, kept for identification in the
+    UI and for O(1) lookup narrowing."""
+
+    __tablename__ = "api_keys"
+    __table_args__ = (
+        Index("ix_api_keys_organization_id", "organization_id"),
+        Index("ix_api_keys_prefix", "prefix"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    # Space-separated scope grants (e.g. "contacts:read messages:write").
+    scopes: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
