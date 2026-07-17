@@ -149,6 +149,28 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     user: Mapped[User] = relationship(back_populates="memberships")
 
 
+class MemberSkill(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A skill tag on an agent (e.g. "spanish", "billing", "enterprise").
+
+    Drives skills-based inbound routing: an inbound number can require a skill,
+    and only agents carrying it are preferred (see services/call_routing.py).
+    """
+
+    __tablename__ = "member_skills"
+    __table_args__ = (
+        UniqueConstraint("membership_id", "skill", name="uq_member_skill"),
+        Index("ix_member_skills_org_skill", "organization_id", "skill"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    membership_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("memberships.id", ondelete="CASCADE"), nullable=False
+    )
+    skill: Mapped[str] = mapped_column(String(40), nullable=False)
+
+
 class PlatformUser(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Konnexa-internal staff (sales, admins). Completely separate from tenant users."""
 

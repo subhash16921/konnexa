@@ -25,8 +25,10 @@ import { ConfirmModal } from "@/components/confirm-modal";
 import { CustomFieldsCard } from "@/components/custom-fields-card";
 import { DataPrivacyCard } from "@/components/data-privacy-card";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
+import { MemberSkillsEditor } from "@/components/member-skills-editor";
 import { MfaCard } from "@/components/mfa-card";
 import { SSOCard } from "@/components/sso-card";
+import { VoiceRoutingCard } from "@/components/voice-routing-card";
 import { WebhooksCard } from "@/components/webhooks-card";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { PageHeader } from "@/components/page-header";
@@ -829,7 +831,8 @@ export default function SettingsPage() {
                       </div>
                     )}
                   {staff.map((member) => (
-                    <div key={member.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <div key={member.id} className="space-y-1.5 px-3 py-2">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {(currentUserRole === "owner" || currentUserRole === "admin") &&
                           member.role !== "owner" &&
@@ -915,6 +918,12 @@ export default function SettingsPage() {
                             />
                           )}
                       </div>
+                    </div>
+                    {member.role !== "owner" &&
+                      member.role !== "viewer" &&
+                      member.status !== "inactive" && (
+                        <MemberSkillsEditor memberId={member.id} />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1192,6 +1201,8 @@ export default function SettingsPage() {
           <DataPrivacyCard />
 
           <CustomFieldsCard />
+
+          <VoiceRoutingCard />
 
           {/* Audit log */}
           <Card>
