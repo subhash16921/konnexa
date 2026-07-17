@@ -23,6 +23,7 @@ from app.api.routes import (
     campaigns,
     contacts,
     conversations,
+    custom_fields,
     dashboard,
     dialler,
     health,
@@ -187,6 +188,7 @@ app.include_router(invites.router, prefix="/v1")
 app.include_router(members.router, prefix="/v1")
 app.include_router(numbers.router, prefix="/v1")
 app.include_router(contacts.router, prefix="/v1")
+app.include_router(custom_fields.router, prefix="/v1")
 app.include_router(search.router, prefix="/v1")
 app.include_router(conversations.router, prefix="/v1")
 app.include_router(tasks.router, prefix="/v1")
