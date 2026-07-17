@@ -19,7 +19,7 @@ from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel
 from app.models.identity import Membership, User
 from app.models.messaging import Conversation
-from app.services.call_visibility import own_calls_clause, sees_org_wide_calls
+from app.services.call_visibility import calls_scope_clause
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -129,8 +129,9 @@ def global_search(
     )
     # Same visibility rule as the call log — search must not become the ID
     # oracle that leaks other agents' calls.
-    if not sees_org_wide_calls(membership):
-        calls_stmt = calls_stmt.where(own_calls_clause(user))
+    call_scope = calls_scope_clause(db, user, membership)
+    if call_scope is not None:
+        calls_stmt = calls_stmt.where(call_scope)
     calls = list(db.scalars(calls_stmt))
     name_by_number: dict[str, str] = {}
     if calls:

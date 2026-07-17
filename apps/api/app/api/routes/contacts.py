@@ -50,7 +50,7 @@ from app.schemas.dialler import ContactUploadResult
 from app.schemas.tags import ContactTagAdd, TagRead
 from app.schemas.tasks import TaskRead
 from app.services import custom_fields as cf_service
-from app.services.call_visibility import sees_org_wide_calls
+from app.services.call_visibility import sees_org_wide_calls, team_user_ids
 from app.services.contact_import import (
     AliasFieldResolver,
     ImportPipeline,
@@ -607,8 +607,12 @@ def list_contact_calls(
     # than hide the row (matches the call-log scoping in routes/calls.py).
     rows = [CallRead.model_validate(c) for c in calls]
     if not sees_org_wide_calls(membership):
+        visible_ids = {user.id}
+    else:
+        visible_ids = team_user_ids(db, membership)  # None → unrestricted
+    if visible_ids is not None:
         for row, c in zip(rows, calls, strict=True):
-            if c.agent_user_id is not None and c.agent_user_id != user.id:
+            if c.agent_user_id is not None and c.agent_user_id not in visible_ids:
                 row.recording_url = None
                 row.notes = None
     return rows

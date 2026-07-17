@@ -5,7 +5,8 @@ import { DateRangePicker } from "@/components/date-range-picker";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getAgentReport, getReports } from "@/lib/api";
+import { TeamFilter } from "@/components/team-filter";
+import { getAgentReport, getReports, getTeams } from "@/lib/api";
 import type { DayCount } from "@/lib/api";
 
 // ── mini bar chart (pure CSS) ─────────────────────────────────────────────────
@@ -121,23 +122,24 @@ function PeriodSelector({ current }: { current: number }) {
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ period?: string; from?: string; to?: string; team?: string }>;
 }) {
-  const { period: periodParam, from, to } = await searchParams;
+  const { period: periodParam, from, to, team } = await searchParams;
   const period = Math.min(365, Math.max(1, Number(periodParam) || 30));
   const custom = Boolean(from || to);
 
   // 403 (agents/viewers: team table is supervisor+) hides the card; any OTHER
   // failure must be visible to supervisors, not silently identical to 403.
-  const [r, agentsResult] = await Promise.all([
-    getReports(period, from, to).catch(() => null),
-    getAgentReport(period).then(
+  const [r, agentsResult, teams] = await Promise.all([
+    getReports(period, from, to, team).catch(() => null),
+    getAgentReport(period, team).then(
       (rows) => ({ rows, failed: false }),
       (err: unknown) => ({
         rows: [],
         failed: !(err instanceof Error && err.message.includes("403")),
       }),
     ),
+    getTeams().catch(() => []),
   ]);
   const agents = agentsResult.rows;
 
@@ -170,7 +172,9 @@ export default async function ReportsPage({
           <p className="mt-1 text-sm text-muted-foreground">
             {r.scope === "personal"
               ? `Your conversations, calls, tasks and messages — last ${r.period_days} days`
-              : `Organisation-wide — last ${r.period_days} days`}
+              : r.scope === "team"
+                ? `Your team — last ${r.period_days} days`
+                : `Organisation-wide — last ${r.period_days} days`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -181,6 +185,7 @@ export default async function ReportsPage({
           >
             Export calls
           </a>
+          {r.scope === "org" && teams.length > 0 && <TeamFilter teams={teams} current={team} />}
           <DateRangePicker from={from} to={to} />
           {!custom && <PeriodSelector current={period} />}
         </div>
