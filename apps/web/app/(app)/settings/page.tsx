@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { AutoReplySettings } from "@/components/auto-reply-settings";
 import { ChangePasswordCard } from "@/components/change-password-card";
 import { ConfirmModal } from "@/components/confirm-modal";
+import { DataPrivacyCard } from "@/components/data-privacy-card";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { MfaCard } from "@/components/mfa-card";
 import { ActionMenu } from "@/components/ui/action-menu";
@@ -1177,6 +1178,8 @@ export default function SettingsPage() {
               </form>
             </CardContent>
           </Card>
+
+          <DataPrivacyCard />
 
           {/* Audit log */}
           <Card>

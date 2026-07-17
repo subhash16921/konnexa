@@ -31,6 +31,7 @@ from app.api.routes import (
     numbers,
     organizations,
     platform_admin,
+    privacy,
     reports,
     search,
     tags,
@@ -197,4 +198,5 @@ app.include_router(tags.router, prefix="/v1")
 app.include_router(dashboard.router, prefix="/v1")
 app.include_router(reports.router, prefix="/v1")
 app.include_router(audit_logs.router, prefix="/v1")
+app.include_router(privacy.router, prefix="/v1")
 app.include_router(platform_admin.router)  # no /v1 prefix — internal routes
