@@ -3,7 +3,25 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AddDNCForm } from "./add-dnc-form";
 
 export async function DNCSection({ orgId }: { orgId: string }) {
-  const dnc = await getDNCList(orgId).catch(() => []);
+  // 403 (DNC is supervisor+) must NOT read as an empty DNC list — during a
+  // compliance check "No entries" and "you can't see this" are opposite
+  // answers (RBAC audit 2026-07-16).
+  const dnc = await getDNCList(orgId).then(
+    (rows) => rows,
+    (err: unknown) =>
+      err instanceof Error && err.message.includes("403") ? null : [],
+  );
+
+  if (dnc === null) {
+    return (
+      <Card>
+        <CardContent className="py-10 text-center text-sm text-muted-foreground">
+          The DNC list is managed by supervisors and admins. Calls you disposition as
+          &ldquo;do not call&rdquo; are added automatically.
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-4">

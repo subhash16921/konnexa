@@ -21,18 +21,37 @@ _ALLOW_ORG_HEADER = settings.environment in {"local", "test"}
 def get_organization_id(
     authorization: str | None = Header(default=None),
     x_organization_id: str | None = Header(default=None),
+    db: Session = Depends(get_db),
 ) -> uuid.UUID:
     """Extract org UUID from the Bearer JWT. In local/test only, fall back to the
-    X-Organization-Id header (never in deployed environments)."""
+    X-Organization-Id header (never in deployed environments).
+
+    The JWT path re-verifies an ACTIVE membership on every request: tokens
+    live for hours, so without this a removed/suspended member kept reading
+    org data until expiry (RBAC audit 2026-07-16 — get_current_user always
+    checked; this closes the same gap for org-id-only routes)."""
     if authorization and authorization.startswith("Bearer "):
         try:
             payload = decode_access_token(authorization[7:])
-            return uuid.UUID(payload["org_id"])
+            org_id = uuid.UUID(payload["org_id"])
+            user_id = uuid.UUID(payload["sub"])
         except (jwt.PyJWTError, KeyError, ValueError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or expired token",
             ) from exc
+        membership = db.scalar(
+            select(Membership.id).where(
+                Membership.user_id == user_id,
+                Membership.organization_id == org_id,
+                Membership.status == "active",
+            )
+        )
+        if membership is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="No active membership"
+            )
+        return org_id
 
     if x_organization_id and _ALLOW_ORG_HEADER:
         try:
