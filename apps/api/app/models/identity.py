@@ -116,6 +116,23 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     memberships: Mapped[list[Membership]] = relationship(back_populates="user")
 
 
+class Team(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A sub-team within an org (e.g. "Sales North", "Renewals").
+
+    Members carry an optional team_id. A supervisor WITH a team is scoped to
+    that team's call data (see services/call_visibility.py); a supervisor
+    without one keeps the org-wide view, so small orgs are unaffected.
+    """
+
+    __tablename__ = "teams"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_team_org_name"),)
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+
+
 class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "memberships"
     __table_args__ = (
@@ -141,6 +158,11 @@ class Membership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="active")
     billing_access: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     availability_status: Mapped[str] = mapped_column(String(20), nullable=False, default="offline")
+    # Optional sub-team. Deleting a team detaches its members (SET NULL) —
+    # a detached supervisor silently regains the org-wide default.
+    team_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("teams.id", ondelete="SET NULL"), nullable=True
+    )
     # Not-Ready reason code (AUX code), e.g. "lunch" | "meeting" | "training".
     # Only meaningful while availability_status is a not-ready state ("break").
     availability_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)

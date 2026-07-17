@@ -155,12 +155,16 @@ class MemberRead(BaseModel):
     role: str
     status: str
     billing_access: bool = False
+    team_id: str | None = None
 
 
 class MemberUpdate(BaseModel):
     role: str | None = Field(default=None, pattern=r"^(admin|supervisor|agent|viewer)$")
     status: str | None = Field(default=None, pattern=r"^(active|inactive)$")
     billing_access: bool | None = None
+    # uuid string to move into a team; JSON null detaches. Sentinel default
+    # distinguishes "not sent" from "sent null" (exclude_unset handles it).
+    team_id: uuid.UUID | None = None
 
 
 class OrgRead(BaseModel):

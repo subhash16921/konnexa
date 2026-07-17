@@ -14,7 +14,7 @@ from app.models.calls import Call
 from app.models.crm import Task
 from app.models.identity import Membership, Organization, User
 from app.models.messaging import Conversation, Message
-from app.services.call_visibility import own_calls_clause, sees_org_wide_calls
+from app.services.call_visibility import calls_scope_clause, sees_org_wide_calls, team_user_ids
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -53,7 +53,9 @@ def get_stats(
     today_start, today_end = org_day_bounds(org.timezone if org else None)
     # Agents/viewers get THEIR numbers, not the org's (same rule as the call
     # log): their assigned conversations/tasks, own calls, own messages.
+    # Team supervisors get their TEAM's numbers (call scoping doctrine).
     personal = not sees_org_wide_calls(membership)
+    team_ids = team_user_ids(db, membership)
 
     convo_stmt = select(func.count()).where(
         Conversation.organization_id == organization_id,
@@ -61,6 +63,8 @@ def get_stats(
     )
     if personal:
         convo_stmt = convo_stmt.where(Conversation.assigned_to_user_id == user.id)
+    elif team_ids is not None:
+        convo_stmt = convo_stmt.where(Conversation.assigned_to_user_id.in_(team_ids))
     open_convos = db.scalar(convo_stmt) or 0
 
     tasks_stmt = select(func.count()).where(
@@ -71,6 +75,8 @@ def get_stats(
     )
     if personal:
         tasks_stmt = tasks_stmt.where(Task.assigned_to_user_id == user.id)
+    elif team_ids is not None:
+        tasks_stmt = tasks_stmt.where(Task.assigned_to_user_id.in_(team_ids))
     tasks_due = db.scalar(tasks_stmt) or 0
 
     calls_stmt = select(func.count()).where(
@@ -78,8 +84,9 @@ def get_stats(
         Call.started_at >= today_start,
         Call.started_at < today_end,
     )
-    if personal:
-        calls_stmt = calls_stmt.where(own_calls_clause(user))
+    call_scope = calls_scope_clause(db, user, membership)
+    if call_scope is not None:
+        calls_stmt = calls_stmt.where(call_scope)
     calls_today = db.scalar(calls_stmt) or 0
 
     msg_stmt = select(func.count()).where(
@@ -96,6 +103,17 @@ def get_stats(
             or_(
                 Message.sender_user_id == user.id,
                 Message.conversation_id.in_(my_conversations),
+            )
+        )
+    elif team_ids is not None:
+        team_conversations = select(Conversation.id).where(
+            Conversation.organization_id == organization_id,
+            Conversation.assigned_to_user_id.in_(team_ids),
+        )
+        msg_stmt = msg_stmt.where(
+            or_(
+                Message.sender_user_id.in_(team_ids),
+                Message.conversation_id.in_(team_conversations),
             )
         )
     messages_today = db.scalar(msg_stmt) or 0

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Response
@@ -14,7 +15,12 @@ from app.models.calls import Call
 from app.models.crm import Contact, ContactChannel, Task
 from app.models.identity import Membership, User
 from app.models.messaging import Conversation, Message
-from app.services.call_visibility import own_calls_clause, sees_org_wide_calls
+from app.services.call_visibility import (
+    calls_scope_clause,
+    own_calls_clause,
+    sees_org_wide_calls,
+    team_user_ids,
+)
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -54,6 +60,7 @@ def get_summary(
     days: int = 30,
     from_date: datetime | None = None,
     to_date: datetime | None = None,
+    team_id: uuid.UUID | None = None,
     current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ReportsSummary:
@@ -74,11 +81,31 @@ def get_summary(
 
     # Agents/viewers get THEIR stats, not the org's (same rule as the call
     # log): assigned conversations/tasks, own calls, own/assigned messages.
+    # Team supervisors get their TEAM's stats; org-wide viewers may filter to
+    # one team with ?team_id= (a filter, so unattributed rows are excluded —
+    # they belong to no team).
     personal = not sees_org_wide_calls(membership)
-    conv_scope = [Conversation.assigned_to_user_id == user.id] if personal else []
-    task_scope = [Task.assigned_to_user_id == user.id] if personal else []
-    call_scope = [own_calls_clause(user)] if personal else []
+    auto_team = team_user_ids(db, membership)
+    filter_team: set | None = None
+    if team_id is not None and not personal and auto_team is None:
+        filter_team = set(
+            db.scalars(
+                select(Membership.user_id).where(
+                    Membership.organization_id == organization_id,
+                    Membership.team_id == team_id,
+                )
+            )
+        )
+    scope = "personal" if personal else "team" if auto_team is not None else "org"
+
+    conv_scope: list = []
+    task_scope: list = []
+    call_scope: list = []
+    msg_scope: list = []
     if personal:
+        conv_scope = [Conversation.assigned_to_user_id == user.id]
+        task_scope = [Task.assigned_to_user_id == user.id]
+        call_scope = [own_calls_clause(user)]
         my_conversations = select(Conversation.id).where(
             Conversation.organization_id == organization_id,
             Conversation.assigned_to_user_id == user.id,
@@ -89,8 +116,25 @@ def get_summary(
                 Message.conversation_id.in_(my_conversations),
             )
         ]
-    else:
-        msg_scope = []
+    elif auto_team is not None or filter_team is not None:
+        ids = auto_team if auto_team is not None else filter_team
+        conv_scope = [Conversation.assigned_to_user_id.in_(ids)]
+        task_scope = [Task.assigned_to_user_id.in_(ids)]
+        if auto_team is not None:
+            # Visibility scoping: unattributed calls stay visible (doctrine).
+            call_scope = [or_(Call.agent_user_id.in_(ids), Call.agent_user_id.is_(None))]
+        else:
+            call_scope = [Call.agent_user_id.in_(ids)]
+        team_conversations = select(Conversation.id).where(
+            Conversation.organization_id == organization_id,
+            Conversation.assigned_to_user_id.in_(ids),
+        )
+        msg_scope = [
+            or_(
+                Message.sender_user_id.in_(ids),
+                Message.conversation_id.in_(team_conversations),
+            )
+        ]
 
     # ── Conversations ──────────────────────────────────────────────────────────
     total_convos = (
@@ -271,7 +315,7 @@ def get_summary(
 
     return ReportsSummary(
         period_days=span_days,
-        scope="personal" if personal else "org",
+        scope=scope,
         total_conversations=total_convos,
         conversations_open=open_convos,
         conversations_resolved=resolved_convos,
@@ -316,8 +360,9 @@ def export_calls_csv(
         .order_by(Call.started_at.desc().nullslast())
         .limit(50_000)
     )
-    if not sees_org_wide_calls(membership):
-        stmt = stmt.where(own_calls_clause(user))
+    csv_scope = calls_scope_clause(db, user, membership)
+    if csv_scope is not None:
+        stmt = stmt.where(csv_scope)
     calls = list(db.scalars(stmt))
 
     # Resolve contact names by the customer-side number (same as the call log).
@@ -376,6 +421,7 @@ class AgentReportRow(BaseModel):
 @router.get("/agents", response_model=list[AgentReportRow])
 def get_agent_report(
     days: int = 30,
+    team_id: uuid.UUID | None = None,
     # Team performance is a supervisor+ view — agents/viewers must not see
     # their peers' productivity numbers.
     auth: tuple = Depends(require_min_role("supervisor")),
@@ -392,14 +438,22 @@ def get_agent_report(
     days = max(1, min(days, 365))
     since = datetime.now(UTC) - timedelta(days=days)
 
-    members = db.execute(
+    members_stmt = (
         select(Membership.user_id, User.full_name)
         .join(User, User.id == Membership.user_id)
         .where(
             Membership.organization_id == organization_id,
             Membership.status.in_(("active", "inactive")),
         )
-    ).all()
+    )
+    # A team supervisor sees only their team's rows; an org-wide viewer may
+    # narrow to one team with ?team_id=.
+    auto_team = team_user_ids(db, membership)
+    if auto_team is not None:
+        members_stmt = members_stmt.where(Membership.user_id.in_(auto_team))
+    elif team_id is not None:
+        members_stmt = members_stmt.where(Membership.team_id == team_id)
+    members = db.execute(members_stmt).all()
 
     calls = dict(
         db.execute(

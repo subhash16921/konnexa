@@ -23,7 +23,7 @@ from app.models.identity import Membership, Organization, User
 from app.schemas.calls import CallCreate, CallRead, CallStatusUpdate
 from app.schemas.common import decode_cursor
 from app.services import transcription
-from app.services.call_visibility import can_view_call, own_calls_clause, sees_org_wide_calls
+from app.services.call_visibility import calls_scope_clause, can_view_call
 from app.services.entitlements import SERVICE_VOICE_OUT, ensure_entitled
 
 router = APIRouter(prefix="/calls", tags=["calls"])
@@ -51,9 +51,11 @@ def list_calls(
         .limit(limit)
     )
     # Agents (and viewers) see their own + unattributed calls (Aircall/Talkdesk
-    # default); the org-wide log is a supervisor/admin/owner surface.
-    if not sees_org_wide_calls(membership):
-        stmt = stmt.where(own_calls_clause(user))
+    # default); team supervisors see their team's; the org-wide log is an
+    # (un-teamed) supervisor/admin/owner surface.
+    scope = calls_scope_clause(db, user, membership)
+    if scope is not None:
+        stmt = stmt.where(scope)
     if call_status:
         stmt = stmt.where(Call.status == call_status)
     if direction:
@@ -141,7 +143,7 @@ def update_call_status(
     if (
         not call
         or call.organization_id != membership.organization_id
-        or not can_view_call(call, user, membership)
+        or not can_view_call(db, call, user, membership)
     ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Call not found")
     for field, value in payload.model_dump(exclude_none=True).items():
@@ -235,7 +237,7 @@ def stream_call_recording(
     call = db.scalar(
         select(Call).where(Call.id == call_id, Call.organization_id == organization_id)
     )
-    if call is None or not call.recording_url or not can_view_call(call, user, membership):
+    if call is None or not call.recording_url or not can_view_call(db, call, user, membership):
         raise HTTPException(status_code=404, detail="Recording not found")
     org = db.get(Organization, organization_id)
 
