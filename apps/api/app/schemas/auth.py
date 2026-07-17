@@ -185,6 +185,8 @@ class OrgRead(BaseModel):
     inbox_visibility: str = "shared"
     agents_claim_unassigned: bool = True
     require_mfa: bool = False
+    recording_retention_days: int | None = None
+    message_retention_days: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -212,6 +214,8 @@ class OrgUpdate(BaseModel):
     inbox_visibility: Literal["shared", "personal"] | None = None
     agents_claim_unassigned: bool | None = None
     require_mfa: bool | None = None
+    recording_retention_days: int | None = Field(default=None, ge=1, le=3650)
+    message_retention_days: int | None = Field(default=None, ge=1, le=3650)
 
     @field_validator("lifecycle_stages")
     @classmethod
