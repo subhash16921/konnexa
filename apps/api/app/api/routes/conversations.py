@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
+from app.core.permissions import require_min_role
 from app.core.redis import get_async_redis, get_redis
 from app.db.session import get_db
 from app.models.crm import Contact, ContactChannel, Note
@@ -30,6 +31,11 @@ from app.schemas.conversations import (
 from app.schemas.notes import NoteCreate, NoteRead
 from app.services import twilio as twilio_svc
 from app.services.entitlements import ensure_entitled
+from app.services.team_access import (
+    can_touch_conversation,
+    inbox_is_personal,
+    personal_inbox_clause,
+)
 
 log = logging.getLogger(__name__)
 
@@ -93,17 +99,18 @@ async def conversations_stream(
 @router.get("/{conversation_id}", response_model=ConversationRead)
 def get_conversation(
     conversation_id: uuid.UUID,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Conversation:
+    user, membership = current
     conversation = db.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id,
-            Conversation.organization_id == organization_id,
+            Conversation.organization_id == membership.organization_id,
             Conversation.deleted_at.is_(None),
         )
     )
-    if not conversation:
+    if not conversation or not can_touch_conversation(db, conversation, user, membership):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     return conversation
 
@@ -116,16 +123,17 @@ def list_messages(
     conversation_id: uuid.UUID,
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_MSG_DEFAULT_LIMIT, ge=1, le=500),
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Message]:
+    user, membership = current
     conversation = db.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id,
-            Conversation.organization_id == organization_id,
+            Conversation.organization_id == membership.organization_id,
         )
     )
-    if not conversation:
+    if not conversation or not can_touch_conversation(db, conversation, user, membership):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     stmt = (
         select(Message)
@@ -179,17 +187,19 @@ _CONV_DEFAULT_LIMIT = 50
 def update_conversation(
     conversation_id: uuid.UUID,
     payload: ConversationUpdate,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    auth: tuple[User, Membership] = Depends(require_min_role("agent")),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Conversation:
+    user, membership = auth
+    organization_id = membership.organization_id
     conversation = db.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id,
             Conversation.organization_id == organization_id,
         )
     )
-    if not conversation:
+    if not conversation or not can_touch_conversation(db, conversation, user, membership):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
     if payload.assigned_to_user_id is not None:
@@ -262,14 +272,22 @@ def list_conversations(
     conv_status: str | None = Query(default=None, alias="status"),
     channel_type: str | None = Query(default=None),
     priority: str | None = Query(default=None),
+    assigned_to: str | None = Query(
+        default=None, description='Filter by assignee: "me" or a member user id'
+    ),
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_CONV_DEFAULT_LIMIT, ge=1, le=200),
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ):
-    has_filters = any([conv_status, channel_type, priority])
-    use_cache = not has_filters and after is None and limit == _CONV_DEFAULT_LIMIT
+    user, membership = current
+    organization_id = membership.organization_id
+    personal = inbox_is_personal(db, membership)
+    has_filters = any([conv_status, channel_type, priority, assigned_to])
+    # Personal-mode responses must never read or write the org-wide cache key —
+    # an admin's cached page would otherwise be served to a scoped agent.
+    use_cache = not has_filters and after is None and limit == _CONV_DEFAULT_LIMIT and not personal
     if use_cache:
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
@@ -292,6 +310,16 @@ def list_conversations(
         stmt = stmt.where(Conversation.channel_type == channel_type)
     if priority:
         stmt = stmt.where(Conversation.priority == priority)
+    if assigned_to:
+        if assigned_to == "me":
+            stmt = stmt.where(Conversation.assigned_to_user_id == user.id)
+        else:
+            try:
+                stmt = stmt.where(Conversation.assigned_to_user_id == uuid.UUID(assigned_to))
+            except ValueError:
+                pass
+    if personal:
+        stmt = stmt.where(personal_inbox_clause(user))
 
     if after:
         try:
@@ -353,6 +381,7 @@ def list_conversations(
 def create_conversation(
     payload: ConversationCreate,
     response: Response,
+    auth: tuple[User, Membership] = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -417,17 +446,26 @@ def create_conversation(
 @router.post("/messages", response_model=MessageRead, status_code=201)
 def create_message(
     payload: MessageCreate,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    auth: tuple[User, Membership] = Depends(require_min_role("agent")),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> Message:
+    user, membership = auth
+    organization_id = membership.organization_id
+    # Inbound messages exist only via provider webhooks — a client-supplied
+    # "inbound" would fabricate what a customer said (and skip entitlements).
+    if payload.direction != "outbound":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Only outbound messages can be created here; inbound arrives via webhooks",
+        )
     conversation = db.scalar(
         select(Conversation).where(
             Conversation.id == payload.conversation_id,
             Conversation.organization_id == organization_id,
         )
     )
-    if conversation is None:
+    if conversation is None or not can_touch_conversation(db, conversation, user, membership):
         raise HTTPException(status_code=404, detail="Conversation not found")
     if payload.direction == "outbound":
         ensure_entitled(db, organization_id, f"{conversation.channel_type}:outbound")
@@ -462,16 +500,18 @@ def create_message(
 @router.get("/{conversation_id}/notes", response_model=list[NoteRead])
 def list_conversation_notes(
     conversation_id: uuid.UUID,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Note]:
+    user, membership = current
+    organization_id = membership.organization_id
     conversation = db.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id,
             Conversation.organization_id == organization_id,
         )
     )
-    if not conversation:
+    if not conversation or not can_touch_conversation(db, conversation, user, membership):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     notes = list(
         db.scalars(
@@ -490,21 +530,26 @@ def list_conversation_notes(
 def create_conversation_note(
     conversation_id: uuid.UUID,
     payload: NoteCreate,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    auth: tuple[User, Membership] = Depends(require_min_role("agent")),
     db: Session = Depends(get_db),
 ) -> Note:
+    user, membership = auth
+    organization_id = membership.organization_id
     conversation = db.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id,
             Conversation.organization_id == organization_id,
         )
     )
-    if not conversation:
+    if not conversation or not can_touch_conversation(db, conversation, user, membership):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     note = Note(
         organization_id=organization_id,
         contact_id=conversation.contact_id,
         conversation_id=conversation_id,
+        # Attribution: team notes are readable org-wide, so the author matters
+        # (accountability — every shared-inbox product shows it).
+        author_user_id=user.id,
         body=payload.body,
     )
     db.add(note)

@@ -14,6 +14,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_organization_id
+from app.core.permissions import require_min_role
 from app.db.session import get_db
 from app.models.ai import CallAINote
 from app.models.calls import Call
@@ -132,7 +133,7 @@ def create_call(
 def update_call_status(
     call_id: uuid.UUID,
     payload: CallStatusUpdate,
-    current: tuple[User, Membership] = Depends(get_current_user),
+    current: tuple[User, Membership] = Depends(require_min_role("agent")),
     db: Session = Depends(get_db),
 ) -> Call:
     user, membership = current

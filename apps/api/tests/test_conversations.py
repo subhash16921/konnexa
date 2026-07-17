@@ -132,17 +132,17 @@ def test_outbound_sms_is_dispatched_via_twilio(client, db, monkeypatch):
     assert msg.channel_type == "sms"
 
 
-def test_create_inbound_message(client):
+def test_create_inbound_message_is_rejected(client):
+    # Inbound exists only via provider webhooks — a client-supplied "inbound"
+    # would fabricate what a customer said (RBAC audit 2026-07-16).
     contact = _make_contact(client)
     conv = client.post(
         "/v1/conversations", json={"contact_id": contact["id"]}, headers=ORG_HEADERS
     ).json()
     payload = {"conversation_id": conv["id"], "body": "Yes, confirmed!", "direction": "inbound"}
     r = client.post("/v1/conversations/messages", json=payload, headers=ORG_HEADERS)
-    assert r.status_code == 201
-    msg = r.json()
-    assert msg["direction"] == "inbound"
-    assert msg["status"] == "received"
+    assert r.status_code == 422
+    assert "webhook" in r.json()["detail"]
 
 
 def test_list_messages_returns_created(client):

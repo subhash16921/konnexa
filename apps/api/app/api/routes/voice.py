@@ -19,6 +19,7 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 from app.api.deps import get_current_user, get_organization_id
 from app.api.webhook_security import validate_twilio_signature
 from app.core.config import settings
+from app.core.permissions import require_min_role
 from app.core.redis import get_async_redis, get_redis
 from app.db.session import SessionLocal, get_db, set_org_context
 from app.models.calls import Call
@@ -76,7 +77,8 @@ VALID_AVAILABILITY = {"available", "busy", "break", "offline"}
 
 @router.get("/token")
 def get_voice_token(
-    current_user: tuple[User, Membership] = Depends(get_current_user),
+    # Viewer is read-only: no softphone registration, no dialling.
+    current_user: tuple[User, Membership] = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -134,7 +136,8 @@ class AvailabilityUpdate(BaseModel):
 @router.patch("/availability")
 def set_availability(
     body: AvailabilityUpdate,
-    current_user: tuple[User, Membership] = Depends(get_current_user),
+    # Agent+ only: an "available" viewer would be routed live customer calls.
+    current_user: tuple[User, Membership] = Depends(require_min_role("agent")),
     db: Session = Depends(get_db),
 ) -> dict:
     """Set the calling agent's availability status (+ optional Not-Ready reason)."""
@@ -488,7 +491,7 @@ async def voice_twiml_inbound_complete(request: Request) -> PlainTextResponse:
 @router.post("/calls")
 def create_outbound_call(
     payload: dict,
-    current_user: tuple[User, Membership] = Depends(get_current_user),
+    current_user: tuple[User, Membership] = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -526,7 +529,7 @@ class DispositionUpdate(BaseModel):
 def set_call_disposition(
     call_id: uuid.UUID,
     body: DispositionUpdate,
-    current_user: tuple[User, Membership] = Depends(get_current_user),
+    current_user: tuple[User, Membership] = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),

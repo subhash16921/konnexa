@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_current_user, get_organization_id
 from app.core.cache import CONTACTS_LIST_CACHE_KEY, cache_bust, cache_get, cache_set
 from app.core.limiter import limiter
-from app.core.permissions import require_role
+from app.core.permissions import require_min_role, require_role
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.calls import Call
@@ -200,6 +200,7 @@ def _e164_or_422(raw: str, field: str) -> str:
 def create_contact(
     payload: ContactCreate,
     response: Response,
+    auth: tuple = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -389,6 +390,7 @@ def import_contacts(
 def update_contact(
     contact_id: uuid.UUID,
     payload: ContactUpdate,
+    auth: tuple = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -415,6 +417,9 @@ def update_contact(
 @router.delete("/{contact_id}", status_code=204)
 def delete_contact(
     contact_id: uuid.UUID,
+    # No mainstream telecalling CRM lets a plain agent delete records
+    # (HubSpot: delete permission off for reps; Aircall: admin).
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -560,6 +565,7 @@ def _assert_contact(contact_id: uuid.UUID, organization_id: uuid.UUID, db: Sessi
 def add_contact_channel(
     contact_id: uuid.UUID,
     payload: ContactChannelCreate,
+    auth: tuple = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -615,6 +621,7 @@ def update_contact_channel(
     contact_id: uuid.UUID,
     channel_id: uuid.UUID,
     payload: ContactChannelUpdate,
+    auth: tuple = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -660,6 +667,9 @@ def update_contact_channel(
 def delete_contact_channel(
     contact_id: uuid.UUID,
     channel_id: uuid.UUID,
+    # Deleting the E.164 silently breaks DNC dedupe and call matching — keep
+    # it agent+ (fixing a wrong number is daily work) but never viewer.
+    auth: tuple = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -686,6 +696,7 @@ def delete_contact_channel(
 def add_contact_tag(
     contact_id: uuid.UUID,
     payload: ContactTagAdd,
+    auth: tuple = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -719,6 +730,7 @@ def add_contact_tag(
 def remove_contact_tag(
     contact_id: uuid.UUID,
     tag_id: uuid.UUID,
+    auth: tuple = Depends(require_min_role("agent")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),

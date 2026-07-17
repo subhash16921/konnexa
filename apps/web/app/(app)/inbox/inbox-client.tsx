@@ -187,7 +187,7 @@ function ConvSkeleton() {
 
 // ── filter bar ─────────────────────────────────────────────────────────────
 
-type Filters = { status: string; channel_type: string };
+type Filters = { status: string; channel_type: string; assigned_to: string };
 
 function FilterBar({
   filters,
@@ -232,6 +232,18 @@ function FilterBar({
         <option value="sms">SMS</option>
         <option value="voice">Voice</option>
       </select>
+      <button
+        onClick={() => onChange({ assigned_to: filters.assigned_to === "me" ? "" : "me" })}
+        className={cn(
+          "rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
+          filters.assigned_to === "me"
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-input text-muted-foreground hover:text-foreground",
+        )}
+        title="Only conversations assigned to me"
+      >
+        Mine
+      </button>
     </div>
   );
 }
@@ -734,6 +746,7 @@ export function InboxClient({
   const [filters, setFilters] = useState<Filters>({
     status: searchParams.get("status") ?? "",
     channel_type: searchParams.get("channel_type") ?? "",
+    assigned_to: searchParams.get("assigned_to") ?? "",
   });
   const [loadingConvs, setLoadingConvs] = useState(false);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(
@@ -861,6 +874,7 @@ export function InboxClient({
       const qs = new URLSearchParams();
       if (f.status) qs.set("status", f.status);
       if (f.channel_type) qs.set("channel_type", f.channel_type);
+      if (f.assigned_to) qs.set("assigned_to", f.assigned_to);
       qs.set("after", nextCursor);
       const res = await fetch(`/api/conversations?${qs}`);
       if (res.ok) {

@@ -577,9 +577,11 @@ def update_session(
     if not session or session.organization_id != membership.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-    # Agents can only manage their own session; supervisors/admins can manage any
+    # Agents can only manage their own session; supervisors/admins can manage
+    # any. (Was `rank < 2` — dead code, since agent rank IS 2: any agent could
+    # pause/end a colleague's session. RBAC audit 2026-07-16.)
     rank = ROLE_HIERARCHY.get(membership.role, 0)
-    if rank < 2 and session.agent_user_id != user.id:
+    if rank < ROLE_HIERARCHY["supervisor"] and session.agent_user_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
     now = datetime.now(UTC)
@@ -718,9 +720,10 @@ def submit_disposition(
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-    # Only the agent who owns the session can submit (or supervisors+)
+    # Only the agent who owns the session can submit (or supervisors+).
+    # (Same dead `rank < 2` fix as session management above.)
     rank = ROLE_HIERARCHY.get(membership.role, 0)
-    if rank < 2 and session.agent_user_id != user.id:
+    if rank < ROLE_HIERARCHY["supervisor"] and session.agent_user_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
     if campaign_call.acw_completed_at is not None:
@@ -1169,10 +1172,16 @@ async def dashboard_stream(
 def get_campaign_stats(
     campaign_id: uuid.UUID,
     auth: tuple[User, Membership] = Depends(require_min_role("agent")),
+    db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
 ) -> dict:
     """Return Redis stats hash for a campaign. Returns zeros if not yet loaded."""
     _, membership = auth
+    # Tenancy: the stats key is only guessable-by-UUID safe if we verify the
+    # campaign belongs to the caller's org (cross-tenant IDOR, audit 2026-07-16).
+    campaign = db.get(Campaign, campaign_id)
+    if campaign is None or campaign.organization_id != membership.organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
     stats = r.hgetall(STATS_KEY.format(campaign_id))
     return {
         "total": int(stats.get("total", 0)),
