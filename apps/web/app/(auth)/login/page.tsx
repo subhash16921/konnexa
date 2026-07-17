@@ -20,6 +20,7 @@ export default function LoginPage() {
   // challenge; we collect a TOTP/backup code and exchange it for the session.
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
+  const [ssoLoading, setSsoLoading] = useState(false);
 
   // Read ?expired=1 from the URL without useSearchParams (avoids the Suspense
   // boundary requirement for statically rendered client pages).
@@ -52,6 +53,32 @@ export default function LoginPage() {
       setError("Could not connect to server");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleSSO() {
+    if (!email.trim()) {
+      setError("Enter your work email first, then use single sign-on.");
+      return;
+    }
+    setError(null);
+    setSsoLoading(true);
+    try {
+      const res = await fetch("/api/sso/authorize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (res.ok) {
+        const { authorize_url } = await res.json();
+        window.location.assign(authorize_url); // hand off to the identity provider
+        return;
+      }
+      setError("No single sign-on is set up for that email domain — use your password.");
+    } catch {
+      setError("Could not start single sign-on.");
+    } finally {
+      setSsoLoading(false);
     }
   }
 
@@ -180,6 +207,18 @@ export default function LoginPage() {
             )}
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? "Signing in…" : "Sign in"}
+            </Button>
+            <div className="relative py-1 text-center">
+              <span className="bg-card px-2 text-xs text-muted-foreground">or</span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={handleSSO}
+              disabled={ssoLoading}
+            >
+              {ssoLoading ? "Redirecting…" : "Use single sign-on"}
             </Button>
             <p className="text-center text-xs text-muted-foreground">
               <a href="/forgot-password" className="text-primary underline underline-offset-4">
