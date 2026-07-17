@@ -13,7 +13,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_organization_id
-from app.core.cache import cache_bust, cache_get, cache_set
+from app.core.cache import cache_bust, cache_epoch, cache_get, cache_set
 from app.core.permissions import require_min_role
 from app.core.redis import get_async_redis, get_redis
 from app.db.session import get_db
@@ -289,6 +289,9 @@ def list_conversations(
     # an admin's cached page would otherwise be served to a scoped agent.
     use_cache = not has_filters and after is None and limit == _CONV_DEFAULT_LIMIT and not personal
     if use_cache:
+        # Epoch BEFORE reading the DB — see cache_epoch: a concurrent write's
+        # bust must invalidate this read's later cache_set.
+        read_epoch = cache_epoch(r, _CACHE_KEY.format(organization_id))
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
             _conv_next_cursor(response, cached, limit)
@@ -371,7 +374,10 @@ def list_conversations(
     # channels is empty but the filter shows it" incident, 2026-07-15).
     if use_cache:
         cache_set(
-            r, _CACHE_KEY.format(organization_id), [c.model_dump(mode="json") for c in convos]
+            r,
+            _CACHE_KEY.format(organization_id),
+            [c.model_dump(mode="json") for c in convos],
+            epoch=read_epoch,
         )
     _conv_next_cursor(response, convos, limit)
     return convos

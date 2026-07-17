@@ -735,6 +735,8 @@ export function InboxClient({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const memberName = (id: string | null | undefined) =>
+    id ? (members.find((m) => m.user_id === id)?.full_name ?? null) : null;
   const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
   // Keyset "Load more": cursor for the next page (null = no more), seeded from
   // the server-rendered first page's X-Next-Cursor.
@@ -1004,15 +1006,20 @@ export function InboxClient({
     };
   }, [selectedConvIds]);
 
-  // Default the composer to the channel the customer last used.
+  // Default the composer to the channel the customer last used — for the
+  // deep-link (?contact=) mount path only. Row clicks set the default
+  // synchronously in their handler: this effect runs AFTER paint, so under
+  // load it could land after the user already clicked the channel toggle and
+  // silently re-route their reply to the wrong thread (live e2e race).
+  const channelDefaultedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedGroup) return;
+    if (!selectedGroup || channelDefaultedFor.current === selectedContactId) return;
+    channelDefaultedFor.current = selectedContactId;
     const lastMessaging = selectedGroup.conversations.find(
       (c) => c.channel_type === "whatsapp" || c.channel_type === "sms",
     );
     setReplyChannel((lastMessaging?.channel_type as "whatsapp" | "sms") ?? "whatsapp");
     setChannelView("");
-    // Re-default only when the customer changes, not on every list refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedContactId]);
 
@@ -1305,6 +1312,19 @@ export function InboxClient({
                           return;
                         }
                         setSelectedContactId(group.contactId);
+                        {
+                          // Mark as defaulted so the mount-path effect skips —
+                          // it runs post-paint and could otherwise override a
+                          // toggle click the user makes right after selecting.
+                          channelDefaultedFor.current = group.contactId;
+                          const lastMessaging = group.conversations.find(
+                            (c) => c.channel_type === "whatsapp" || c.channel_type === "sms",
+                          );
+                          setReplyChannel(
+                            (lastMessaging?.channel_type as "whatsapp" | "sms") ?? "whatsapp",
+                          );
+                          setChannelView("");
+                        }
                         setSeenAt((prev) => {
                           const next = { ...prev };
                           for (const c of group.conversations) {
@@ -1569,6 +1589,9 @@ export function InboxClient({
                           <Lock className="h-3 w-3 text-amber-600" aria-hidden="true" />
                           <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
                             Internal note
+                            {memberName(item.data.author_user_id)
+                              ? ` — ${memberName(item.data.author_user_id)}`
+                              : ""}
                           </span>
                         </div>
                         <p className="text-sm leading-relaxed text-foreground">{item.data.body}</p>
