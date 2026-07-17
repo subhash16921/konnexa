@@ -507,6 +507,7 @@ export function TasksClient({
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [bulkLoading, setBulkLoading] = useState(false);
+  const [confirmBulkComplete, setConfirmBulkComplete] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -865,7 +866,7 @@ export function TasksClient({
       {selected.size > 0 && (
         <BulkActionBar
           count={selected.size}
-          onComplete={handleBulkComplete}
+          onComplete={() => setConfirmBulkComplete(true)}
           onClear={() => setSelected(new Set())}
           loading={bulkLoading}
         />
@@ -899,6 +900,20 @@ export function TasksClient({
         onCancel={() => setDeleteTarget(null)}
         onConfirm={confirmDelete}
         busy={deleting}
+      />
+
+      <ConfirmModal
+        open={confirmBulkComplete}
+        heading={`Mark ${selected.size} task${selected.size !== 1 ? "s" : ""} complete?`}
+        body="The selected tasks will be marked complete. You can reopen them individually if needed."
+        confirmLabel="Mark complete"
+        variant="warning"
+        onCancel={() => setConfirmBulkComplete(false)}
+        onConfirm={() => {
+          setConfirmBulkComplete(false);
+          void handleBulkComplete();
+        }}
+        busy={bulkLoading}
       />
     </>
   );

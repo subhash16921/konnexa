@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { AutoReplySettings } from "@/components/auto-reply-settings";
+import { ChangePasswordCard } from "@/components/change-password-card";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { ActionMenu } from "@/components/ui/action-menu";
@@ -638,6 +639,7 @@ export default function SettingsPage() {
               </p>
             </CardContent>
           </Card>
+          <ChangePasswordCard />
           <p className="text-sm text-muted-foreground">
             Organisation settings, phone numbers, and team management are handled by your
             workspace admin.
@@ -1389,6 +1391,8 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          <ChangePasswordCard />
 
           <AutoReplySettings />
 
