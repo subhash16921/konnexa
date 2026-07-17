@@ -9,7 +9,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.cache import cache_bust, cache_get, cache_set
+from app.core.cache import cache_bust, cache_epoch, cache_get, cache_set
 from app.core.permissions import require_min_role
 from app.core.redis import get_redis
 from app.db.session import get_db
@@ -98,6 +98,9 @@ def list_tasks(
     # cached page would be served to an agent (and vice versa).
     use_cache = not has_filters and after is None and limit == _DEFAULT_LIMIT and scope is None
     if use_cache:
+        # Epoch BEFORE reading the DB — see cache_epoch: a concurrent write's
+        # bust must invalidate this read's later cache_set.
+        read_epoch = cache_epoch(r, _CACHE_KEY.format(organization_id))
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
             _task_next_cursor(response, cached, limit)
@@ -169,6 +172,7 @@ def list_tasks(
             r,
             _CACHE_KEY.format(organization_id),
             [TaskRead.model_validate(t).model_dump(mode="json") for t in tasks],
+            epoch=read_epoch,
         )
     _task_next_cursor(response, tasks, limit)
     return tasks

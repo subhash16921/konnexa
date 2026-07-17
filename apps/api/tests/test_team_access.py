@@ -461,3 +461,117 @@ def test_numbers_webhooks_blank_for_agents(client, agent):
     _, agent_h = agent
     body = client.get("/v1/numbers", headers=agent_h).json()
     assert body["sms_webhook"] == "" and body["voice_webhook"] == ""
+
+
+# ── P1 train 2: revoked tokens, consent audit, template lock ─────────────────
+
+
+def test_revoked_member_token_loses_org_reads(client, db, org, agent):
+    agent_user, agent_h = agent
+    # Live token works on an org-id route...
+    assert client.get("/v1/campaigns", headers=agent_h).status_code == 200
+
+    m = db.scalar(select(Membership).where(Membership.user_id == agent_user.id))
+    m.status = "inactive"
+    db.commit()
+
+    # ...but dies the moment the membership is suspended — not 8 h later
+    # when the JWT expires (get_organization_id re-checks per request now).
+    assert client.get("/v1/campaigns", headers=agent_h).status_code == 403
+    assert client.get("/v1/contacts", headers=agent_h).status_code == 403
+
+
+def test_consent_flip_is_audited(client, db, org, agent, contact):
+    from app.models.ops import AuditLog
+
+    user, agent_h = agent
+    r = client.patch(
+        f"/v1/contacts/{contact.id}", json={"consent_status": "opted_in"}, headers=agent_h
+    )
+    assert r.status_code == 200
+
+    entry = db.scalar(select(AuditLog).where(AuditLog.action == "contacts.consent_change"))
+    assert entry is not None
+    assert entry.actor_user_id == user.id
+    assert entry.payload == {"from": "unknown", "to": "opted_in"}
+
+    # Non-consent edits write no audit noise.
+    client.patch(f"/v1/contacts/{contact.id}", json={"display_name": "Renamed"}, headers=agent_h)
+    rows = db.scalars(select(AuditLog).where(AuditLog.action == "contacts.consent_change")).all()
+    assert len(rows) == 1
+
+
+def test_channel_delete_is_audited(client, db, org, agent, contact):
+    from app.models.crm import ContactChannel
+    from app.models.ops import AuditLog
+
+    _, agent_h = agent
+    ch = ContactChannel(
+        organization_id=org.id,
+        contact_id=contact.id,
+        channel_type="voice",
+        channel_value="+919812340000",
+        is_primary=True,
+    )
+    db.add(ch)
+    db.commit()
+
+    r = client.delete(f"/v1/contacts/{contact.id}/channels/{ch.id}", headers=agent_h)
+    assert r.status_code == 204
+    entry = db.scalar(select(AuditLog).where(AuditLog.action == "contacts.channel_delete"))
+    assert entry is not None and entry.payload["channel_value"] == "+919812340000"
+
+
+def test_template_locked_while_campaign_active(client, db, org, supervisor):
+    from app.models.templates import Campaign, Template
+
+    _, sup_h = supervisor
+    template = Template(
+        organization_id=org.id, name="Blast", kind="sms", body="Hi {{name}}", status="draft"
+    )
+    db.add(template)
+    db.flush()
+    campaign = Campaign(
+        organization_id=org.id,
+        name="Live blast",
+        campaign_type="sms",
+        status="active",
+        template_id=template.id,
+    )
+    db.add(campaign)
+    db.commit()
+
+    # Mid-send edits/deletes would rewrite or pause the in-flight blast → 409.
+    r = client.patch(f"/v1/templates/{template.id}", json={"body": "pwned"}, headers=sup_h)
+    assert r.status_code == 409
+    assert "pause" in r.json()["detail"].lower()
+    assert client.delete(f"/v1/templates/{template.id}", headers=sup_h).status_code == 409
+
+    campaign.status = "paused"
+    db.commit()
+    assert (
+        client.patch(
+            f"/v1/templates/{template.id}", json={"body": "Hello {{name}}"}, headers=sup_h
+        ).status_code
+        == 200
+    )
+
+
+def test_cache_set_discards_stale_read_after_bust():
+    """The grouped-inbox e2e race: a list read that started before a write
+    commits must not re-poison the cache after that write busted it."""
+    import fakeredis
+
+    from app.core.cache import cache_bust, cache_epoch, cache_get, cache_set
+
+    r = fakeredis.FakeRedis(decode_responses=True)
+    key = "cache:convos:test"
+
+    epoch = cache_epoch(r, key)  # read starts…
+    cache_bust(r, key)  # …a write lands mid-read
+    cache_set(r, key, [{"id": "stale"}], epoch=epoch)  # late write-back
+    assert cache_get(r, key) is None  # stale snapshot rejected
+
+    epoch = cache_epoch(r, key)
+    cache_set(r, key, [{"id": "fresh"}], epoch=epoch)  # clean read caches fine
+    assert cache_get(r, key) == [{"id": "fresh"}]
