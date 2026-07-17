@@ -36,6 +36,7 @@ from app.api.routes import (
     public_api,
     reports,
     search,
+    sso,
     tags,
     tasks,
     templates,
@@ -181,6 +182,7 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(auth.router, prefix="/v1")
+app.include_router(sso.router, prefix="/v1")
 app.include_router(invites.router, prefix="/v1")
 app.include_router(members.router, prefix="/v1")
 app.include_router(numbers.router, prefix="/v1")

@@ -25,6 +25,7 @@ import { ConfirmModal } from "@/components/confirm-modal";
 import { DataPrivacyCard } from "@/components/data-privacy-card";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { MfaCard } from "@/components/mfa-card";
+import { SSOCard } from "@/components/sso-card";
 import { WebhooksCard } from "@/components/webhooks-card";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { PageHeader } from "@/components/page-header";
@@ -1180,6 +1181,8 @@ export default function SettingsPage() {
               </form>
             </CardContent>
           </Card>
+
+          <SSOCard />
 
           <ApiKeysCard />
 

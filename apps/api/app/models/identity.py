@@ -276,3 +276,37 @@ class Invite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     accepted_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
     organization: Mapped[Organization] = relationship(back_populates="invites")
+
+
+class OrgSSOConfig(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Per-organization OIDC single sign-on. Opt-in: an org with no row here
+    uses email + password as normal. `email_domain` captures which login
+    emails route to this org's IdP. `enforced` = SSO-only (password login
+    disabled for this domain); default False keeps password login available.
+    The client_secret is an IdP credential — stored here (tenant-scoped), like
+    the Twilio subaccount token pattern."""
+
+    __tablename__ = "org_sso_configs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", name="uq_sso_org"),
+        UniqueConstraint("email_domain", name="uq_sso_domain"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(40), nullable=False, default="oidc")
+    email_domain: Mapped[str] = mapped_column(String(180), nullable=False)
+    # OIDC discovery document URL (e.g. Entra:
+    # https://login.microsoftonline.com/<tenant>/v2.0/.well-known/openid-configuration)
+    discovery_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    client_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    client_secret: Mapped[str] = mapped_column(String(500), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    enforced: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Domain ownership: SSO only routes/enforces once the org proves it controls
+    # email_domain via a DNS TXT record (konnexa-verification=<token>).
+    verification_token: Mapped[str] = mapped_column(String(80), nullable=False)
+    domain_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

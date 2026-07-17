@@ -28,6 +28,7 @@ dependencies = [
   "sarvamai>=0.1.28",
   "anthropic>=0.116.0",
   "pyotp>=2.9.0",
+  "dnspython>=2.6",
 ]
 
 [project.optional-dependencies]
