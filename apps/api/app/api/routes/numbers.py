@@ -171,6 +171,11 @@ class ChannelAccountEntry(BaseModel):
     channel_type: str
     phone_number: str
     status: str
+    required_skill: str | None = None
+
+
+class RequiredSkillWrite(BaseModel):
+    required_skill: str | None = None
 
 
 @router.get("/accounts", response_model=list[ChannelAccountEntry])
@@ -194,6 +199,43 @@ def list_channel_accounts(
             channel_type=row.channel_type,
             phone_number=row.provider_account_id,
             status=row.status,
+            required_skill=(row.settings or {}).get("required_skill"),
         )
         for row in db.scalars(stmt)
     ]
+
+
+@router.patch("/accounts/{account_id}/skill", response_model=ChannelAccountEntry)
+def set_required_skill(
+    account_id: uuid.UUID,
+    payload: RequiredSkillWrite,
+    current: tuple = Depends(require_role("owner", "admin")),
+    db: Session = Depends(get_db),
+) -> ChannelAccountEntry:
+    """Route inbound calls to this number preferentially to agents with the
+    given skill (owner/admin). Clearing it (null) restores plain routing."""
+    _user, membership = current
+    account = db.scalar(
+        select(ChannelAccount).where(
+            ChannelAccount.id == account_id,
+            ChannelAccount.organization_id == membership.organization_id,
+        )
+    )
+    if not account:
+        raise HTTPException(status_code=404, detail="Number not found")
+    skill = (payload.required_skill or "").strip().lower() or None
+    settings = dict(account.settings or {})
+    if skill:
+        settings["required_skill"] = skill
+    else:
+        settings.pop("required_skill", None)
+    account.settings = settings
+    db.commit()
+    db.refresh(account)
+    return ChannelAccountEntry(
+        id=account.id,
+        channel_type=account.channel_type,
+        phone_number=account.provider_account_id,
+        status=account.status,
+        required_skill=(account.settings or {}).get("required_skill"),
+    )

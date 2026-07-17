@@ -12,7 +12,7 @@ from app.models.crm import (
 )
 from app.models.dialler import CampaignCall, CampaignSession, DispositionCode, DNCEntry
 from app.models.entitlements import OrgEntitlement
-from app.models.identity import Membership, Organization, User
+from app.models.identity import Membership, MemberSkill, Organization, User
 from app.models.leads import LeadWebhook
 from app.models.messaging import ChannelAccount, Conversation, Message, MessageEvent
 from app.models.ops import AuditLog, WebhookEvent
@@ -35,6 +35,7 @@ __all__ = [
     "ContactTag",
     "Conversation",
     "LeadWebhook",
+    "MemberSkill",
     "Membership",
     "Message",
     "MessageEvent",
