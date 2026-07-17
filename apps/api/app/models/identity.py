@@ -54,6 +54,9 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # NULL = platform defaults (settings.recording_retention_days / the
     # standard lead→customer stage list).
     recording_retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # DPDP retention: NULL = keep indefinitely. When set, message bodies older
+    # than N days are redacted by the retention sweep (metadata/threads kept).
+    message_retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lifecycle_stages: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
     # Team-access policy (owner/admin configurable, RBAC audit 2026-07-16):
