@@ -40,6 +40,7 @@ from app.api.routes import (
     tasks,
     templates,
     voice,
+    webhook_endpoints,
     webhooks,
 )
 from app.core.config import settings
@@ -203,4 +204,5 @@ app.include_router(audit_logs.router, prefix="/v1")
 app.include_router(privacy.router, prefix="/v1")
 app.include_router(api_keys.router, prefix="/v1")
 app.include_router(public_api.router, prefix="/v1")
+app.include_router(webhook_endpoints.router, prefix="/v1")
 app.include_router(platform_admin.router)  # no /v1 prefix — internal routes

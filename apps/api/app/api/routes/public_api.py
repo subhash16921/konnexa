@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,6 +24,7 @@ from app.models.messaging import Conversation, Message
 from app.models.ops import ApiKey
 from app.services.contact_import import normalise_phone
 from app.services.entitlements import ensure_entitled
+from app.services.webhooks_out import emit as emit_event
 
 router = APIRouter(prefix="/public", tags=["public-api"])
 
@@ -117,6 +118,7 @@ def get_contact(
 @router.post("/contacts", response_model=PublicContact, status_code=201)
 def create_contact(
     payload: PublicContactCreate,
+    background: BackgroundTasks,
     key: ApiKey = Depends(require_scope("contacts:write")),
     db: Session = Depends(get_db),
 ) -> PublicContact:
@@ -148,6 +150,12 @@ def create_contact(
         )
     db.commit()
     db.refresh(contact)
+    background.add_task(
+        emit_event,
+        key.organization_id,
+        "contact.created",
+        {"id": str(contact.id), "display_name": contact.display_name},
+    )
     return _contact_out(db, contact)
 
 
