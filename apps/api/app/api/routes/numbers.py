@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.routes.audit_logs import write_audit_log
 from app.core.permissions import require_role
 from app.db.session import get_db
 from app.models.identity import Organization
@@ -95,7 +96,7 @@ def assign_number(
     db: Session = Depends(get_db),
 ) -> AssignNumberResponse:
     """Owner/admin: assign an owned Twilio number to the caller's org."""
-    _user, membership = current
+    user, membership = current
 
     org = db.get(Organization, membership.organization_id)
     if org is None:
@@ -111,6 +112,15 @@ def assign_number(
     except twilio_numbers.NumberAssignmentError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
+    write_audit_log(
+        db,
+        organization_id=org.id,
+        actor_user_id=user.id,
+        action="number.assigned",
+        target_type="phone_number",
+        payload={"phone_number": payload.phone_number, "channels": list(payload.channel_types)},
+    )
+    db.commit()
     urls = twilio_numbers.webhook_urls()
     return AssignNumberResponse(
         phone_number=payload.phone_number,
@@ -127,7 +137,7 @@ def remove_number(
     db: Session = Depends(get_db),
 ) -> None:
     """Owner/admin: deactivate all channel accounts for this phone number."""
-    _user, membership = current
+    user, membership = current
 
     # phone_number may arrive URL-encoded (e.g. %2B44...)
     decoded = urllib.parse.unquote(phone_number)
@@ -144,6 +154,14 @@ def remove_number(
 
     for row in rows:
         row.status = "inactive"
+    write_audit_log(
+        db,
+        organization_id=membership.organization_id,
+        actor_user_id=user.id,
+        action="number.removed",
+        target_type="phone_number",
+        payload={"phone_number": decoded},
+    )
     db.commit()
     log.info("Deactivated number %s for org %s", decoded, membership.organization_id)
 

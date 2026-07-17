@@ -24,9 +24,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { access_token } = await upstream.json();
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set("token", access_token, {
+  const data = await upstream.json();
+  // MFA is on: no token yet — hand the challenge back to the client, which
+  // collects a code and calls /api/mfa-verify.
+  if (data.mfa_required) {
+    return NextResponse.json({ mfa_required: true, mfa_token: data.mfa_token });
+  }
+  const res = NextResponse.json({
+    ok: true,
+    enrollment_required: Boolean(data.enrollment_required),
+  });
+  res.cookies.set("token", data.access_token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
