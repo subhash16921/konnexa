@@ -548,8 +548,18 @@ export function CallsClient({
         setCalls((prev) => {
           const i = prev.findIndex((c) => c.id === call.id);
           if (i === -1) return [call, ...prev];
+          // The SSE frame is a lightweight event shape (no recording_url,
+          // ai_summary or contact_id) — merge over the existing row so a
+          // disposition save doesn't blank the Recording button and AI
+          // summary until the next reload (RBAC audit P2).
           const next = [...prev];
-          next[i] = { ...call, contact_name: call.contact_name ?? prev[i].contact_name };
+          next[i] = {
+            ...prev[i],
+            ...call,
+            contact_name: call.contact_name ?? prev[i].contact_name,
+            recording_url: call.recording_url ?? prev[i].recording_url,
+            ai_summary: call.ai_summary ?? prev[i].ai_summary,
+          };
           return next;
         });
       } catch {

@@ -575,3 +575,60 @@ def test_cache_set_discards_stale_read_after_bust():
     epoch = cache_epoch(r, key)
     cache_set(r, key, [{"id": "fresh"}], epoch=epoch)  # clean read caches fine
     assert cache_get(r, key) == [{"id": "fresh"}]
+
+
+# ── P2 polish: in-app password change ────────────────────────────────────────
+
+
+def test_change_password_flow(client, db, org):
+    from app.core.security import create_access_token, hash_password, verify_password
+    from app.models.identity import Membership, User
+
+    user = User(
+        email=f"pw@{org.slug}.example",
+        full_name="PW User",
+        password_hash=hash_password("OldPass123!"),
+    )
+    db.add(user)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=user.id, role="agent", status="active"))
+    db.commit()
+    token = create_access_token(user_id=str(user.id), org_id=str(org.id), role="agent")
+    h = {"Authorization": f"Bearer {token}"}
+
+    # Wrong current password → 400, nothing changes.
+    assert (
+        client.post(
+            "/v1/auth/change-password",
+            json={"current_password": "nope", "new_password": "BrandNew456!"},
+            headers=h,
+        ).status_code
+        == 400
+    )
+    # Same as current → 400.
+    assert (
+        client.post(
+            "/v1/auth/change-password",
+            json={"current_password": "OldPass123!", "new_password": "OldPass123!"},
+            headers=h,
+        ).status_code
+        == 400
+    )
+    # Correct current → 204 and the hash actually changes.
+    assert (
+        client.post(
+            "/v1/auth/change-password",
+            json={"current_password": "OldPass123!", "new_password": "BrandNew456!"},
+            headers=h,
+        ).status_code
+        == 204
+    )
+    db.refresh(user)
+    assert verify_password("BrandNew456!", user.password_hash)
+
+
+def test_change_password_requires_auth(client):
+    assert client.post(
+        "/v1/auth/change-password",
+        json={"current_password": "x", "new_password": "BrandNew456!"},
+    ).status_code in (401, 403)

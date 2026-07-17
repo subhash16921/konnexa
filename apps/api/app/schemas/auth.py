@@ -96,6 +96,15 @@ class SetPasswordRequest(BaseModel):
     _check_password = field_validator("password")(staticmethod(validate_password_strength))
 
 
+class ChangePasswordRequest(BaseModel):
+    """Signed-in user changing their own password (needs the current one)."""
+
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8)
+
+    _check_password = field_validator("new_password")(staticmethod(validate_password_strength))
+
+
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
