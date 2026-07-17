@@ -5,6 +5,7 @@ import { CheckSquare, ChevronDown, ChevronUp, Plus, Trash2, X } from "lucide-rea
 import { toast } from "sonner";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { roleBelow, useOrg } from "@/components/org-context";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -281,6 +282,10 @@ function TaskModal({
   onCreated?: (t: Task) => void;
 }) {
   const isEdit = !!task;
+  // Agents claim (unassigned → me) or release (me → unassigned); arbitrary
+  // reassignment is supervisor+ (server-enforced; this mirrors it).
+  const { role, userId } = useOrg();
+  const canReassign = !roleBelow(role, "supervisor");
   const [title, setTitle] = useState(task?.title ?? "");
   const [status, setStatus] = useState(task?.status ?? "open");
   const [priority, setPriority] = useState(task?.priority ?? "normal");
@@ -398,18 +403,29 @@ function TaskModal({
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">Assignee</label>
-            <select
-              className={sel}
-              value={assignedTo}
-              onChange={(e) => setAssignedTo(e.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.user_id}>
-                  {m.full_name}
-                </option>
-              ))}
-            </select>
+            {canReassign ? (
+              <select
+                className={sel}
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.user_id}>
+                    {m.full_name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                className={sel}
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {userId && <option value={userId}>Me</option>}
+              </select>
+            )}
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium">Contact</label>
@@ -456,6 +472,8 @@ export function TasksClient({
   contacts: Contact[];
   initialDue?: "" | "today";
 }) {
+  const { role } = useOrg();
+  const canDelete = !roleBelow(role, "supervisor");
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [loading, setLoading] = useState(false);
   // Keyset "Load more": cursor for the next page (null = no more), seeded from
@@ -814,12 +832,14 @@ export function TasksClient({
                         className="px-4 py-3"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setDeleteTarget(task);
+                          if (canDelete) setDeleteTarget(task);
                         }}
                       >
-                        <button className="text-muted-foreground transition-colors hover:text-red-600">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {canDelete && (
+                          <button className="text-muted-foreground transition-colors hover:text-red-600">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

@@ -54,6 +54,8 @@ interface OrgData {
   timezone: string;
   seat_limit: number;
   lifecycle_stages?: string[] | null;
+  inbox_visibility?: string;
+  agents_claim_unassigned?: boolean;
   entitlements?: Record<string, boolean>;
 }
 
@@ -126,6 +128,8 @@ export default function SettingsPage() {
   const [orgEditing, setOrgEditing] = useState(false);
   const [orgSaving, setOrgSaving] = useState(false);
 
+  const [accessSaving, setAccessSaving] = useState(false);
+
   const [invites, setInvites] = useState<Invite[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -190,20 +194,25 @@ export default function SettingsPage() {
 
   async function loadData() {
     try {
-      const [invRes, membRes, numsRes, meRes] = await Promise.all([
-        fetch("/api/invites"),
-        fetch("/api/staff"),
-        fetch("/api/numbers"),
-        fetch("/api/auth/me"),
-      ]);
-      if (invRes.ok) setInvites(await invRes.json());
-      if (membRes.ok) setStaff(await membRes.json());
-      if (numsRes.ok) setPhoneNumbers(await numsRes.json());
+      const meRes = await fetch("/api/auth/me");
+      let manager = false;
       if (meRes.ok) {
         const me = await meRes.json();
         setCurrentUserRole(me.role ?? "agent");
         setCurrentUserId(me.user_id ?? "");
+        manager = me.role === "owner" || me.role === "admin";
       }
+      // Management data only for the management view — agents got 403 console
+      // noise and the full roster/webhook URLs in their network tab.
+      if (!manager) return;
+      const [invRes, membRes, numsRes] = await Promise.all([
+        fetch("/api/invites"),
+        fetch("/api/staff"),
+        fetch("/api/numbers"),
+      ]);
+      if (invRes.ok) setInvites(await invRes.json());
+      if (membRes.ok) setStaff(await membRes.json());
+      if (numsRes.ok) setPhoneNumbers(await numsRes.json());
     } catch {
       // silently fail — empty state shown
     }
@@ -227,6 +236,32 @@ export default function SettingsPage() {
   useEffect(() => {
     loadCodes();
   }, []);
+
+  async function saveTeamAccess(patch: {
+    inbox_visibility?: string;
+    agents_claim_unassigned?: boolean;
+  }) {
+    setAccessSaving(true);
+    try {
+      const res = await fetch("/api/organizations/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        toast.error(d.detail ?? "Failed to save team access");
+        return;
+      }
+      const updated: OrgData = await res.json();
+      setOrg(updated);
+      toast.success("Team access updated");
+    } catch {
+      toast.error("Could not connect to server");
+    } finally {
+      setAccessSaving(false);
+    }
+  }
 
   async function handleSaveOrg(e: React.FormEvent) {
     e.preventDefault();
@@ -1304,6 +1339,56 @@ export default function SettingsPage() {
           <LeadSourcesCard
             canManage={currentUserRole === "owner" || currentUserRole === "admin"}
           />
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Team access</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                What agents can see. Supervisors, admins and owners always see everything.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">Inbox visibility for agents</p>
+                  <p className="text-xs text-muted-foreground">
+                    Shared: agents see the whole team inbox (recommended for small teams).
+                    Personal: agents only see conversations assigned to them, plus unassigned
+                    ones.
+                  </p>
+                </div>
+                <select
+                  className="rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={org?.inbox_visibility ?? "shared"}
+                  disabled={accessSaving}
+                  onChange={(e) => saveTeamAccess({ inbox_visibility: e.target.value })}
+                >
+                  <option value="shared">Shared team inbox</option>
+                  <option value="personal">Personal (assigned only)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                <div>
+                  <p className="text-sm font-medium">Unassigned tasks</p>
+                  <p className="text-xs text-muted-foreground">
+                    When on, agents see the unassigned task pool and can claim tasks for
+                    themselves. When off, only tasks you assign to them.
+                  </p>
+                </div>
+                <select
+                  className="rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={org?.agents_claim_unassigned === false ? "off" : "on"}
+                  disabled={accessSaving}
+                  onChange={(e) =>
+                    saveTeamAccess({ agents_claim_unassigned: e.target.value === "on" })
+                  }
+                >
+                  <option value="on">Agents can see &amp; claim</option>
+                  <option value="off">Managers assign everything</option>
+                </select>
+              </div>
+            </CardContent>
+          </Card>
 
           <AutoReplySettings />
 

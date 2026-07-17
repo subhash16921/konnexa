@@ -599,7 +599,7 @@ export function CallsClient({
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-normal">Calls</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Inbound and outbound call history across your organisation.
+            Inbound and outbound call history.
           </p>
         </div>
         <div className="flex items-center gap-3">

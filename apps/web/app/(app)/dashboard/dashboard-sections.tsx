@@ -6,19 +6,23 @@ import { MetricCard } from "@/components/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDue, getActiveCalls, getContacts, getConversations, getDashboardStats, getNumbers, getReports, getTasks } from "@/lib/api";
+import { formatDue, getActiveCalls, getContacts, getConversations, getDashboardStats, getMe, getNumbers, getReports, getTasks } from "@/lib/api";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
 
 const LANE_LIMIT = 10;
 
 export async function DashboardSections() {
+  const me = await getMe();
+  // Onboarding is an admin surface (its steps link to number assignment) —
+  // don't fetch its inputs for agents at all.
+  const isManager = me?.role === "owner" || me?.role === "admin";
   const [conversations, tasks, stats, contacts, numbers, report] = await Promise.all([
     getConversations().catch(() => []),
     getTasks().catch(() => []),
     getDashboardStats().catch(() => null),
-    getContacts().catch(() => []),
-    getNumbers().catch(() => ({ items: [] })),
-    getReports(90).catch(() => null),
+    isManager ? getContacts().catch(() => []) : Promise.resolve([]),
+    isManager ? getNumbers().catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+    isManager ? getReports(90).catch(() => null) : Promise.resolve(null),
   ]);
 
   const onboardingSteps = [
@@ -170,9 +174,11 @@ export async function DashboardSections() {
 
   return (
     <>
-      <div className="mb-4">
-        <OnboardingChecklist steps={onboardingSteps} />
-      </div>
+      {isManager && (
+        <div className="mb-4">
+          <OnboardingChecklist steps={onboardingSteps} />
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {metrics.map((metric) => (
           <MetricCard key={metric.label} {...metric} />

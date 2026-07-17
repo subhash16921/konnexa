@@ -105,6 +105,13 @@ export interface Task {
   updated_at: string;
 }
 
+export interface Me {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: string;
+}
+
 export interface Member {
   id: string;
   user_id: string;
@@ -253,6 +260,7 @@ export interface DayCount {
 
 export interface ReportsSummary {
   period_days: number;
+  scope: "personal" | "org";
   total_conversations: number;
   conversations_open: number;
   conversations_resolved: number;
@@ -426,6 +434,10 @@ export interface DashboardStats {
 
 export function getDashboardStats() {
   return apiFetch<DashboardStats>("/dashboard/stats");
+}
+
+export function getMe() {
+  return apiFetch<Me>("/auth/me", false).catch(() => null);
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

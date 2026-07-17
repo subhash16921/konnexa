@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -132,6 +133,10 @@ class OrgRead(BaseModel):
     auto_reply_message: str = ""
     # NULL = the platform default pipeline (lead → prospect → customer → inactive).
     lifecycle_stages: list[str] | None = None
+    # Team-access policy (owner/admin decide): shared inbox vs personal, and
+    # whether agents may see/claim unassigned tasks.
+    inbox_visibility: str = "shared"
+    agents_claim_unassigned: bool = True
 
     model_config = {"from_attributes": True}
 
@@ -156,6 +161,8 @@ class OrgUpdate(BaseModel):
     business_days: str | None = Field(default=None, pattern=r"^[1-7]{0,7}$")
     auto_reply_message: str | None = Field(default=None, max_length=1000)
     lifecycle_stages: list[str] | None = Field(default=None, max_length=10)
+    inbox_visibility: Literal["shared", "personal"] | None = None
+    agents_claim_unassigned: bool | None = None
 
     @field_validator("lifecycle_stages")
     @classmethod
