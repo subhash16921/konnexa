@@ -378,7 +378,11 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
             # attribution — this powers agent-scoped call history, per-agent
             # reports, and sticky routing (shared with routes/voice.py).
             membership = pick_inbound_agent(
-                db, org_id, from_number=from_number or None, caller_contact_id=contact.id
+                db,
+                org_id,
+                from_number=from_number or None,
+                caller_contact_id=contact.id,
+                required_skill=(account.settings or {}).get("required_skill") if account else None,
             )
             call = Call(
                 organization_id=org_id,

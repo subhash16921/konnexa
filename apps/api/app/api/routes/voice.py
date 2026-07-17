@@ -396,6 +396,7 @@ async def voice_twiml_inbound(request: Request) -> PlainTextResponse:
                 account.organization_id,
                 from_number=from_number or None,
                 caller_contact_id=caller_contact_id,
+                required_skill=(account.settings or {}).get("required_skill"),
             )
             if membership:
                 agent_identity = str(membership.user_id)
