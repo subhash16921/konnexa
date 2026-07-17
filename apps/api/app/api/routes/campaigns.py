@@ -372,3 +372,140 @@ def enrol_audience(
         skipped_already_enrolled=skipped,
         flagged_dnc=flagged,
     )
+
+
+# ── Analytics ────────────────────────────────────────────────────────────────
+
+
+class DispositionCount(BaseModel):
+    code: str
+    count: int
+
+
+class CampaignAnalytics(BaseModel):
+    # Recipient funnel (all campaign types)
+    total_recipients: int
+    pending: int
+    sent: int
+    delivered: int
+    failed: int
+    dialling: int
+    exhausted: int
+    # Engagement — distinct campaign contacts with an inbound message after
+    # the campaign went out. An approximation (any inbound counts, not only
+    # direct replies) and labeled as such in the UI.
+    replies: int
+    reply_rate: float | None
+    # Voice campaigns
+    calls_attempted: int
+    calls_connected: int
+    connect_rate: float | None
+    total_talk_seconds: int
+    dispositions: list[DispositionCount]
+
+
+@router.get("/{campaign_id}/analytics", response_model=CampaignAnalytics)
+def campaign_analytics(
+    campaign_id: uuid.UUID,
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
+    db: Session = Depends(get_db),
+) -> CampaignAnalytics:
+    """Per-campaign outcome funnel — supervisor+ (same guard as campaign CRUD)."""
+    _, membership = auth
+    organization_id = membership.organization_id
+    campaign = db.scalar(
+        select(Campaign).where(
+            Campaign.id == campaign_id,
+            Campaign.organization_id == organization_id,
+        )
+    )
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    status_counts = dict(
+        db.execute(
+            select(CampaignRecipient.status, func.count())
+            .where(CampaignRecipient.campaign_id == campaign.id)
+            .group_by(CampaignRecipient.status)
+        ).all()
+    )
+    total = sum(status_counts.values())
+
+    # Replies: distinct campaign contacts with any inbound message after send.
+    replies = 0
+    if campaign.sent_at is not None:
+        from app.models.messaging import Message
+
+        campaign_contacts = select(CampaignRecipient.contact_id).where(
+            CampaignRecipient.campaign_id == campaign.id
+        )
+        replies = (
+            db.scalar(
+                select(func.count(func.distinct(Message.contact_id))).where(
+                    Message.organization_id == organization_id,
+                    Message.direction == "inbound",
+                    Message.created_at >= campaign.sent_at,
+                    Message.contact_id.in_(campaign_contacts),
+                )
+            )
+            or 0
+        )
+    reached = status_counts.get("sent", 0) + status_counts.get("delivered", 0)
+    reply_rate = round(replies / reached, 4) if reached else None
+
+    # Voice outcomes via CampaignCall → Call.
+    from app.models.calls import Call
+
+    calls_attempted = (
+        db.scalar(select(func.count()).where(CampaignCall.campaign_id == campaign.id)) or 0
+    )
+    calls_connected = (
+        db.scalar(
+            select(func.count())
+            .select_from(CampaignCall)
+            .join(Call, Call.id == CampaignCall.call_id)
+            .where(
+                CampaignCall.campaign_id == campaign.id,
+                Call.status == "completed",
+            )
+        )
+        or 0
+    )
+    talk_seconds = (
+        db.scalar(
+            select(func.coalesce(func.sum(Call.duration_seconds), 0))
+            .select_from(CampaignCall)
+            .join(Call, Call.id == CampaignCall.call_id)
+            .where(CampaignCall.campaign_id == campaign.id)
+        )
+        or 0
+    )
+    dispositions = [
+        DispositionCount(code=code, count=n)
+        for code, n in db.execute(
+            select(CampaignCall.disposition_code, func.count())
+            .where(
+                CampaignCall.campaign_id == campaign.id,
+                CampaignCall.disposition_code.isnot(None),
+            )
+            .group_by(CampaignCall.disposition_code)
+            .order_by(func.count().desc())
+        ).all()
+    ]
+
+    return CampaignAnalytics(
+        total_recipients=total,
+        pending=status_counts.get("pending", 0),
+        sent=status_counts.get("sent", 0),
+        delivered=status_counts.get("delivered", 0),
+        failed=status_counts.get("failed", 0),
+        dialling=status_counts.get("dialling", 0),
+        exhausted=status_counts.get("exhausted", 0),
+        replies=replies,
+        reply_rate=reply_rate,
+        calls_attempted=calls_attempted,
+        calls_connected=calls_connected,
+        connect_rate=round(calls_connected / calls_attempted, 4) if calls_attempted else None,
+        total_talk_seconds=int(talk_seconds),
+        dispositions=dispositions,
+    )
