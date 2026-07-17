@@ -60,7 +60,7 @@ def _assert_denied(resp, service):
 # ── Boundary 1: outbound message create ─────────────────────────────────────
 
 
-def test_outbound_message_denied_without_channel_service(client, db, bare_org):
+def test_outbound_message_denied_without_channel_service(client, db, bare_org, bare_auth):
     contact = Contact(organization_id=bare_org.id, display_name="C")
     db.add(contact)
     db.flush()
@@ -71,7 +71,7 @@ def test_outbound_message_denied_without_channel_service(client, db, bare_org):
     resp = client.post(
         "/v1/conversations/messages",
         json={"conversation_id": str(convo.id), "direction": "outbound", "body": "hi"},
-        headers=_hdr(bare_org),
+        headers=bare_auth,
     )
     _assert_denied(resp, "sms:outbound")
     # nothing persisted as a message
@@ -80,7 +80,9 @@ def test_outbound_message_denied_without_channel_service(client, db, bare_org):
     assert db.scalars(select(Message).where(Message.organization_id == bare_org.id)).all() == []
 
 
-def test_inbound_message_unaffected_by_entitlements(client, db, bare_org):
+def test_inbound_message_rejected_at_api(client, db, bare_org, bare_auth):
+    # Inbound is webhook-only now (forgery fix) — the API 422s before
+    # entitlements are even consulted.
     contact = Contact(organization_id=bare_org.id, display_name="C")
     db.add(contact)
     db.flush()
@@ -91,9 +93,9 @@ def test_inbound_message_unaffected_by_entitlements(client, db, bare_org):
     resp = client.post(
         "/v1/conversations/messages",
         json={"conversation_id": str(convo.id), "direction": "inbound", "body": "hello"},
-        headers=_hdr(bare_org),
+        headers=bare_auth,
     )
-    assert resp.status_code == 201, resp.text  # inbound is never blocked (read-only rule)
+    assert resp.status_code == 422, resp.text
 
 
 # ── Boundary 2: outbound call create ────────────────────────────────────────
@@ -229,11 +231,11 @@ def test_twiml_direct_dial_refused_without_voice_out(client, bare_org):
     assert "<Dial>" not in resp.text
 
 
-def test_outbound_message_to_missing_conversation_is_404(client, bare_org):
+def test_outbound_message_to_missing_conversation_is_404(client, bare_org, bare_auth):
     resp = client.post(
         "/v1/conversations/messages",
         json={"conversation_id": str(uuid.uuid4()), "direction": "outbound", "body": "x"},
-        headers=_hdr(bare_org),
+        headers=bare_auth,
     )
     assert resp.status_code == 404, resp.text
 

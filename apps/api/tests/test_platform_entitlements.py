@@ -285,7 +285,23 @@ def test_grant_then_revoke_takes_effect_immediately(client, platform_admin, db, 
     db.add(convo)
     db.commit()
 
-    tenant_headers = {"X-Organization-Id": str(plain_org.id)}
+    # Message POST is role-guarded now — mint a member token for the plain org.
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
+    tenant_owner = User(
+        email="owner@ent-plain.example",
+        full_name="Plain Owner",
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(tenant_owner)
+    db.flush()
+    db.add(Membership(organization_id=plain_org.id, user_id=tenant_owner.id, role="owner"))
+    db.commit()
+    tenant_token = create_access_token(
+        user_id=str(tenant_owner.id), org_id=str(plain_org.id), role="owner"
+    )
+    tenant_headers = {"Authorization": f"Bearer {tenant_token}"}
     msg = {"conversation_id": str(convo.id), "direction": "outbound", "body": "hi"}
     admin = _headers(platform_admin)
 

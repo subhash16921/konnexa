@@ -39,6 +39,9 @@ export async function proxyJSON(
   // Keyset pagination cursor (list endpoints) — forward so clients can page.
   const nextCursor = res.headers.get("X-Next-Cursor");
   if (nextCursor) headersOut["X-Next-Cursor"] = nextCursor;
+  // File downloads (CSV export) — keep the filename the API chose.
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition) headersOut["Content-Disposition"] = disposition;
   return new NextResponse(data, { status: res.status, headers: headersOut });
 }
 
@@ -82,6 +85,9 @@ export async function proxyRequest(req: NextRequest, path: string): Promise<Next
   // Keyset pagination cursor (list endpoints) — forward so clients can page.
   const nextCursor = res.headers.get("X-Next-Cursor");
   if (nextCursor) headersOut["X-Next-Cursor"] = nextCursor;
+  // File downloads (CSV export) — keep the filename the API chose.
+  const disposition = res.headers.get("Content-Disposition");
+  if (disposition) headersOut["Content-Disposition"] = disposition;
   return new NextResponse(data, { status: res.status, headers: headersOut });
 }
 

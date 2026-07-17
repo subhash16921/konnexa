@@ -22,11 +22,28 @@ from app.models.identity import Organization
 
 @pytest.fixture
 def iso_headers(db) -> dict[str, str]:
-    """Org header for a fresh, empty organization owned by this test."""
+    """Owner-token headers for a fresh, empty organization owned by this test
+    (list/create endpoints are role-scoped now — header-only auth 401s)."""
+    from app.core.security import create_access_token, hash_password
+    from app.models.identity import Membership, User
+
     org = Organization(id=uuid.uuid4(), name="Paging Org", slug=f"paging-{uuid.uuid4().hex[:8]}")
     db.add(org)
+    db.flush()
+    owner = User(
+        email=f"owner@{org.slug}.example",
+        full_name="Paging Owner",
+        password_hash=hash_password("x" * 10),
+    )
+    db.add(owner)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=owner.id, role="owner"))
     db.commit()
-    return {"X-Organization-Id": str(org.id)}
+    token = create_access_token(user_id=str(owner.id), org_id=str(org.id), role="owner")
+    return {
+        "X-Organization-Id": str(org.id),
+        "Authorization": f"Bearer {token}",
+    }
 
 
 def _seed_conversations(client, headers: dict, n: int) -> None:

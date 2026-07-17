@@ -68,7 +68,7 @@ def test_reports_summary_period_days(client, owner_headers):
     assert len(data["conversations_by_day"]) == 7
 
 
-def test_reports_summary_counts_messages(client, owner_headers):
+def test_reports_summary_counts_messages(client, db, org, owner_headers):
     contact = client.post("/v1/contacts", json={"display_name": "Test"}, headers=ORG_HEADERS).json()
     conv = client.post(
         "/v1/conversations",
@@ -80,11 +80,20 @@ def test_reports_summary_counts_messages(client, owner_headers):
         json={"conversation_id": conv["id"], "body": "hi", "direction": "outbound"},
         headers=ORG_HEADERS,
     )
-    client.post(
-        "/v1/conversations/messages",
-        json={"conversation_id": conv["id"], "body": "hey", "direction": "inbound"},
-        headers=ORG_HEADERS,
+    # Inbound is webhook-only at the API now — seed the received message directly.
+    from app.models.messaging import Message
+
+    db.add(
+        Message(
+            organization_id=org.id,
+            conversation_id=conv["id"],
+            direction="inbound",
+            channel_type="whatsapp",
+            body="hey",
+            status="received",
+        )
     )
+    db.commit()
     r = client.get("/v1/reports/summary", headers=owner_headers)
     assert r.status_code == 200
     data = r.json()

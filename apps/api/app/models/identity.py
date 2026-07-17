@@ -56,6 +56,14 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     recording_retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lifecycle_stages: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
+    # Team-access policy (owner/admin configurable, RBAC audit 2026-07-16):
+    # inbox_visibility "shared" = every agent sees the whole team inbox
+    # (Freshdesk/Front default); "personal" = agents see only conversations
+    # assigned to them (+ unassigned). agents_claim_unassigned controls whether
+    # agents see the unassigned task pool and may claim tasks for themselves.
+    inbox_visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="shared")
+    agents_claim_unassigned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
     # Twilio multi-tenancy: each org gets one Twilio subaccount. Only the SID is
     # stored here; the subaccount auth_token lives in Key Vault (see
     # app.services.twilio_provisioning). twilio_status tracks provisioning state:
