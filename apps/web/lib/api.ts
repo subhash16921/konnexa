@@ -398,8 +398,12 @@ export function getDNCList(orgId: string) {
   return apiFetch<DNCEntry[]>(`/organizations/${orgId}/dnc`, false);
 }
 
-export function getReports(days = 30) {
-  return apiFetch<ReportsSummary>(`/reports/summary?days=${days}`, false);
+export function getReports(days = 30, from?: string, to?: string) {
+  const qs =
+    from || to
+      ? `from_date=${from ?? ""}&to_date=${to ?? ""}`
+      : `days=${days}`;
+  return apiFetch<ReportsSummary>(`/reports/summary?${qs}`, false);
 }
 
 export interface AgentReportRow {

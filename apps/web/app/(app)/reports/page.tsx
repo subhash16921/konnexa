@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BarChart2, MessageSquareText, Phone, CheckSquare, Send } from "lucide-react";
 
+import { DateRangePicker } from "@/components/date-range-picker";
 import { ExportCsvButton } from "@/components/export-csv-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -89,9 +90,10 @@ function ProgressRow({ label, value, max, color }: { label: string; value: numbe
 // ── period selector ───────────────────────────────────────────────────────────
 
 const PERIOD_OPTIONS = [
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
+  { value: "7", label: "7d" },
+  { value: "30", label: "30d" },
+  { value: "90", label: "90d" },
+  { value: "365", label: "1y" },
 ];
 
 function PeriodSelector({ current }: { current: number }) {
@@ -119,15 +121,16 @@ function PeriodSelector({ current }: { current: number }) {
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string }>;
+  searchParams: Promise<{ period?: string; from?: string; to?: string }>;
 }) {
-  const { period: periodParam } = await searchParams;
-  const period = Math.min(90, Math.max(7, Number(periodParam) || 30));
+  const { period: periodParam, from, to } = await searchParams;
+  const period = Math.min(365, Math.max(1, Number(periodParam) || 30));
+  const custom = Boolean(from || to);
 
   // 403 (agents/viewers: team table is supervisor+) hides the card; any OTHER
   // failure must be visible to supervisors, not silently identical to 403.
   const [r, agentsResult] = await Promise.all([
-    getReports(period).catch(() => null),
+    getReports(period, from, to).catch(() => null),
     getAgentReport(period).then(
       (rows) => ({ rows, failed: false }),
       (err: unknown) => ({
@@ -170,9 +173,16 @@ export default async function ReportsPage({
               : `Organisation-wide — last ${r.period_days} days`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ExportCsvButton report={r} />
-          <PeriodSelector current={period} />
+          <a
+            href={`/api/reports/calls.csv?${custom ? `from_date=${from ?? ""}&to_date=${to ?? ""}` : `days=${period}`}`}
+            className="rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+          >
+            Export calls
+          </a>
+          <DateRangePicker from={from} to={to} />
+          {!custom && <PeriodSelector current={period} />}
         </div>
       </div>
 
