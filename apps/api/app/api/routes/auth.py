@@ -142,6 +142,28 @@ def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)
             status_code=status.HTTP_403_FORBIDDEN, detail="No active organization membership"
         )
 
+    # If the user's OWN org enforces SSO (and its domain is verified/active),
+    # password login is disabled — they must use "Sign in with SSO". Scoped to
+    # the user's membership, so another org claiming the domain can't block them.
+    from app.models.identity import OrgSSOConfig
+    from app.services import sso as sso_service
+
+    # Owners keep password login as a break-glass, so a broken IdP can never
+    # permanently lock the whole org out of an enforced-SSO workspace.
+    if membership.role != "owner":
+        enforced = db.scalar(
+            select(OrgSSOConfig).where(
+                OrgSSOConfig.organization_id == membership.organization_id,
+                OrgSSOConfig.email_domain == sso_service.domain_of(user.email),
+                OrgSSOConfig.enforced.is_(True),
+            )
+        )
+        if enforced is not None and sso_service.is_active(enforced):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your organisation requires single sign-on — please sign in with SSO.",
+            )
+
     # Second factor: password alone doesn't mint an access token when MFA is on.
     if user.mfa_enabled:
         return LoginResult(
