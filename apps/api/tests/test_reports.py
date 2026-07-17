@@ -303,3 +303,97 @@ def test_summary_and_dashboard_are_personal_for_agents(client, db, org):
     }
     boss_dash = client.get("/v1/dashboard/stats", headers=boss_headers).json()
     assert boss_dash["calls_today"] == 2 and boss_dash["open_conversations"] == 2
+
+
+# ── Phase 3: custom ranges + raw export ──────────────────────────────────────
+
+
+def test_summary_custom_date_range(client, db, org, owner_headers):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.calls import Call
+
+    now = datetime.now(UTC)
+    # One call 200 days ago, one 5 days ago.
+    for age in (200, 5):
+        db.add(
+            Call(
+                organization_id=org.id,
+                direction="outbound",
+                call_type="webrtc",
+                status="completed",
+                started_at=now - timedelta(days=age),
+            )
+        )
+    db.commit()
+
+    # Default 30 days → only the recent call.
+    assert (
+        client.get("/v1/reports/summary?days=30", headers=owner_headers).json()["total_calls"] == 1
+    )
+    # Wide range (365) → both.
+    assert (
+        client.get("/v1/reports/summary?days=365", headers=owner_headers).json()["total_calls"] == 2
+    )
+    # Explicit historical window catches the old one and excludes the recent one.
+    frm = (now - timedelta(days=210)).date().isoformat()
+    to = (now - timedelta(days=190)).date().isoformat()
+    body = client.get(
+        f"/v1/reports/summary?from_date={frm}&to_date={to}", headers=owner_headers
+    ).json()
+    assert body["total_calls"] == 1 and body["scope"] == "org"
+
+
+def test_raw_calls_csv_export_role_scoped(client, db, org, owner_headers):
+    from datetime import UTC, datetime
+
+    from app.core.security import create_access_token, hash_password
+    from app.models.calls import Call
+    from app.models.identity import Membership, User
+
+    agent = User(
+        email=f"agent-exp@{org.slug}.example", full_name="A", password_hash=hash_password("x" * 10)
+    )
+    db.add(agent)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=agent.id, role="agent"))
+    db.add(
+        Call(
+            organization_id=org.id,
+            direction="outbound",
+            call_type="webrtc",
+            status="completed",
+            to_number="+919812345678",
+            agent_user_id=agent.id,
+            started_at=datetime.now(UTC),
+        )
+    )
+    other = User(
+        email=f"other-exp@{org.slug}.example", full_name="O", password_hash=hash_password("x" * 10)
+    )
+    db.add(other)
+    db.flush()
+    db.add(Membership(organization_id=org.id, user_id=other.id, role="agent"))
+    db.add(
+        Call(
+            organization_id=org.id,
+            direction="outbound",
+            call_type="webrtc",
+            status="completed",
+            to_number="+911110002222",
+            agent_user_id=other.id,
+            started_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+    agent_token = create_access_token(user_id=str(agent.id), org_id=str(org.id), role="agent")
+    agent_h = {"Authorization": f"Bearer {agent_token}"}
+
+    # Owner export: CSV with both calls.
+    r = client.get("/v1/reports/calls.csv", headers=owner_headers)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert "+919812345678" in r.text and "+911110002222" in r.text
+
+    # Agent export: only their own attributed call.
+    ra = client.get("/v1/reports/calls.csv", headers=agent_h)
+    assert "+919812345678" in ra.text and "+911110002222" not in ra.text

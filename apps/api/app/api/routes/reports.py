@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -11,7 +11,7 @@ from app.api.deps import get_current_user
 from app.core.permissions import require_min_role
 from app.db.session import get_db
 from app.models.calls import Call
-from app.models.crm import Task
+from app.models.crm import Contact, ContactChannel, Task
 from app.models.identity import Membership, User
 from app.models.messaging import Conversation, Message
 from app.services.call_visibility import own_calls_clause, sees_org_wide_calls
@@ -52,12 +52,25 @@ class ReportsSummary(BaseModel):
 @router.get("/summary", response_model=ReportsSummary)
 def get_summary(
     days: int = 30,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
     current: tuple[User, Membership] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ReportsSummary:
     user, membership = current
     organization_id = membership.organization_id
-    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
+    # Custom range (from_date/to_date) overrides the day preset; else last N
+    # days (clamped to a year). `until` bounds the top of the window so a real
+    # historical range works, not just "last N".
+    now = datetime.now(UTC)
+    if from_date or to_date:
+        since = from_date or (now - timedelta(days=max(1, min(days, 365))))
+        until = to_date or now
+        span_days = max(1, (until.date() - since.date()).days + 1)
+    else:
+        span_days = max(1, min(days, 365))
+        since = now - timedelta(days=span_days)
+        until = now
 
     # Agents/viewers get THEIR stats, not the org's (same rule as the call
     # log): assigned conversations/tasks, own calls, own/assigned messages.
@@ -84,7 +97,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Conversation.organization_id == organization_id,
-                Conversation.created_at >= since,
+                Conversation.created_at.between(since, until),
                 *conv_scope,
             )
         )
@@ -121,7 +134,7 @@ def get_summary(
         )
         .where(
             Conversation.organization_id == organization_id,
-            Conversation.created_at >= since,
+            Conversation.created_at.between(since, until),
             *conv_scope,
         )
         .group_by(func.date(Conversation.created_at))
@@ -131,8 +144,8 @@ def get_summary(
     # Fill in zeroes for days with no conversations
     day_map: dict[date, int] = {r.d: r.n for r in day_rows}
     conversations_by_day: list[DayCount] = []
-    for i in range(days):
-        d = (datetime.now(UTC) - timedelta(days=days - 1 - i)).date()
+    for i in range(span_days):
+        d = (until - timedelta(days=span_days - 1 - i)).date()
         conversations_by_day.append(DayCount(date=str(d), count=day_map.get(d, 0)))
 
     # ── Calls ──────────────────────────────────────────────────────────────────
@@ -140,7 +153,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Call.organization_id == organization_id,
-                Call.started_at >= since,
+                Call.started_at.between(since, until),
                 *call_scope,
             )
         )
@@ -151,7 +164,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Call.organization_id == organization_id,
-                Call.started_at >= since,
+                Call.started_at.between(since, until),
                 Call.status == "completed",
                 *call_scope,
             )
@@ -163,7 +176,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Call.organization_id == organization_id,
-                Call.started_at >= since,
+                Call.started_at.between(since, until),
                 Call.status.in_(["no-answer", "missed", "busy"]),
                 *call_scope,
             )
@@ -175,7 +188,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Call.organization_id == organization_id,
-                Call.started_at >= since,
+                Call.started_at.between(since, until),
                 Call.direction == "inbound",
                 *call_scope,
             )
@@ -187,7 +200,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Call.organization_id == organization_id,
-                Call.started_at >= since,
+                Call.started_at.between(since, until),
                 Call.direction == "outbound",
                 *call_scope,
             )
@@ -212,7 +225,7 @@ def get_summary(
             select(func.count()).where(
                 Task.organization_id == organization_id,
                 Task.status == "completed",
-                Task.completed_at >= since,
+                Task.completed_at.between(since, until),
                 *task_scope,
             )
         )
@@ -236,7 +249,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Message.organization_id == organization_id,
-                Message.created_at >= since,
+                Message.created_at.between(since, until),
                 Message.direction == "outbound",
                 *msg_scope,
             )
@@ -248,7 +261,7 @@ def get_summary(
         db.scalar(
             select(func.count()).where(
                 Message.organization_id == organization_id,
-                Message.created_at >= since,
+                Message.created_at.between(since, until),
                 Message.direction == "inbound",
                 *msg_scope,
             )
@@ -257,7 +270,7 @@ def get_summary(
     )
 
     return ReportsSummary(
-        period_days=days,
+        period_days=span_days,
         scope="personal" if personal else "org",
         total_conversations=total_convos,
         conversations_open=open_convos,
@@ -273,6 +286,79 @@ def get_summary(
         tasks_high_priority=tasks_high_priority,
         messages_sent=messages_sent,
         messages_received=messages_received,
+    )
+
+
+@router.get("/calls.csv")
+def export_calls_csv(
+    days: int = 30,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+    current: tuple[User, Membership] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Raw call log for the period as CSV — the dataset analysts ask for. Role
+    scoped exactly like the call log (agents/viewers get their own calls)."""
+    import csv
+    import io
+
+    user, membership = current
+    now = datetime.now(UTC)
+    until = to_date or now
+    since = from_date or (now - timedelta(days=max(1, min(days, 365))))
+
+    stmt = (
+        select(Call)
+        .where(
+            Call.organization_id == membership.organization_id,
+            Call.started_at.between(since, until),
+        )
+        .order_by(Call.started_at.desc().nullslast())
+        .limit(50_000)
+    )
+    if not sees_org_wide_calls(membership):
+        stmt = stmt.where(own_calls_clause(user))
+    calls = list(db.scalars(stmt))
+
+    # Resolve contact names by the customer-side number (same as the call log).
+    numbers = {(c.from_number if c.direction == "inbound" else c.to_number) for c in calls}
+    numbers.discard(None)
+    name_map: dict[str, str] = {}
+    if numbers:
+        rows = db.execute(
+            select(ContactChannel.channel_value, Contact.display_name)
+            .join(Contact, Contact.id == ContactChannel.contact_id)
+            .where(
+                ContactChannel.organization_id == membership.organization_id,
+                ContactChannel.channel_value.in_(numbers),
+            )
+        ).all()
+        name_map = {cv: dn for cv, dn in rows}
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(
+        ["Started", "Direction", "Status", "From", "To", "Contact", "Duration (s)", "Disposition"]
+    )
+    for c in calls:
+        party = c.from_number if c.direction == "inbound" else c.to_number
+        w.writerow(
+            [
+                c.started_at.isoformat() if c.started_at else "",
+                c.direction,
+                c.status,
+                c.from_number or "",
+                c.to_number or "",
+                name_map.get(party, "") if party else "",
+                c.duration_seconds if c.duration_seconds is not None else "",
+                c.disposition or "",
+            ]
+        )
+    stamp = now.strftime("%Y%m%d-%H%M")
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="konnexa-calls-{stamp}.csv"'},
     )
 
 
