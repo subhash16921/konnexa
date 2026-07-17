@@ -628,10 +628,7 @@ def test_change_password_flow(client, db, org):
 
 
 def test_change_password_requires_auth(client):
-    assert (
-        client.post(
-            "/v1/auth/change-password",
-            json={"current_password": "x", "new_password": "BrandNew456!"},
-        ).status_code
-        in (401, 403)
-    )
+    assert client.post(
+        "/v1/auth/change-password",
+        json={"current_password": "x", "new_password": "BrandNew456!"},
+    ).status_code in (401, 403)
