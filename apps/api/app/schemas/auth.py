@@ -37,6 +37,42 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
+class LoginResult(BaseModel):
+    """Login outcome. When MFA is enabled the caller gets an `mfa_token` (first
+    factor proven) and must exchange it via /auth/mfa/verify — no access token
+    yet. `enrollment_required` means the org mandates MFA and this user hasn't
+    set it up: they're let in but the UI must force enrolment."""
+
+    access_token: str | None = None
+    token_type: str = "bearer"
+    mfa_required: bool = False
+    mfa_token: str | None = None
+    enrollment_required: bool = False
+
+
+class MfaSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class MfaCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+
+
+class MfaEnableResponse(BaseModel):
+    backup_codes: list[str]
+
+
+class MfaVerifyRequest(BaseModel):
+    mfa_token: str = Field(min_length=10)
+    code: str = Field(min_length=6, max_length=20)
+
+
+class MfaStatusResponse(BaseModel):
+    enabled: bool
+    org_required: bool
+
+
 class MeResponse(BaseModel):
     user_id: str
     email: str
@@ -44,6 +80,8 @@ class MeResponse(BaseModel):
     organization_id: str
     role: str
     billing_access: bool = False
+    mfa_enabled: bool = False
+    org_requires_mfa: bool = False
 
 
 class InviteCreate(BaseModel):
@@ -146,6 +184,7 @@ class OrgRead(BaseModel):
     # whether agents may see/claim unassigned tasks.
     inbox_visibility: str = "shared"
     agents_claim_unassigned: bool = True
+    require_mfa: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -172,6 +211,7 @@ class OrgUpdate(BaseModel):
     lifecycle_stages: list[str] | None = Field(default=None, max_length=10)
     inbox_visibility: Literal["shared", "personal"] | None = None
     agents_claim_unassigned: bool | None = None
+    require_mfa: bool | None = None
 
     @field_validator("lifecycle_stages")
     @classmethod

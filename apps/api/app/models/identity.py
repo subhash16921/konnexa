@@ -64,6 +64,10 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     inbox_visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="shared")
     agents_claim_unassigned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
+    # Security: when true, every member must have MFA enabled — enforced at
+    # login (members without it are forced through enrolment).
+    require_mfa: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
     # Twilio multi-tenancy: each org gets one Twilio subaccount. Only the SID is
     # stored here; the subaccount auth_token lives in Key Vault (see
     # app.services.twilio_provisioning). twilio_status tracks provisioning state:
@@ -97,6 +101,14 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     full_name: Mapped[str] = mapped_column(String(180), nullable=False)
     password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    # MFA (TOTP, RFC 6238). totp_secret holds the base32 seed once enrolment
+    # begins; mfa_enabled flips true only after the first code is verified.
+    # mfa_backup_codes is a list of bcrypt hashes — single-use recovery codes
+    # shown once at enable time (never stored in the clear).
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mfa_backup_codes: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="user")
 

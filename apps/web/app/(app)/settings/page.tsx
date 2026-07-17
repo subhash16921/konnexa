@@ -22,6 +22,7 @@ import { AutoReplySettings } from "@/components/auto-reply-settings";
 import { ChangePasswordCard } from "@/components/change-password-card";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
+import { MfaCard } from "@/components/mfa-card";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -57,6 +58,7 @@ interface OrgData {
   lifecycle_stages?: string[] | null;
   inbox_visibility?: string;
   agents_claim_unassigned?: boolean;
+  require_mfa?: boolean;
   entitlements?: Record<string, boolean>;
 }
 
@@ -241,6 +243,7 @@ export default function SettingsPage() {
   async function saveTeamAccess(patch: {
     inbox_visibility?: string;
     agents_claim_unassigned?: boolean;
+    require_mfa?: boolean;
   }) {
     setAccessSaving(true);
     try {
@@ -640,6 +643,7 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
           <ChangePasswordCard />
+          <MfaCard />
           <p className="text-sm text-muted-foreground">
             Organisation settings, phone numbers, and team management are handled by your
             workspace admin.
@@ -1182,9 +1186,18 @@ export default function SettingsPage() {
                   <ClipboardList className="h-4 w-4 text-primary" />
                   <CardTitle>Audit log</CardTitle>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => void loadAuditLogs()} disabled={auditLoading}>
-                  {auditLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Load"}
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.location.assign("/api/audit-logs/export")}
+                  >
+                    Export CSV
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => void loadAuditLogs()} disabled={auditLoading}>
+                    {auditLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Load"}
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
@@ -1389,10 +1402,29 @@ export default function SettingsPage() {
                   <option value="off">Managers assign everything</option>
                 </select>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                <div>
+                  <p className="text-sm font-medium">Require two-factor authentication</p>
+                  <p className="text-xs text-muted-foreground">
+                    When on, every member must set up an authenticator app. Existing members are
+                    prompted to enrol at their next sign-in and can&rsquo;t turn it off.
+                  </p>
+                </div>
+                <select
+                  className="rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={org?.require_mfa ? "on" : "off"}
+                  disabled={accessSaving}
+                  onChange={(e) => saveTeamAccess({ require_mfa: e.target.value === "on" })}
+                >
+                  <option value="off">Optional (per member)</option>
+                  <option value="on">Required for everyone</option>
+                </select>
+              </div>
             </CardContent>
           </Card>
 
           <ChangePasswordCard />
+          <MfaCard />
 
           <AutoReplySettings />
 

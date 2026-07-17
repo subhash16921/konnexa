@@ -16,6 +16,10 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [expired, setExpired] = useState(false);
+  // Second factor: after a correct password when MFA is on, the API returns a
+  // challenge; we collect a TOTP/backup code and exchange it for the session.
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
 
   // Read ?expired=1 from the URL without useSearchParams (avoids the Suspense
   // boundary requirement for statically rendered client pages).
@@ -33,9 +37,37 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
+      const data = await res.json();
       if (!res.ok) {
-        const data = await res.json();
         setError(data.error ?? "Login failed");
+        return;
+      }
+      if (data.mfa_required) {
+        setMfaToken(data.mfa_token);
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      setError("Could not connect to server");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleVerify(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/mfa-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mfa_token: mfaToken, code: mfaCode.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Invalid code");
         return;
       }
       router.push("/dashboard");
@@ -58,11 +90,52 @@ export default function LoginPage() {
           <p className="text-sm text-muted-foreground">Sign in to your workspace</p>
         </CardHeader>
         <CardContent>
-          {expired && !error && (
+          {expired && !error && !mfaToken && (
             <p className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
               Your session has expired — please sign in again.
             </p>
           )}
+          {mfaToken ? (
+            <form onSubmit={handleVerify} className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Enter the 6-digit code from your authenticator app (or a backup code).
+              </p>
+              <div className="space-y-2">
+                <label htmlFor="mfa" className="text-sm font-medium">
+                  Authentication code
+                </label>
+                <Input
+                  id="mfa"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+              {error && (
+                <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
+              )}
+              <Button type="submit" className="w-full" disabled={loading || !mfaCode.trim()}>
+                {loading ? "Verifying…" : "Verify"}
+              </Button>
+              <p className="text-center text-xs text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMfaToken(null);
+                    setMfaCode("");
+                    setError(null);
+                  }}
+                  className="text-primary underline underline-offset-4"
+                >
+                  Back to sign in
+                </button>
+              </p>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <label htmlFor="email" className="text-sm font-medium">
@@ -120,6 +193,7 @@ export default function LoginPage() {
               </a>
             </p>
           </form>
+          )}
         </CardContent>
       </Card>
     </div>
