@@ -18,13 +18,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ApiKeysCard } from "@/components/api-keys-card";
 import { AutoReplySettings } from "@/components/auto-reply-settings";
 import { ChangePasswordCard } from "@/components/change-password-card";
-import { ApiKeysCard } from "@/components/api-keys-card";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { DataPrivacyCard } from "@/components/data-privacy-card";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { MfaCard } from "@/components/mfa-card";
+import { WebhooksCard } from "@/components/webhooks-card";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -1181,6 +1182,8 @@ export default function SettingsPage() {
           </Card>
 
           <ApiKeysCard />
+
+          <WebhooksCard />
 
           <DataPrivacyCard />
 

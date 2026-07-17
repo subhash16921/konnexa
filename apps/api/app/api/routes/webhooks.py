@@ -23,7 +23,7 @@ from app.models.messaging import ChannelAccount, Conversation, Message
 from app.models.ops import WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient
 from app.schemas.webhooks import WebhookAccepted
-from app.services import auto_reply
+from app.services import auto_reply, webhooks_out
 from app.services.call_routing import pick_inbound_agent
 from app.services.dialler import (
     ACW_KEY,
@@ -175,7 +175,7 @@ _validate_signature = validate_twilio_signature
 
 
 @router.post("/twilio", status_code=204)
-async def twilio_messaging(request: Request) -> Response:
+async def twilio_messaging(request: Request, background_tasks: BackgroundTasks) -> Response:
     """
     Receives inbound SMS and WhatsApp messages from Twilio.
     Twilio sends application/x-www-form-urlencoded.
@@ -270,6 +270,17 @@ async def twilio_messaging(request: Request) -> Response:
             )
         )
         conv.last_message_at = datetime.now(UTC)
+        background_tasks.add_task(
+            webhooks_out.emit,
+            org_id,
+            "message.received",
+            {
+                "conversation_id": str(conv.id),
+                "contact_id": str(contact.id),
+                "channel_type": channel_type,
+                "body": body,
+            },
+        )
 
         # After-hours auto-reply (ID-37): WhatsApp only, gated + deduped inside
         # the service, never raises — inbound ingestion must not depend on it.
@@ -412,7 +423,7 @@ async def twilio_voice(request: Request) -> PlainTextResponse:
 
 
 @router.post("/twilio/status", status_code=204)
-async def twilio_status_callback(request: Request) -> Response:
+async def twilio_status_callback(request: Request, background_tasks: BackgroundTasks) -> Response:
     """
     Receives call-completed and message-status callbacks from Twilio.
     Updates the relevant call or message record.
@@ -455,6 +466,19 @@ async def twilio_status_callback(request: Request) -> Response:
                     call.duration_seconds = int(duration_raw)
                 if call_status in ("completed", "failed", "busy", "no-answer", "canceled"):
                     call.ended_at = datetime.now(UTC)
+                if call_status == "completed":
+                    background_tasks.add_task(
+                        webhooks_out.emit,
+                        call.organization_id,
+                        "call.completed",
+                        {
+                            "id": str(call.id),
+                            "direction": call.direction,
+                            "duration_seconds": call.duration_seconds,
+                            "from_number": call.from_number,
+                            "to_number": call.to_number,
+                        },
+                    )
                 db.commit()
 
         elif message_sid and message_status:
