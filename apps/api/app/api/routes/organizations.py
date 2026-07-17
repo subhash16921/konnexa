@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.routes.audit_logs import write_audit_log
 from app.core.permissions import require_role
 from app.db.session import get_db
 from app.models.identity import Organization
@@ -48,13 +49,24 @@ def update_my_org(
     current: tuple = Depends(require_role("owner", "admin")),
     db: Session = Depends(get_db),
 ) -> OrgMeRead:
-    _, membership = current
+    user, membership = current
     org = _my_org_or_404(db, membership.organization_id)
     # Read the map BEFORE committing: if the entitlement read fails we 500 with
     # nothing written, never "saved but errored" (the update can't change grants).
     entitlements = effective_entitlements(db, org.id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    for field, value in changes.items():
         setattr(org, field, value)
+    # Config changes are compliance-relevant ("who changed our settings?").
+    write_audit_log(
+        db,
+        organization_id=org.id,
+        actor_user_id=user.id,
+        action="org.settings_updated",
+        target_type="organization",
+        target_id=org.id,
+        payload={"fields": sorted(changes.keys())},
+    )
     db.commit()
     db.refresh(org)
     return _org_me(org, entitlements)
