@@ -103,6 +103,11 @@ test("inbox groups a customer's channel threads into one row with a merged timel
   await page.getByRole("group", { name: "Send via channel" }).getByText("SMS").click();
   await page.getByLabel("Message body").fill("reply via sms toggle");
   await page.getByRole("button", { name: "Send message" }).click();
+  // The composer clears only after the POST succeeds — getByText alone
+  // matches the DRAFT still sitting in the textarea (Playwright text engine
+  // matches input values), which let every assertion below race the
+  // in-flight send. This was the whole identity of the "known flake".
+  await expect(page.getByLabel("Message body")).toHaveValue("");
   await expect(page.getByText("reply via sms toggle")).toBeVisible();
 
   const smsMsgs = await request
@@ -116,6 +121,7 @@ test("inbox groups a customer's channel threads into one row with a merged timel
   await page.getByRole("group", { name: "Send via channel" }).getByText("SMS").click();
   await page.getByLabel("Message body").fill("first sms to solo");
   await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByLabel("Message body")).toHaveValue(""); // send landed
   await expect(page.getByText("first sms to solo")).toBeVisible();
   await expect(page.getByRole("button", { name: "Solo Whatsapp", exact: true })).toHaveCount(1);
 

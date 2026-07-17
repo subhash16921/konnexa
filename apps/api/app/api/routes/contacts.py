@@ -20,7 +20,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, get_organization_id
 from app.api.routes.audit_logs import write_audit_log
-from app.core.cache import CONTACTS_LIST_CACHE_KEY, cache_bust, cache_get, cache_set
+from app.core.cache import (
+    CONTACTS_LIST_CACHE_KEY,
+    cache_bust,
+    cache_epoch,
+    cache_get,
+    cache_set,
+)
 from app.core.limiter import limiter
 from app.core.permissions import require_min_role, require_role
 from app.core.redis import get_redis
@@ -177,6 +183,9 @@ def list_contacts(
     has_filters = any([q, lifecycle_stage, consent_status, source, tag_id])
     use_cache = not has_filters and after is None and limit == _DEFAULT_LIMIT
     if use_cache:
+        # Epoch BEFORE reading the DB — see cache_epoch: a concurrent write's
+        # bust must invalidate this read's later cache_set.
+        read_epoch = cache_epoch(r, _CACHE_KEY.format(organization_id))
         cached = cache_get(r, _CACHE_KEY.format(organization_id))
         if cached is not None:
             _set_next_cursor(response, cached, limit)
@@ -240,6 +249,7 @@ def list_contacts(
             r,
             _CACHE_KEY.format(organization_id),
             [ContactRead.model_validate(c).model_dump(mode="json") for c in contacts],
+            epoch=read_epoch,
         )
     _set_next_cursor(response, contacts, limit)
     return contacts
@@ -474,8 +484,24 @@ def update_contact(
     )
     if not contact:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    # Consent flips re-enable (or block) outreach — a compliance-relevant
+    # change that must be attributable, especially opted_out → opted_in
+    # (legitimate when the agent obtains opt-in on a call, but never silent).
+    old_consent = contact.consent_status
+    for field, value in updates.items():
         setattr(contact, field, value)
+    if "consent_status" in updates and updates["consent_status"] != old_consent:
+        user, _membership = auth
+        write_audit_log(
+            db,
+            organization_id=organization_id,
+            actor_user_id=user.id,
+            action="contacts.consent_change",
+            target_type="contact",
+            target_id=contact.id,
+            payload={"from": old_consent, "to": updates["consent_status"]},
+        )
     db.commit()
     db.refresh(contact)
     cache_bust(r, _CACHE_KEY.format(organization_id))
@@ -752,6 +778,18 @@ def delete_contact_channel(
     )
     if not channel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    # Losing the E.164 silently breaks DNC dedupe and call matching — record
+    # who removed which number.
+    user, _membership = auth
+    write_audit_log(
+        db,
+        organization_id=organization_id,
+        actor_user_id=user.id,
+        action="contacts.channel_delete",
+        target_type="contact",
+        target_id=contact_id,
+        payload={"channel_type": channel.channel_type, "channel_value": channel.channel_value},
+    )
     db.delete(channel)
     db.commit()
     cache_bust(r, _CACHE_KEY.format(organization_id))
