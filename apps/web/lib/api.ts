@@ -394,6 +394,27 @@ export function getCampaignStats(id: string) {
   return apiFetch<CampaignStats>(`/dialler/campaigns/${id}/stats`, false);
 }
 
+export interface CampaignAnalytics {
+  total_recipients: number;
+  pending: number;
+  sent: number;
+  delivered: number;
+  failed: number;
+  dialling: number;
+  exhausted: number;
+  replies: number;
+  reply_rate: number | null;
+  calls_attempted: number;
+  calls_connected: number;
+  connect_rate: number | null;
+  total_talk_seconds: number;
+  dispositions: { code: string; count: number }[];
+}
+
+export function getCampaignAnalytics(id: string) {
+  return apiFetch<CampaignAnalytics>(`/campaigns/${id}/analytics`, false);
+}
+
 export function getDNCList(orgId: string) {
   return apiFetch<DNCEntry[]>(`/organizations/${orgId}/dnc`, false);
 }
