@@ -457,6 +457,20 @@ export function getTeams() {
   return apiFetch<TeamEntry[]>("/teams", false);
 }
 
+export interface SLAReport {
+  scope: string;
+  considered: number;
+  first_response_breached: number;
+  first_response_at_risk: number;
+  resolution_breached: number;
+  resolution_at_risk: number;
+}
+
+export function getSLAReport(days = 30, teamId?: string) {
+  const qs = teamId ? `days=${days}&team_id=${teamId}` : `days=${days}`;
+  return apiFetch<SLAReport>(`/reports/sla?${qs}`, false);
+}
+
 export function getAgentReport(days = 30, teamId?: string) {
   const qs = teamId ? `days=${days}&team_id=${teamId}` : `days=${days}`;
   return apiFetch<AgentReportRow[]>(`/reports/agents?${qs}`, false);

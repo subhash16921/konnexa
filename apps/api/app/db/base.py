@@ -14,7 +14,13 @@ from app.models.dialler import CampaignCall, CampaignSession, DispositionCode, D
 from app.models.entitlements import OrgEntitlement
 from app.models.identity import Membership, MemberSkill, Organization, Team, User
 from app.models.leads import LeadWebhook
-from app.models.messaging import ChannelAccount, Conversation, Message, MessageEvent
+from app.models.messaging import (
+    ChannelAccount,
+    Conversation,
+    Message,
+    MessageEvent,
+    SLAPolicy,
+)
 from app.models.ops import AuditLog, WebhookEvent
 from app.models.templates import Campaign, CampaignRecipient, Template
 
@@ -39,6 +45,7 @@ __all__ = [
     "Membership",
     "Message",
     "MessageEvent",
+    "SLAPolicy",
     "Note",
     "Organization",
     "OrgEntitlement",

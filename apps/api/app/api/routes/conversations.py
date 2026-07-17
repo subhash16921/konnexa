@@ -216,7 +216,15 @@ def update_conversation(
                 detail="Assignee is not an active member of this organisation",
             )
 
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    # SLA resolution clock: stamp resolved_at on the open→resolved transition,
+    # clear it if the thread is reopened (so a re-resolve re-measures).
+    if "status" in updates and updates["status"] != conversation.status:
+        if updates["status"] == "resolved" and conversation.resolved_at is None:
+            conversation.resolved_at = datetime.now(UTC)
+        elif updates["status"] in ("open", "pending"):
+            conversation.resolved_at = None
+    for field, value in updates.items():
         setattr(conversation, field, value)
     db.commit()
     db.refresh(conversation)
@@ -489,6 +497,20 @@ def create_message(
     )
     if conversation:
         conversation.last_message_at = now
+        # SLA first-response clock: the first agent reply on a thread that had
+        # inbound stops it. Guard on prior inbound so a proactively created
+        # outbound-first thread doesn't record an instant "response".
+        if payload.direction == "outbound" and conversation.first_response_at is None:
+            had_inbound = db.scalar(
+                select(Message.id)
+                .where(
+                    Message.conversation_id == conversation.id,
+                    Message.direction == "inbound",
+                )
+                .limit(1)
+            )
+            if had_inbound is not None:
+                conversation.first_response_at = now
     db.add(message)
     db.commit()
 

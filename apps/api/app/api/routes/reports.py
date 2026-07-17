@@ -541,3 +541,78 @@ def get_agent_report(
     ]
     rows.sort(key=lambda r: (-r.calls_made, -r.messages_sent, r.full_name))
     return rows
+
+
+# ── SLA breach report ────────────────────────────────────────────────────────
+
+
+class SLAReport(BaseModel):
+    scope: str
+    # Considered = conversations created in-window (open, or resolved in-window).
+    considered: int
+    first_response_breached: int
+    first_response_at_risk: int  # unanswered, still within target
+    resolution_breached: int
+    resolution_at_risk: int
+
+
+@router.get("/sla", response_model=SLAReport)
+def get_sla_report(
+    days: int = 30,
+    team_id: uuid.UUID | None = None,
+    auth: tuple = Depends(require_min_role("supervisor")),
+    db: Session = Depends(get_db),
+) -> SLAReport:
+    """SLA breach counts for the period — supervisor+. Team supervisors see
+    their team's conversations; org-wide viewers may filter with ?team_id=."""
+    from app.services.sla import evaluate, load_policies
+
+    _, membership = auth
+    organization_id = membership.organization_id
+    days = max(1, min(days, 365))
+    since = datetime.now(UTC) - timedelta(days=days)
+
+    auto_team = team_user_ids(db, membership)
+    scope = "team" if auto_team is not None else "org"
+    ids = auto_team
+    if ids is None and team_id is not None:
+        ids = set(
+            db.scalars(
+                select(Membership.user_id).where(
+                    Membership.organization_id == organization_id,
+                    Membership.team_id == team_id,
+                )
+            )
+        )
+
+    stmt = select(Conversation).where(
+        Conversation.organization_id == organization_id,
+        Conversation.created_at >= since,
+        Conversation.deleted_at.is_(None),
+    )
+    if ids is not None:
+        stmt = stmt.where(Conversation.assigned_to_user_id.in_(ids))
+    conversations = list(db.scalars(stmt))
+
+    policies = load_policies(db, organization_id)
+    now = datetime.now(UTC)
+    fr_breach = fr_risk = res_breach = res_risk = 0
+    for conv in conversations:
+        st = evaluate(conv, policies.get(conv.priority), now)
+        if st.first_response == "breached":
+            fr_breach += 1
+        elif st.first_response == "ok":
+            fr_risk += 1
+        if st.resolution == "breached":
+            res_breach += 1
+        elif st.resolution == "ok":
+            res_risk += 1
+
+    return SLAReport(
+        scope=scope,
+        considered=len(conversations),
+        first_response_breached=fr_breach,
+        first_response_at_risk=fr_risk,
+        resolution_breached=res_breach,
+        resolution_at_risk=res_risk,
+    )

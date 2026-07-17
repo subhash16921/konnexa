@@ -6,7 +6,7 @@ import { ExportCsvButton } from "@/components/export-csv-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TeamFilter } from "@/components/team-filter";
-import { getAgentReport, getReports, getTeams } from "@/lib/api";
+import { getAgentReport, getReports, getSLAReport, getTeams } from "@/lib/api";
 import type { DayCount } from "@/lib/api";
 
 // ── mini bar chart (pure CSS) ─────────────────────────────────────────────────
@@ -130,7 +130,7 @@ export default async function ReportsPage({
 
   // 403 (agents/viewers: team table is supervisor+) hides the card; any OTHER
   // failure must be visible to supervisors, not silently identical to 403.
-  const [r, agentsResult, teams] = await Promise.all([
+  const [r, agentsResult, teams, sla] = await Promise.all([
     getReports(period, from, to, team).catch(() => null),
     getAgentReport(period, team).then(
       (rows) => ({ rows, failed: false }),
@@ -140,6 +140,7 @@ export default async function ReportsPage({
       }),
     ),
     getTeams().catch(() => []),
+    getSLAReport(period, team).catch(() => null),
   ]);
   const agents = agentsResult.rows;
 
@@ -354,6 +355,26 @@ export default async function ReportsPage({
           Team activity failed to load — refresh to retry.
         </p>
       )}
+      {sla && (sla.considered > 0 || sla.first_response_breached > 0) && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>Service levels (SLA)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <SlaStat label="First-response breaches" value={sla.first_response_breached} tone="rose" />
+              <SlaStat label="First-response at risk" value={sla.first_response_at_risk} tone="amber" />
+              <SlaStat label="Resolution breaches" value={sla.resolution_breached} tone="rose" />
+              <SlaStat label="Resolution at risk" value={sla.resolution_at_risk} tone="amber" />
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Across {sla.considered} conversation{sla.considered === 1 ? "" : "s"} in the period.
+              Set targets in Settings → Service levels.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Per-agent activity (supervisor view) */}
       {agents.length > 0 && (
         <Card className="mt-6">
@@ -391,5 +412,20 @@ export default async function ReportsPage({
         </Card>
       )}
     </>
+  );
+}
+
+function SlaStat({ label, value, tone }: { label: string; value: number; tone: "rose" | "amber" }) {
+  const color =
+    value === 0
+      ? "text-muted-foreground"
+      : tone === "rose"
+        ? "text-rose-600 dark:text-rose-400"
+        : "text-amber-600 dark:text-amber-400";
+  return (
+    <div className="rounded-lg border p-4">
+      <p className="text-xs uppercase text-muted-foreground">{label}</p>
+      <p className={`mt-1 text-2xl font-semibold ${color}`}>{value}</p>
+    </div>
   );
 }

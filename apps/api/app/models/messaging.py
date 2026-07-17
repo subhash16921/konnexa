@@ -3,7 +3,16 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -70,6 +79,11 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="open")
     priority: Mapped[str] = mapped_column(String(40), nullable=False, default="normal")
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # SLA timers (see services/sla.py): the first agent reply on a thread that
+    # had inbound, and when it was resolved. NULL first_response_at while open =
+    # the response clock is still running against the org's SLA policy.
+    first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -78,6 +92,28 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     messages: Mapped[list[Message]] = relationship(back_populates="conversation")
+
+
+class SLAPolicy(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Per-priority SLA targets for an org (minutes). NULL target = no SLA for
+    that dimension. The clock starts at conversation creation; breach logic
+    lives in services/sla.py."""
+
+    __tablename__ = "sla_policies"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "priority", name="uq_sla_org_priority"),
+        CheckConstraint(
+            "priority IN ('low', 'normal', 'high', 'urgent')",
+            name="ck_sla_priority",
+        ),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    priority: Mapped[str] = mapped_column(String(40), nullable=False)
+    first_response_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    resolution_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Message(UUIDPrimaryKeyMixin, TimestampMixin, Base):
