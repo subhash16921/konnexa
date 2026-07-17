@@ -4,6 +4,7 @@ import { getCampaign, getMe } from "@/lib/api";
 import { CampaignHeader } from "./campaign-header";
 import { TabNav } from "./tab-nav";
 import { OverviewTab } from "./overview-tab";
+import { AnalyticsTab } from "./analytics-tab";
 import { RecipientsSection, RecipientsSkeleton } from "./recipients-section";
 import { UploadTab } from "./upload-tab";
 import { AddAudienceForm } from "./add-audience-form";
@@ -55,6 +56,12 @@ export default async function CampaignDetailPage({
 
       {/* Each tab streams independently; stale tab content stays visible during transition */}
       {effectiveTab === "overview" && <OverviewTab campaign={campaign} />}
+
+      {effectiveTab === "analytics" && (
+        <Suspense fallback={<div className="py-16 text-center text-sm text-muted-foreground">Loading analytics…</div>}>
+          <AnalyticsTab campaignId={id} />
+        </Suspense>
+      )}
 
       {effectiveTab === "contacts" && (
         <>
