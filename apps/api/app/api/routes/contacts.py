@@ -49,6 +49,7 @@ from app.schemas.conversations import ConversationRead
 from app.schemas.dialler import ContactUploadResult
 from app.schemas.tags import ContactTagAdd, TagRead
 from app.schemas.tasks import TaskRead
+from app.services import custom_fields as cf_service
 from app.services.call_visibility import sees_org_wide_calls
 from app.services.contact_import import (
     AliasFieldResolver,
@@ -358,6 +359,10 @@ def create_contact(
                 detail="A contact with this phone number already exists in your organisation.",
             )
 
+    try:
+        custom_values = cf_service.validate_values(db, organization_id, payload.custom_fields)
+    except cf_service.CustomFieldError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     contact = Contact(
         organization_id=organization_id,
         display_name=payload.display_name,
@@ -366,6 +371,7 @@ def create_contact(
         lifecycle_stage=payload.lifecycle_stage,
         source=payload.source,
         consent_status=payload.consent_status,
+        metadata_=custom_values,
     )
     db.add(contact)
     db.flush()
@@ -487,6 +493,15 @@ def update_contact(
     if not contact:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
     updates = payload.model_dump(exclude_unset=True)
+    # Custom fields merge into metadata (validated against the org's schema);
+    # handled here so the generic setattr loop below never touches metadata_.
+    if "custom_fields" in updates:
+        incoming = updates.pop("custom_fields") or {}
+        merged = {**(contact.metadata_ or {}), **incoming}
+        try:
+            contact.metadata_ = cf_service.validate_values(db, organization_id, merged)
+        except cf_service.CustomFieldError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Consent flips re-enable (or block) outreach — a compliance-relevant
     # change that must be attributable, especially opted_out → opted_in
     # (legitimate when the agent obtains opt-in on a call, but never silent).

@@ -3,7 +3,17 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -176,3 +186,30 @@ class Assignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("users.id")
     )
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="active")
+
+
+class CustomFieldDef(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Admin-defined custom field on contacts. Values live in Contact.metadata
+    keyed by `key`; this row is the schema (type, label, options, required) that
+    validates + renders them. Replaces the old freeform metadata blob with a
+    typed, reportable structure."""
+
+    __tablename__ = "custom_field_defs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "key", name="uq_custom_field_org_key"),
+        CheckConstraint(
+            "field_type IN ('text', 'number', 'date', 'select', 'boolean')",
+            name="ck_custom_field_type",
+        ),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(60), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    # For field_type "select": the allowed option values.
+    options: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -22,6 +22,7 @@ import { ApiKeysCard } from "@/components/api-keys-card";
 import { AutoReplySettings } from "@/components/auto-reply-settings";
 import { ChangePasswordCard } from "@/components/change-password-card";
 import { ConfirmModal } from "@/components/confirm-modal";
+import { CustomFieldsCard } from "@/components/custom-fields-card";
 import { DataPrivacyCard } from "@/components/data-privacy-card";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { MfaCard } from "@/components/mfa-card";
@@ -1189,6 +1190,8 @@ export default function SettingsPage() {
           <WebhooksCard />
 
           <DataPrivacyCard />
+
+          <CustomFieldsCard />
 
           {/* Audit log */}
           <Card>

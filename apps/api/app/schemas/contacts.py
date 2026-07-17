@@ -24,6 +24,8 @@ class ContactCreate(BaseModel):
     consent_status: str = "unknown"
     phone_number: str | None = Field(default=None, max_length=40)
     whatsapp_number: str | None = Field(default=None, max_length=40)
+    # Admin-defined custom field values (validated against CustomFieldDef).
+    custom_fields: dict | None = None
 
 
 class ContactUpdate(BaseModel):
@@ -33,6 +35,7 @@ class ContactUpdate(BaseModel):
     lifecycle_stage: str | None = None
     source: str | None = Field(default=None, max_length=80)
     consent_status: str | None = None
+    custom_fields: dict | None = None
 
 
 class ContactChannelCreate(BaseModel):

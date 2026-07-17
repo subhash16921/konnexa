@@ -21,6 +21,7 @@ import {
 
 import type { Call, Contact, ContactChannel, Conversation, Tag, Task } from "@/lib/api";
 import { ConfirmModal } from "@/components/confirm-modal";
+import { ContactCustomFields } from "@/components/contact-custom-fields";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
 import { FollowUpButton } from "@/components/follow-up-button";
 import { roleBelow, useOrg } from "@/components/org-context";
@@ -1003,6 +1004,7 @@ function ContactDetail({
               </p>
             </div>
           </div>
+          <ContactCustomFields contactId={contact.id} metadata={contact.metadata} />
           <ContactExtraDetails metadata={contact.metadata} />
           <div>
             <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">Channels</p>
