@@ -28,6 +28,7 @@ import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { MemberSkillsEditor } from "@/components/member-skills-editor";
 import { MfaCard } from "@/components/mfa-card";
 import { SSOCard } from "@/components/sso-card";
+import { TeamsCard, type TeamEntry } from "@/components/teams-card";
 import { VoiceRoutingCard } from "@/components/voice-routing-card";
 import { WebhooksCard } from "@/components/webhooks-card";
 import { ActionMenu } from "@/components/ui/action-menu";
@@ -96,6 +97,7 @@ interface StaffMember {
   role: string;
   status?: string;
   billing_access?: boolean;
+  team_id?: string | null;
 }
 
 interface DispositionCode {
@@ -142,6 +144,7 @@ export default function SettingsPage() {
 
   const [invites, setInvites] = useState<Invite[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [teams, setTeams] = useState<TeamEntry[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"agent" | "supervisor" | "admin" | "viewer">("agent");
   const [currentUserRole, setCurrentUserRole] = useState<string>("agent");
@@ -922,7 +925,41 @@ export default function SettingsPage() {
                     {member.role !== "owner" &&
                       member.role !== "viewer" &&
                       member.status !== "inactive" && (
-                        <MemberSkillsEditor memberId={member.id} />
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                          <MemberSkillsEditor memberId={member.id} />
+                          {teams.length > 0 && (
+                            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              Team:
+                              <select
+                                className="rounded border border-input bg-background px-1.5 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                                value={member.team_id ?? ""}
+                                onChange={async (e) => {
+                                  const team_id = e.target.value || null;
+                                  const res = await fetch(`/api/members/${member.id}`, {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ team_id }),
+                                  });
+                                  if (res.ok) {
+                                    setStaff((prev) =>
+                                      prev.map((m) => (m.id === member.id ? { ...m, team_id } : m))
+                                    );
+                                    toast.success("Team updated");
+                                  } else {
+                                    toast.error("Could not update team");
+                                  }
+                                }}
+                              >
+                                <option value="">No team</option>
+                                {teams.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
                       )}
                     </div>
                   ))}
@@ -1199,6 +1236,8 @@ export default function SettingsPage() {
           <WebhooksCard />
 
           <DataPrivacyCard />
+
+          <TeamsCard onChanged={setTeams} />
 
           <CustomFieldsCard />
 

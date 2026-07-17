@@ -25,7 +25,7 @@ from app.db.session import SessionLocal, get_db, set_org_context
 from app.models.calls import Call
 from app.models.identity import Membership, User
 from app.services.call_routing import pick_inbound_agent
-from app.services.call_visibility import can_view_call, sees_org_wide_calls
+from app.services.call_visibility import can_view_call, sees_org_wide_calls, team_user_ids
 from app.services.entitlements import (
     SERVICE_VOICE_IN,
     SERVICE_VOICE_OUT,
@@ -285,6 +285,7 @@ async def outbound_call_status(request: Request) -> PlainTextResponse:
 async def calls_stream(
     request: Request,
     current: tuple[User, Membership] = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> StreamingResponse:
     """SSE stream of real-time call updates for the caller's org.
 
@@ -294,10 +295,18 @@ async def calls_stream(
     user, membership = current
     channel = CALLS_CH.format(membership.organization_id)
     # Mirror the call-log scoping: agents/viewers only receive frames for
-    # their own + unattributed calls, or the live feed would repopulate the
-    # very rows the list hides (and leak colleagues' wrap-up notes).
+    # their own + unattributed calls — and team supervisors only their team's —
+    # or the live feed would repopulate the very rows the list hides (and leak
+    # colleagues' wrap-up notes). allowed_ids None = unrestricted; else a frame
+    # passes when its agent is NULL or in the set (computed once at connect;
+    # team membership changes require a reconnect, same as role changes).
     org_wide = sees_org_wide_calls(membership)
-    own_id = str(user.id)
+    team_ids = team_user_ids(db, membership)
+    allowed_ids: set[str] | None = None
+    if not org_wide:
+        allowed_ids = {str(user.id)}
+    elif team_ids is not None:
+        allowed_ids = {str(i) for i in team_ids}
 
     async def event_generator():
         async_r = get_async_redis()
@@ -311,12 +320,12 @@ async def calls_stream(
                 message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
                 now = asyncio.get_event_loop().time()
                 if message and message.get("type") == "message":
-                    if not org_wide:
+                    if allowed_ids is not None:
                         try:
                             frame_agent = json.loads(message["data"]).get("agent_user_id")
                         except (ValueError, TypeError, AttributeError):
                             frame_agent = None
-                        if frame_agent is not None and frame_agent != own_id:
+                        if frame_agent is not None and frame_agent not in allowed_ids:
                             continue
                     yield f"data: {message['data']}\n\n"
                     last_keepalive = now
@@ -542,7 +551,7 @@ def set_call_disposition(
         call is None
         or call.organization_id != organization_id
         # Same rule as the call log — an agent only wraps up their own calls.
-        or not can_view_call(call, user, membership)
+        or not can_view_call(db, call, user, membership)
     ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Call not found")
     if body.disposition is not None:

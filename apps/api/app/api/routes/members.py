@@ -12,7 +12,7 @@ from app.api.deps import get_current_user
 from app.api.routes.audit_logs import write_audit_log
 from app.core.permissions import ROLE_HIERARCHY, require_role
 from app.db.session import get_db
-from app.models.identity import Membership, MemberSkill, User
+from app.models.identity import Membership, MemberSkill, Team, User
 from app.schemas.auth import BulkDeactivateRequest, BulkDeactivateResponse, MemberRead, MemberUpdate
 
 router = APIRouter(prefix="/members", tags=["members"])
@@ -37,6 +37,7 @@ def _member_read(m: Membership, u: User) -> MemberRead:
         role=m.role,
         status=m.status,
         billing_access=m.billing_access,
+        team_id=str(m.team_id) if m.team_id else None,
     )
 
 
@@ -123,9 +124,22 @@ def update_member(
                 detail="Cannot change role of the only owner",
             )
 
+    # Team must belong to the caller's org — a foreign team_id must not
+    # attach (cross-tenant) nor 500 on the FK.
+    updates = payload.model_dump(exclude_unset=True)
+    if updates.get("team_id") is not None:
+        team = db.scalar(
+            select(Team).where(
+                Team.id == updates["team_id"],
+                Team.organization_id == caller.organization_id,
+            )
+        )
+        if not team:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
+
     prev_role = target.role
     prev_status = target.status
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    for field, value in updates.items():
         setattr(target, field, value)
 
     # Owner always retains billing access
@@ -145,7 +159,7 @@ def update_member(
         action="member.updated",
         target_type="membership",
         target_id=target.id,
-        payload={**payload.model_dump(exclude_unset=True), **extra},
+        payload={**payload.model_dump(exclude_unset=True, mode="json"), **extra},
     )
     db.commit()
     db.refresh(target)
