@@ -4,10 +4,11 @@ import { useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
-type Tab = "overview" | "contacts" | "upload" | "dnc";
+type Tab = "overview" | "analytics" | "contacts" | "upload" | "dnc";
 
 const TABS: { key: Tab; label: string; manage?: boolean }[] = [
   { key: "overview", label: "Overview" },
+  { key: "analytics", label: "Analytics", manage: true },
   { key: "contacts", label: "Contacts", manage: true },
   { key: "upload", label: "Upload CSV", manage: true },
   { key: "dnc", label: "DNC list", manage: true },
