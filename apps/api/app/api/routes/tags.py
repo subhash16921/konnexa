@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
+from app.core.permissions import require_role
 from app.db.session import get_db
 from app.models.crm import Tag
 from app.schemas.tags import TagCreate, TagRead
@@ -29,6 +30,9 @@ def list_tags(
 @router.post("", response_model=TagRead, status_code=201)
 def create_tag(
     payload: TagCreate,
+    # Tag taxonomy is a management artifact (Aircall: admin-managed) — agents
+    # APPLY tags to contacts, they don't create/delete the org-wide set.
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
 ) -> Tag:
@@ -53,6 +57,7 @@ def create_tag(
 @router.delete("/{tag_id}", status_code=204)
 def delete_tag(
     tag_id: uuid.UUID,
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
 ) -> None:

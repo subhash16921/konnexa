@@ -21,7 +21,23 @@ TEST_DB_URL = os.getenv(
 
 # Fixed UUID so tests can reference the org without querying for it
 TEST_ORG_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
-ORG_HEADERS = {"X-Organization-Id": str(TEST_ORG_ID)}
+# Fixed owner user, created by the `org` fixture. ORG_HEADERS carries their
+# Bearer token so role-guarded endpoints (get_current_user / require_*_role)
+# work in every existing test without a mass rewrite; the org-id header stays
+# for the plain get_organization_id routes.
+TEST_OWNER_ID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
+
+
+def _owner_token() -> str:
+    from app.core.security import create_access_token
+
+    return create_access_token(user_id=str(TEST_OWNER_ID), org_id=str(TEST_ORG_ID), role="owner")
+
+
+ORG_HEADERS = {
+    "X-Organization-Id": str(TEST_ORG_ID),
+    "Authorization": f"Bearer {_owner_token()}",
+}
 
 
 @pytest.fixture(scope="session")
@@ -69,6 +85,18 @@ def reset_db(engine):
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
+    # The list caches (convos/tasks/contacts/templates) live in the REAL Redis
+    # keyed by the fixed TEST_ORG_ID — wipe them too, or one test's cached
+    # page is served as another test's "empty" list (order-dependent flakes).
+    try:
+        from app.core.redis import get_redis
+
+        r = get_redis()
+        keys = r.keys("cache:*")
+        if keys:
+            r.delete(*keys)
+    except Exception:
+        pass
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +128,7 @@ def org(db):
     denial tests build their own orgs without grants (see test_entitlement_enforcement).
     """
     from app.models.entitlements import OrgEntitlement
+    from app.models.identity import Membership, User
     from app.services.entitlements import SERVICES
 
     o = Organization(id=TEST_ORG_ID, name="Test Org", slug="test-org")
@@ -107,6 +136,10 @@ def org(db):
     db.flush()  # parent row must exist before FK'd grants (no ORM relationship)
     for service in sorted(SERVICES):
         db.add(OrgEntitlement(organization_id=o.id, service=service, granted=True))
+    # Standing owner behind ORG_HEADERS' Bearer token (see _owner_token above).
+    db.add(User(id=TEST_OWNER_ID, email="standing-owner@test-org.example", full_name="Test Owner"))
+    db.flush()
+    db.add(Membership(organization_id=o.id, user_id=TEST_OWNER_ID, role="owner"))
     db.commit()
     return o
 

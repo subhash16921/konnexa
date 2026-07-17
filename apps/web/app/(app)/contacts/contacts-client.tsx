@@ -23,7 +23,7 @@ import type { Call, Contact, ContactChannel, Conversation, Tag, Task } from "@/l
 import { ConfirmModal } from "@/components/confirm-modal";
 import { ContactExtraDetails } from "@/components/contact-extra-details";
 import { FollowUpButton } from "@/components/follow-up-button";
-import { useOrg } from "@/components/org-context";
+import { roleBelow, useOrg } from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -909,6 +909,8 @@ function ContactDetail({
   onChannelsChanged: (channels: ContactChannel[]) => void;
   onTagsChanged: (tags: Tag[]) => void;
 }) {
+  const { role } = useOrg();
+  const canDelete = !roleBelow(role, "supervisor");
   const channel = primaryChannel(contact);
   const voice = voiceChannel(contact);
   const tone = LIFECYCLE_TONES[contact.lifecycle_stage] ?? "slate";
@@ -956,15 +958,17 @@ function ContactDetail({
             <Button variant="outline" size="sm" onClick={onEdit} aria-label="Edit contact">
               Edit
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onDelete}
-              aria-label="Delete contact"
-              className="text-rose-600 hover:border-rose-300 hover:text-rose-700"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
+            {canDelete && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onDelete}
+                aria-label="Delete contact"
+                className="text-rose-600 hover:border-rose-300 hover:text-rose-700"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -1480,6 +1484,9 @@ export function ContactsClient({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Import/Export/Delete are supervisor+ (server-enforced; hiding is honesty).
+  const { role } = useOrg();
+  const canManageBook = !roleBelow(role, "supervisor");
 
   const [contacts, setContacts] = useState<Contact[]>(initialContacts);
   const [tags, setTags] = useState<Tag[]>(initialTags);
@@ -1671,25 +1678,10 @@ export function ContactsClient({
   }
 
   function exportContactsCSV() {
-    const rows = contacts.map((c) => {
-      const voice = c.channels.find((ch) => ch.channel_type === "voice");
-      const wa = c.channels.find((ch) => ch.channel_type === "whatsapp");
-      const tagNames = c.tags.map((t) => t.name).join("; ");
-      return [
-        `"${c.display_name.replace(/"/g, '""')}"`,
-        voice?.channel_value ?? "",
-        wa?.channel_value ?? "",
-        c.lifecycle_stage,
-        c.consent_status,
-        `"${tagNames}"`,
-        new Date(c.created_at).toISOString().slice(0, 10),
-      ].join(",");
-    });
-    const csv = ["Name,Phone,WhatsApp,Stage,Consent,Tags,Added", ...rows].join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `contacts-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
+    // Server-side export: complete book (not just loaded rows), supervisor+
+    // enforced, and audit-logged — the client-side blob was invisible to the
+    // server and the canonical lead-theft path (RBAC audit 2026-07-16).
+    window.location.assign("/api/contacts/export");
   }
 
   async function handleBulkTag(tagId: string) {
@@ -1802,12 +1794,21 @@ export function ContactsClient({
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-normal">Contacts</h1>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={exportContactsCSV} title="Export as CSV">
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
-            <Upload className="h-4 w-4" /> Import CSV
-          </Button>
+          {canManageBook && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={exportContactsCSV}
+                title="Export as CSV"
+              >
+                <Download className="h-4 w-4" /> Export CSV
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)}>
+                <Upload className="h-4 w-4" /> Import CSV
+              </Button>
+            </>
+          )}
           <Button onClick={() => setShowNewModal(true)}>
             <FilePlus2 className="h-4 w-4" /> Add contact
           </Button>
@@ -1894,12 +1895,14 @@ export function ContactsClient({
                           </div>
                         )}
                       </div>
-                      <button
-                        onClick={() => setShowBulkDeleteConfirm(true)}
-                        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3 w-3" /> Delete
-                      </button>
+                      {canManageBook && (
+                        <button
+                          onClick={() => setShowBulkDeleteConfirm(true)}
+                          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      )}
                       <button
                         onClick={() => { setBulkSelected(new Set()); setShowBulkTagPicker(false); }}
                         className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground"

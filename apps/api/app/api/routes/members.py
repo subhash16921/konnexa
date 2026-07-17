@@ -40,7 +40,14 @@ def list_members(
         .where(Membership.organization_id == membership.organization_id)
         .order_by(Membership.created_at)
     ).all()
-    return [_member_read(m, u) for m, u in rows]
+    members = [_member_read(m, u) for m, u in rows]
+    # The list stays open (assignment dropdowns need id→name for every role),
+    # but email + billing flags are management data — redact below admin.
+    if membership.role not in ("owner", "admin"):
+        for m in members:
+            m.email = ""
+            m.billing_access = False
+    return members
 
 
 @router.patch("/{member_id}", response_model=MemberRead)

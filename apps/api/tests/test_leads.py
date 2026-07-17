@@ -709,6 +709,18 @@ TASK_AUTOMATION = {"task": {"enabled": True, "title": "Follow up {name} ({phone}
 
 
 class TestAutoTask:
+    @pytest.fixture(autouse=True)
+    def _bench_standing_owner(self, db, org):
+        """conftest's standing owner (behind ORG_HEADERS' token) is an active
+        member and would join the round-robin rotation — bench them so these
+        tests keep controlling exactly who is assignable."""
+        from app.models.identity import Membership as _M
+        from tests.conftest import TEST_OWNER_ID
+
+        m = db.scalar(select(_M).where(_M.user_id == TEST_OWNER_ID))
+        m.status = "inactive"
+        db.commit()
+
     def test_new_lead_creates_rendered_assigned_task(self, client, db, _leads_fake_redis):
         agent = _make_member(db, "a1@t.co")
         _, raw = _make_config(db, automation=TASK_AUTOMATION)

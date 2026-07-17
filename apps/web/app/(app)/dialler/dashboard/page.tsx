@@ -38,11 +38,21 @@ export default function SupervisorDashboard() {
   const [connected, setConnected] = useState(false);
   const [monitors, setMonitors] = useState<Record<string, MonitorState>>({});
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const esRef = useRef<EventSource | null>(null);
+  const forbiddenRef = useRef(false);
 
   const loadSnapshot = useCallback(async () => {
     try {
       const res = await fetch("/api/dialler/dashboard");
+      if (res.status === 403) {
+        // Supervisor+ surface. Show a real permission screen — a silent
+        // empty grid plus a fake "reconnecting…" banner read as an outage.
+        forbiddenRef.current = true;
+        setForbidden(true);
+        esRef.current?.close();
+        return;
+      }
       if (res.ok) setSnapshots(await res.json());
     } catch {}
   }, []);
@@ -64,6 +74,7 @@ export default function SupervisorDashboard() {
     };
 
     es.onerror = () => {
+      if (forbiddenRef.current) { es.close(); return; }
       setConnected(false);
       setError("Lost connection to live updates — attempting to reconnect…");
       // EventSource auto-reconnects
@@ -114,6 +125,19 @@ export default function SupervisorDashboard() {
   }
 
   const activeAgents = snapshots.filter((s) => s.session_status === "active");
+
+  if (forbidden) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-24 text-center">
+        <Users className="h-8 w-8 text-muted-foreground/40" />
+        <h1 className="text-lg font-semibold">Supervisor access required</h1>
+        <p className="max-w-md text-sm text-muted-foreground">
+          The live dialler dashboard (agent monitoring, listen/whisper/barge) is available to
+          supervisors, admins and owners. Ask your admin if you need access.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

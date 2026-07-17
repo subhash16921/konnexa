@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_organization_id
 from app.core.cache import cache_bust, cache_get, cache_set
+from app.core.permissions import require_role
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.models.templates import Template
@@ -87,6 +88,10 @@ def list_templates(
 @router.post("", response_model=TemplateRead, status_code=201)
 def create_template(
     payload: TemplateCreate,
+    # Templates map to Meta-approved WhatsApp content and DLT-registered SMS
+    # content — provider/compliance surface, managed by supervisors+; agents
+    # USE templates via the inbox picker (Freshdesk canned-response norm).
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -103,6 +108,7 @@ def create_template(
 def update_template(
     template_id: uuid.UUID,
     payload: TemplateUpdate,
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),
@@ -121,6 +127,8 @@ def update_template(
 @router.delete("/{template_id}", status_code=204)
 def delete_template(
     template_id: uuid.UUID,
+    # Soft-deleting a template pauses any live campaign using it.
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     organization_id: uuid.UUID = Depends(get_organization_id),
     db: Session = Depends(get_db),
     r: redis_lib.Redis = Depends(get_redis),

@@ -61,9 +61,13 @@ def list_campaigns(
 @router.post("", response_model=CampaignRead, status_code=201)
 def create_campaign(
     payload: CampaignCreate,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    # Campaign setup is a manager function (NeoDove norm) — and calling hours/
+    # timezone are TRAI compliance surface, not agent workspace.
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
 ) -> Campaign:
+    _, membership = auth
+    organization_id = membership.organization_id
     campaign = Campaign(organization_id=organization_id, **payload.model_dump())
     db.add(campaign)
     db.commit()
@@ -92,9 +96,11 @@ def get_campaign(
 def update_campaign(
     campaign_id: uuid.UUID,
     payload: CampaignUpdate,
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
 ) -> Campaign:
+    _, membership = auth
+    organization_id = membership.organization_id
     campaign = db.scalar(
         select(Campaign).where(
             Campaign.id == campaign_id,
@@ -136,9 +142,13 @@ def list_campaign_recipients(
     campaign_id: uuid.UUID,
     after: str | None = Query(default=None, description="Pagination cursor from the previous page"),
     limit: int = Query(default=_RECIPIENTS_DEFAULT_LIMIT, ge=1, le=500),
-    organization_id: uuid.UUID = Depends(get_organization_id),
+    # The lead list is the business asset: name+phone at 500/page is PII at
+    # scale. Agents work leads one at a time through the dialler instead.
+    auth: tuple = Depends(require_role("owner", "admin", "supervisor")),
     db: Session = Depends(get_db),
 ) -> list[CampaignRecipientRead]:
+    _, membership = auth
+    organization_id = membership.organization_id
     campaign = db.scalar(
         select(Campaign).where(
             Campaign.id == campaign_id,
