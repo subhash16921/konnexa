@@ -26,6 +26,7 @@ import {
   hasNoOutboundMessaging,
   isServiceMissing,
   upgradePrompt,
+  roleBelow,
   useOrg,
 } from "@/components/org-context";
 import { useSoftphone } from "@/components/softphone-context";
@@ -1019,7 +1020,9 @@ export function InboxClient({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, notes]);
 
-  const { entitlements } = useOrg();
+  const { entitlements, role } = useOrg();
+  // Viewer is read-only (server-enforced) — hide every write affordance.
+  const readOnly = roleBelow(role, "agent");
   // Display state only (AD-3): the server already rejects non-entitled sends.
   // Thread stays readable; only the Reply composer is gated. Notes never are.
   const replyBlocked =
@@ -1218,7 +1221,7 @@ export function InboxClient({
           <Button
             size="sm"
             onClick={() => setShowModal(true)}
-            disabled={hasNoOutboundMessaging(entitlements)}
+            disabled={hasNoOutboundMessaging(entitlements) || readOnly}
           >
             <MessageSquarePlus className="h-4 w-4" />
             New conversation
@@ -1381,7 +1384,7 @@ export function InboxClient({
               </div>
             )}
           </div>
-          {bulkMode && bulkSelected.size > 0 && (
+          {bulkMode && bulkSelected.size > 0 && !readOnly && (
             <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-3 py-2">
               <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => void bulkPatch({ status: "resolved" })}>
                 Resolve
@@ -1468,7 +1471,7 @@ export function InboxClient({
                   contactName={selectedGroup.name}
                 />
               )}
-              {selectedGroup && (
+              {selectedGroup && !readOnly && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -1653,17 +1656,19 @@ export function InboxClient({
             <div className="p-3">
               <Textarea
                 placeholder={
-                  !selectedGroup
-                    ? "Select a conversation first"
-                    : composeMode === "note"
-                      ? "Add an internal note — only visible to your team…"
-                      : composeBlocked
-                        ? upgradePrompt(replyChannel)
-                        : `Type a ${replyChannel === "sms" ? "SMS" : "WhatsApp"} message…`
+                  readOnly
+                    ? "Your role is view-only"
+                    : !selectedGroup
+                      ? "Select a conversation first"
+                      : composeMode === "note"
+                        ? "Add an internal note — only visible to your team…"
+                        : composeBlocked
+                          ? upgradePrompt(replyChannel)
+                          : `Type a ${replyChannel === "sms" ? "SMS" : "WhatsApp"} message…`
                 }
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                disabled={!selectedGroup || composeBlocked}
+                disabled={!selectedGroup || composeBlocked || readOnly}
                 aria-label={composeMode === "note" ? "Internal note body" : "Message body"}
                 className={cn(
                   "resize-none",
@@ -1739,7 +1744,7 @@ export function InboxClient({
                 <Button
                   size="sm"
                   onClick={handleSend}
-                  disabled={!draft.trim() || !selectedGroup || sending || composeBlocked}
+                  disabled={!draft.trim() || !selectedGroup || sending || composeBlocked || readOnly}
                   aria-label={composeMode === "note" ? "Save internal note" : "Send message"}
                   className={
                     composeMode === "note"

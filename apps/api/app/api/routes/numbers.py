@@ -74,11 +74,14 @@ def list_numbers(
         if row.status == "active":
             grouped[num].status = "active"
 
-    urls = twilio_numbers.webhook_urls()
+    # Webhook URLs are provisioning plumbing — management data, not agent
+    # workspace data (they leak infra endpoints via the network tab).
+    is_manager = membership.role in ("owner", "admin")
+    urls = twilio_numbers.webhook_urls() if is_manager else None
     return PhoneNumberListResponse(
         items=list(grouped.values()),
-        sms_webhook=urls.sms,
-        voice_webhook=urls.voice,
+        sms_webhook=urls.sms if urls else "",
+        voice_webhook=urls.voice if urls else "",
     )
 
 

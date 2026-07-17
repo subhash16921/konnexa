@@ -11,7 +11,7 @@ export default function DashboardPage() {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-normal">Dashboard</h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Live view of open conversations, task load, calls, and messages across your organisation.
+            Live view of your open conversations, task load, calls, and messages.
           </p>
         </div>
         <div className="flex items-center gap-2">

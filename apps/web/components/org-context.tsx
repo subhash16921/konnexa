@@ -20,13 +20,35 @@ interface OrgContextValue {
    * without breaking fail-open: a failed load settles with `entitlements`
    * still null, and null always renders/behaves as fully granted. */
   entitlementsLoaded: boolean;
+  /** Membership role of the signed-in user. Display state only (server
+   * enforces) — `null` until /auth/me resolves; a failed load stays null and
+   * the UI renders everything (fail-open, same rule as entitlements). */
+  role: string | null;
+  userId: string | null;
 }
 
 const OrgContext = createContext<OrgContextValue>({
   entitlements: null,
   lifecycleStages: ["lead", "prospect", "customer", "inactive"],
   entitlementsLoaded: false,
+  role: null,
+  userId: null,
 });
+
+const ROLE_RANK: Record<string, number> = {
+  owner: 5,
+  admin: 4,
+  supervisor: 3,
+  agent: 2,
+  viewer: 1,
+};
+
+/** True when the role is loaded AND ranks below `min`. While the role is
+ * unknown (null) this returns false — nothing hides on a flaky fetch. */
+export function roleBelow(role: string | null, min: keyof typeof ROLE_RANK): boolean {
+  if (!role) return false;
+  return (ROLE_RANK[role] ?? 0) < ROLE_RANK[min];
+}
 
 const MESSAGING_SERVICES = [
   "sms:inbound",
@@ -46,6 +68,25 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
     "inactive",
   ]);
   const [entitlementsLoaded, setEntitlementsLoaded] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me: { role?: string; user_id?: string } | null) => {
+        if (cancelled || !me) return;
+        setRole(me.role ?? null);
+        setUserId(me.user_id ?? null);
+      })
+      .catch(() => {
+        // Leave null — UI shows everything; the server is the enforcer.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,7 +110,9 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <OrgContext.Provider value={{ entitlements, lifecycleStages, entitlementsLoaded }}>
+    <OrgContext.Provider
+      value={{ entitlements, lifecycleStages, entitlementsLoaded, role, userId }}
+    >
       {children}
     </OrgContext.Provider>
   );

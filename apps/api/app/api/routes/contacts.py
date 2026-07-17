@@ -19,6 +19,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, get_organization_id
+from app.api.routes.audit_logs import write_audit_log
 from app.core.cache import CONTACTS_LIST_CACHE_KEY, cache_bust, cache_get, cache_set
 from app.core.limiter import limiter
 from app.core.permissions import require_min_role, require_role
@@ -55,6 +56,73 @@ router = APIRouter(prefix="/contacts", tags=["contacts"])
 _CACHE_KEY = CONTACTS_LIST_CACHE_KEY
 _MAX_IMPORT_BYTES = 5 * 1024 * 1024
 _MAX_IMPORT_ROWS = 10_000
+
+
+@router.get("/export")
+def export_contacts(
+    # Export is the canonical exfiltration path (the lead list IS the business
+    # asset in telecalling) — supervisor+, server-side, and audit-logged. This
+    # replaces the old client-side CSV button, which was invisible to the
+    # server and exported only the loaded rows.
+    auth: tuple[User, Membership] = Depends(require_role("owner", "admin", "supervisor")),
+    db: Session = Depends(get_db),
+) -> Response:
+    import csv
+    import io
+
+    user, membership = auth
+    organization_id = membership.organization_id
+
+    contacts = list(
+        db.scalars(
+            select(Contact)
+            .where(Contact.organization_id == organization_id, Contact.deleted_at.is_(None))
+            .options(selectinload(Contact.channels))
+            .order_by(Contact.display_name)
+        )
+    )
+    tag_rows = db.execute(
+        select(ContactTag.contact_id, Tag.name)
+        .join(Tag, Tag.id == ContactTag.tag_id)
+        .where(Tag.organization_id == organization_id)
+    ).all()
+    tags_by_contact: dict[uuid.UUID, list[str]] = {}
+    for cid, tag_name in tag_rows:
+        tags_by_contact.setdefault(cid, []).append(tag_name)
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Name", "Phone", "WhatsApp", "Stage", "Consent", "Tags"])
+    for c in contacts:
+        phone = next((ch.channel_value for ch in c.channels if ch.channel_type == "voice"), "")
+        wa = next((ch.channel_value for ch in c.channels if ch.channel_type == "whatsapp"), "")
+        writer.writerow(
+            [
+                c.display_name,
+                phone,
+                wa,
+                c.lifecycle_stage,
+                c.consent_status,
+                "; ".join(sorted(tags_by_contact.get(c.id, []))),
+            ]
+        )
+
+    write_audit_log(
+        db,
+        organization_id=organization_id,
+        actor_user_id=user.id,
+        action="contacts.export",
+        target_type="contact",
+        payload={"rows": len(contacts)},
+    )
+    db.commit()
+
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="konnexa-contacts-{stamp}.csv"'},
+    )
 
 
 @router.get("/{contact_id}", response_model=ContactRead)

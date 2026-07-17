@@ -124,10 +124,19 @@ export default async function ReportsPage({
   const { period: periodParam } = await searchParams;
   const period = Math.min(90, Math.max(7, Number(periodParam) || 30));
 
-  const [r, agents] = await Promise.all([
+  // 403 (agents/viewers: team table is supervisor+) hides the card; any OTHER
+  // failure must be visible to supervisors, not silently identical to 403.
+  const [r, agentsResult] = await Promise.all([
     getReports(period).catch(() => null),
-    getAgentReport(period).catch(() => []),
+    getAgentReport(period).then(
+      (rows) => ({ rows, failed: false }),
+      (err: unknown) => ({
+        rows: [],
+        failed: !(err instanceof Error && err.message.includes("403")),
+      }),
+    ),
   ]);
+  const agents = agentsResult.rows;
 
   if (!r) {
     return (
@@ -152,8 +161,14 @@ export default async function ReportsPage({
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-normal">Reports</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Last {r.period_days} days</p>
+          <h1 className="text-2xl font-semibold tracking-normal">
+            {r.scope === "personal" ? "Your activity" : "Reports"}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {r.scope === "personal"
+              ? `Your conversations, calls, tasks and messages — last ${r.period_days} days`
+              : `Organisation-wide — last ${r.period_days} days`}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <ExportCsvButton report={r} />
@@ -319,6 +334,11 @@ export default async function ReportsPage({
         </Card>
       </div>
 
+      {agentsResult.failed && (
+        <p className="mt-6 text-sm text-muted-foreground">
+          Team activity failed to load — refresh to retry.
+        </p>
+      )}
       {/* Per-agent activity (supervisor view) */}
       {agents.length > 0 && (
         <Card className="mt-6">

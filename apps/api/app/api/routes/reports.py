@@ -26,6 +26,9 @@ class DayCount(BaseModel):
 
 class ReportsSummary(BaseModel):
     period_days: int
+    # "personal" for agent/viewer (their own numbers), "org" for supervisor+ —
+    # lets the UI label the page honestly instead of implying org-wide data.
+    scope: str = "org"
     # Conversation volume
     total_conversations: int
     conversations_open: int
@@ -255,6 +258,7 @@ def get_summary(
 
     return ReportsSummary(
         period_days=days,
+        scope="personal" if personal else "org",
         total_conversations=total_convos,
         conversations_open=open_convos,
         conversations_resolved=resolved_convos,

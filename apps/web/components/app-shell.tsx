@@ -23,7 +23,7 @@ import {
 import { GlobalSearch } from "@/components/global-search";
 import { Softphone } from "@/components/softphone";
 import { NotificationsToggle } from "@/components/notifications-toggle";
-import { hasNoMessaging, isServiceMissing, useOrg } from "@/components/org-context";
+import { hasNoMessaging, isServiceMissing, roleBelow, useOrg } from "@/components/org-context";
 import { SoftphoneProvider } from "@/components/softphone-context";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
@@ -46,13 +46,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { entitlements } = useOrg();
+  const { entitlements, role } = useOrg();
 
   // Display state only (AD-3): hide nav for whole absent channels once
   // entitlements are loaded; while loading (null) everything stays visible.
   // The active route's item never vanishes under the user's feet.
+  // Role gating (audit 2026-07-16, Aircall/NeoDove norms): Templates and
+  // Campaigns are management surfaces (agents use templates via the inbox
+  // picker and work campaigns through the dialler queue); the Dialler item
+  // is the supervisor wallboard. Server guards enforce — this is UX honesty.
+  const managementNav = new Set(["/templates", "/campaigns", "/dialler/dashboard"]);
   const visibleNav = nav.filter((item) => {
     if (pathname === item.href || pathname.startsWith(`${item.href}/`)) return true;
+    if (managementNav.has(item.href) && roleBelow(role, "supervisor")) return false;
     if (item.href === "/inbox") return !hasNoMessaging(entitlements);
     if (item.href === "/dialler/dashboard") return !isServiceMissing(entitlements, "voice:outbound");
     return true;
@@ -173,8 +179,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        {/* Persistent, docked agent softphone — present on every page */}
-        <Softphone />
+        {/* Persistent, docked agent softphone — present on every page.
+            Viewers are read-only (token/availability 403 server-side anyway);
+            don't render them a dialer that can only error. */}
+        {!roleBelow(role, "agent") && <Softphone />}
       </div>
     </SoftphoneProvider>
   );

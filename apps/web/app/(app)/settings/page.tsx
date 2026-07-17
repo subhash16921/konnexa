@@ -194,20 +194,25 @@ export default function SettingsPage() {
 
   async function loadData() {
     try {
-      const [invRes, membRes, numsRes, meRes] = await Promise.all([
-        fetch("/api/invites"),
-        fetch("/api/staff"),
-        fetch("/api/numbers"),
-        fetch("/api/auth/me"),
-      ]);
-      if (invRes.ok) setInvites(await invRes.json());
-      if (membRes.ok) setStaff(await membRes.json());
-      if (numsRes.ok) setPhoneNumbers(await numsRes.json());
+      const meRes = await fetch("/api/auth/me");
+      let manager = false;
       if (meRes.ok) {
         const me = await meRes.json();
         setCurrentUserRole(me.role ?? "agent");
         setCurrentUserId(me.user_id ?? "");
+        manager = me.role === "owner" || me.role === "admin";
       }
+      // Management data only for the management view — agents got 403 console
+      // noise and the full roster/webhook URLs in their network tab.
+      if (!manager) return;
+      const [invRes, membRes, numsRes] = await Promise.all([
+        fetch("/api/invites"),
+        fetch("/api/staff"),
+        fetch("/api/numbers"),
+      ]);
+      if (invRes.ok) setInvites(await invRes.json());
+      if (membRes.ok) setStaff(await membRes.json());
+      if (numsRes.ok) setPhoneNumbers(await numsRes.json());
     } catch {
       // silently fail — empty state shown
     }

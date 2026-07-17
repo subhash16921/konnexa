@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 
 from app.core.security import create_access_token, hash_password
 from app.models.crm import Contact, Task
@@ -380,9 +381,19 @@ def test_campaign_stats_reject_foreign_org(client, db, agent):
     )
 
 
-def test_agent_cannot_manage_colleagues_dialler_session(client, db, org, agent, supervisor):
+def test_agent_cannot_manage_colleagues_dialler_session(
+    client, db, org, agent, supervisor, monkeypatch
+):
+    import fakeredis
+
+    from app.core.redis import get_redis
+    from app.main import app
     from app.models.dialler import CampaignSession
     from app.models.templates import Campaign
+
+    # Session PATCH publishes agent-state to Redis — fake it (CI's api job
+    # runs without a Redis service; same seam as tests/test_dialler.py).
+    app.dependency_overrides[get_redis] = lambda: fakeredis.FakeRedis(decode_responses=True)
 
     agent_user, agent_h = agent
     sup_user, sup_h = supervisor
@@ -408,3 +419,45 @@ def test_agent_cannot_manage_colleagues_dialler_session(client, db, org, agent, 
     assert r.status_code == 403
     r = client.patch(f"/v1/dialler/sessions/{session.id}", json={"action": "pause"}, headers=sup_h)
     assert r.status_code == 200
+
+
+# ── P1 train: export, member slimming, reports scope ─────────────────────────
+
+
+def test_contacts_export_supervisor_plus_and_audited(client, db, org, agent, supervisor, contact):
+    from app.models.ops import AuditLog
+
+    _, agent_h = agent
+    _, sup_h = supervisor
+    assert client.get("/v1/contacts/export", headers=agent_h).status_code == 403
+
+    r = client.get("/v1/contacts/export", headers=sup_h)
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert "TA Contact" in r.text
+
+    entry = db.scalar(select(AuditLog).where(AuditLog.action == "contacts.export"))
+    assert entry is not None and entry.payload["rows"] == 1
+
+
+def test_members_list_slims_for_agents(client, agent):
+    _, agent_h = agent
+    rows = client.get("/v1/members", headers=agent_h).json()
+    assert rows, "list stays open for assignment dropdowns"
+    assert all(r["email"] == "" for r in rows)
+    assert all(r["billing_access"] is False for r in rows)
+    # Owner keeps the full shape.
+    full = client.get("/v1/members", headers=ORG_HEADERS).json()
+    assert any(r["email"] for r in full)
+
+
+def test_reports_summary_declares_scope(client, agent):
+    _, agent_h = agent
+    assert client.get("/v1/reports/summary", headers=agent_h).json()["scope"] == "personal"
+    assert client.get("/v1/reports/summary", headers=ORG_HEADERS).json()["scope"] == "org"
+
+
+def test_numbers_webhooks_blank_for_agents(client, agent):
+    _, agent_h = agent
+    body = client.get("/v1/numbers", headers=agent_h).json()
+    assert body["sms_webhook"] == "" and body["voice_webhook"] == ""

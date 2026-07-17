@@ -28,7 +28,7 @@ export function ExportCsvButton({ report }: { report: ReportsSummary }) {
       ["Messages received", report.messages_received],
     ];
     const lines = [
-      `Konnexa report — last ${report.period_days} days`,
+      `Konnexa ${report.scope === "personal" ? "personal activity" : "organisation"} report — last ${report.period_days} days`,
       "",
       "Metric,Value",
       ...summary.map(([k, v]) => `${csvEscape(k)},${v}`),
@@ -40,7 +40,7 @@ export function ExportCsvButton({ report }: { report: ReportsSummary }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `konnexa-report-${report.period_days}d-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `konnexa-report-${report.scope === "personal" ? "personal-" : ""}${report.period_days}d-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
