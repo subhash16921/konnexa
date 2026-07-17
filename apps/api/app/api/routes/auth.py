@@ -22,6 +22,7 @@ from app.db.session import get_db
 from app.models.identity import Invite, Membership, Organization, PasswordToken, User
 from app.schemas.auth import (
     AcceptInviteRequest,
+    ChangePasswordRequest,
     ForgotPasswordRequest,
     InviteDetails,
     LoginRequest,
@@ -147,6 +148,30 @@ def me(current: tuple = Depends(get_current_user)) -> MeResponse:
         role=membership.role,
         billing_access=membership.billing_access,
     )
+
+
+@router.post("/change-password", status_code=204)
+@limiter.limit("10/minute")
+def change_password(
+    request: Request,
+    payload: ChangePasswordRequest,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Signed-in self-service password change — verifies the current password
+    first (the in-app path; forgot-password remains for the locked-out case)."""
+    user, _membership = current
+    if not user.password_hash or not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect"
+        )
+    if verify_password(payload.new_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must differ from the current one",
+        )
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
 
 
 @router.post("/provision-twilio", status_code=202)

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
-import { getCampaign } from "@/lib/api";
+import { getCampaign, getMe } from "@/lib/api";
 import { CampaignHeader } from "./campaign-header";
 import { TabNav } from "./tab-nav";
 import { OverviewTab } from "./overview-tab";
@@ -31,7 +31,13 @@ export default async function CampaignDetailPage({
   const token = cookieStore.get("token")?.value ?? "";
   const orgId = decodeJwt(token)?.org_id ?? "";
 
-  const campaign = await getCampaign(id).catch(() => null);
+  const [campaign, me] = await Promise.all([getCampaign(id).catch(() => null), getMe()]);
+  // Campaign management (audience, upload, DNC, pause/resume) is supervisor+;
+  // agents reach the run-the-queue surfaces via the dialler, not here. The
+  // nav already hides Campaigns below supervisor — this is defence-in-depth
+  // plus honest UI for anyone landing via a direct link.
+  const canManage = ["owner", "admin", "supervisor"].includes(me?.role ?? "");
+  const effectiveTab = canManage ? tab : "overview";
 
   if (!campaign) {
     return (
@@ -42,15 +48,15 @@ export default async function CampaignDetailPage({
   return (
     <div className="space-y-5">
       {/* Renders immediately — no data dependency */}
-      <CampaignHeader campaign={campaign} />
+      <CampaignHeader campaign={campaign} canManage={canManage} />
 
       {/* Tab bar — client component, URL-driven, useTransition for smooth switching */}
-      <TabNav campaignId={id} />
+      <TabNav campaignId={id} canManage={canManage} />
 
       {/* Each tab streams independently; stale tab content stays visible during transition */}
-      {tab === "overview" && <OverviewTab campaign={campaign} />}
+      {effectiveTab === "overview" && <OverviewTab campaign={campaign} />}
 
-      {tab === "contacts" && (
+      {effectiveTab === "contacts" && (
         <>
           <AddAudienceForm campaignId={id} />
           <Suspense fallback={<RecipientsSkeleton />}>
@@ -59,9 +65,9 @@ export default async function CampaignDetailPage({
         </>
       )}
 
-      {tab === "upload" && <UploadTab campaignId={id} />}
+      {effectiveTab === "upload" && <UploadTab campaignId={id} />}
 
-      {tab === "dnc" && (
+      {effectiveTab === "dnc" && (
         <Suspense fallback={<DNCSkeleton />}>
           <DNCSection orgId={orgId} />
         </Suspense>

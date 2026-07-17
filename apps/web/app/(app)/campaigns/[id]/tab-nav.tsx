@@ -6,14 +6,21 @@ import { Loader2 } from "lucide-react";
 
 type Tab = "overview" | "contacts" | "upload" | "dnc";
 
-const TABS: { key: Tab; label: string }[] = [
+const TABS: { key: Tab; label: string; manage?: boolean }[] = [
   { key: "overview", label: "Overview" },
-  { key: "contacts", label: "Contacts" },
-  { key: "upload", label: "Upload CSV" },
-  { key: "dnc", label: "DNC list" },
+  { key: "contacts", label: "Contacts", manage: true },
+  { key: "upload", label: "Upload CSV", manage: true },
+  { key: "dnc", label: "DNC list", manage: true },
 ];
 
-export function TabNav({ campaignId }: { campaignId: string }) {
+export function TabNav({
+  campaignId,
+  canManage = true,
+}: {
+  campaignId: string;
+  canManage?: boolean;
+}) {
+  const tabs = canManage ? TABS : TABS.filter((t) => !t.manage);
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeTab = (searchParams.get("tab") ?? "overview") as Tab;
@@ -31,7 +38,7 @@ export function TabNav({ campaignId }: { campaignId: string }) {
   return (
     <div className="border-b">
       <div className="flex gap-0">
-        {TABS.map(({ key, label }) => (
+        {tabs.map(({ key, label }) => (
           <button
             key={key}
             onClick={() => navigate(key)}

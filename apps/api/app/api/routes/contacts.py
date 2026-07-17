@@ -167,7 +167,9 @@ def _set_next_cursor(response: Response, rows: list, limit: int) -> None:
 
 
 @router.get("", response_model=list[ContactRead])
+@limiter.limit("60/minute")
 def list_contacts(
+    request: Request,
     response: Response,
     q: str | None = Query(default=None),
     lifecycle_stage: str | None = Query(default=None),

@@ -89,7 +89,9 @@ function TemplateModal({
         name: name.trim(),
         body: body.trim(),
         language,
-        kind,
+        // Channel (kind) is fixed at creation — it's tied to DLT/approval and
+        // the update endpoint ignores it, so don't pretend it's editable.
+        ...(isEdit ? {} : { kind }),
         provider_template_name: providerName.trim() || null,
         dlt_template_id: dltTemplateId.trim() || null,
         dlt_header: dltHeader.trim() || null,
@@ -142,7 +144,12 @@ function TemplateModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-sm font-medium">Channel</label>
-              <select className={sel} value={kind} onChange={(e) => setKind(e.target.value)}>
+              <select
+                className={sel}
+                value={kind}
+                onChange={(e) => setKind(e.target.value)}
+                disabled={isEdit}
+              >
                 {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
               </select>
             </div>
@@ -201,8 +208,8 @@ function TemplateModal({
             {kind === "whatsapp" && (
               <p className="mt-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-400">
                 WhatsApp templates require Twilio approval before sending. Submit your template name
-                in the Twilio Console (Messaging → Content Templates) and wait for approval.
-                Status will update automatically once approved.
+                in the Twilio Console (Messaging → Content Templates); once it&rsquo;s approved there,
+                you can start using it in campaigns.
               </p>
             )}
           </div>
@@ -461,7 +468,8 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: Templa
           deleteTarget ? (
             <>
               <span className="font-medium text-foreground">&quot;{deleteTarget.name}&quot;</span> will be
-              permanently deleted.
+              archived and hidden from the picker. A template in use by an active campaign
+              can&rsquo;t be deleted &mdash; pause the campaign first.
             </>
           ) : null
         }
