@@ -50,7 +50,7 @@ def get_call_ai_notes(
     ).first()
     # Same visibility rule as the call log: an agent must own the call.
     call = db.get(Call, call_id) if note else None
-    if note is None or call is None or not can_view_call(call, user, membership):
+    if note is None or call is None or not can_view_call(db, call, user, membership):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="No AI notes for this call"
         )

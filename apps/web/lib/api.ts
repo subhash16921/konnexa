@@ -260,7 +260,7 @@ export interface DayCount {
 
 export interface ReportsSummary {
   period_days: number;
-  scope: "personal" | "org";
+  scope: "personal" | "team" | "org";
   total_conversations: number;
   conversations_open: number;
   conversations_resolved: number;
@@ -398,11 +398,12 @@ export function getDNCList(orgId: string) {
   return apiFetch<DNCEntry[]>(`/organizations/${orgId}/dnc`, false);
 }
 
-export function getReports(days = 30, from?: string, to?: string) {
-  const qs =
+export function getReports(days = 30, from?: string, to?: string, teamId?: string) {
+  let qs =
     from || to
       ? `from_date=${from ?? ""}&to_date=${to ?? ""}`
       : `days=${days}`;
+  if (teamId) qs += `&team_id=${teamId}`;
   return apiFetch<ReportsSummary>(`/reports/summary?${qs}`, false);
 }
 
@@ -425,8 +426,19 @@ export function getNumbers() {
   return apiFetch<PhoneNumbersList>("/numbers", false);
 }
 
-export function getAgentReport(days = 30) {
-  return apiFetch<AgentReportRow[]>(`/reports/agents?days=${days}`, false);
+export interface TeamEntry {
+  id: string;
+  name: string;
+  member_count: number;
+}
+
+export function getTeams() {
+  return apiFetch<TeamEntry[]>("/teams", false);
+}
+
+export function getAgentReport(days = 30, teamId?: string) {
+  const qs = teamId ? `days=${days}&team_id=${teamId}` : `days=${days}`;
+  return apiFetch<AgentReportRow[]>(`/reports/agents?${qs}`, false);
 }
 
 export interface DashboardStats {
