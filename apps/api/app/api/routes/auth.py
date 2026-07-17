@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
@@ -9,10 +10,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.routes.audit_logs import write_audit_log
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.security import (
     create_access_token,
+    create_mfa_challenge_token,
+    decode_mfa_challenge_token,
     generate_url_token,
     hash_password,
     hash_url_token,
@@ -26,13 +30,20 @@ from app.schemas.auth import (
     ForgotPasswordRequest,
     InviteDetails,
     LoginRequest,
+    LoginResult,
     MeResponse,
+    MfaCodeRequest,
+    MfaEnableResponse,
+    MfaSetupResponse,
+    MfaStatusResponse,
+    MfaVerifyRequest,
     RegisterRequest,
     SetPasswordDetails,
     SetPasswordRequest,
     TokenResponse,
 )
 from app.services import email as email_service
+from app.services import mfa as mfa_service
 from app.services import twilio_provisioning
 from app.services.entitlements import grant_trial_entitlements, invalidate_entitlements
 from app.services.seeds import seed_org_defaults
@@ -110,9 +121,9 @@ def _schedule_provisioning(background_tasks: BackgroundTasks, org: Organization)
     background_tasks.add_task(twilio_provisioning.run_provisioning, str(org.id))
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=LoginResult)
 @limiter.limit("10/minute")
-def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)) -> LoginResult:
     user = db.scalar(select(User).where(User.email == payload.email))
     if not user or not user.password_hash:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
@@ -131,15 +142,32 @@ def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)
             status_code=status.HTTP_403_FORBIDDEN, detail="No active organization membership"
         )
 
+    # Second factor: password alone doesn't mint an access token when MFA is on.
+    if user.mfa_enabled:
+        return LoginResult(
+            mfa_required=True,
+            mfa_token=create_mfa_challenge_token(
+                user_id=str(user.id), org_id=str(membership.organization_id)
+            ),
+        )
+
     token = create_access_token(
         user_id=str(user.id), org_id=str(membership.organization_id), role=membership.role
     )
-    return TokenResponse(access_token=token)
+    org = db.get(Organization, membership.organization_id)
+    # Org mandates MFA but this user hasn't enrolled — let them in so they can,
+    # and signal the UI to force enrolment before anything else.
+    enrollment_required = bool(org and org.require_mfa and not user.mfa_enabled)
+    return LoginResult(access_token=token, enrollment_required=enrollment_required)
 
 
 @router.get("/me", response_model=MeResponse)
-def me(current: tuple = Depends(get_current_user)) -> MeResponse:
+def me(
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MeResponse:
     user, membership = current
+    org = db.get(Organization, membership.organization_id)
     return MeResponse(
         user_id=str(user.id),
         email=user.email,
@@ -147,6 +175,8 @@ def me(current: tuple = Depends(get_current_user)) -> MeResponse:
         organization_id=str(membership.organization_id),
         role=membership.role,
         billing_access=membership.billing_access,
+        mfa_enabled=user.mfa_enabled,
+        org_requires_mfa=bool(org and org.require_mfa),
     )
 
 
@@ -172,6 +202,159 @@ def change_password(
         )
     user.password_hash = hash_password(payload.new_password)
     db.commit()
+
+
+# ── Multi-factor auth (TOTP) ─────────────────────────────────────────────────
+
+
+@router.get("/mfa/status", response_model=MfaStatusResponse)
+def mfa_status(
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MfaStatusResponse:
+    user, membership = current
+    org = db.get(Organization, membership.organization_id)
+    return MfaStatusResponse(enabled=user.mfa_enabled, org_required=bool(org and org.require_mfa))
+
+
+@router.post("/mfa/setup", response_model=MfaSetupResponse)
+@limiter.limit("10/minute")
+def mfa_setup(
+    request: Request,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MfaSetupResponse:
+    """Begin enrolment: mint a fresh secret and return the otpauth URI for the
+    authenticator app. MFA is NOT active until /mfa/enable verifies a code."""
+    user, _membership = current
+    if user.mfa_enabled:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="MFA is already enabled")
+    secret = mfa_service.new_secret()
+    user.totp_secret = secret
+    db.commit()
+    return MfaSetupResponse(
+        secret=secret, otpauth_uri=mfa_service.provisioning_uri(secret, user.email)
+    )
+
+
+@router.post("/mfa/enable", response_model=MfaEnableResponse)
+@limiter.limit("10/minute")
+def mfa_enable(
+    request: Request,
+    payload: MfaCodeRequest,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MfaEnableResponse:
+    """Confirm the first code, turn MFA on, and hand back one-time backup codes
+    (shown once — only their hashes are stored)."""
+    user, membership = current
+    if user.mfa_enabled:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="MFA is already enabled")
+    if not user.totp_secret or not mfa_service.verify_totp(user.totp_secret, payload.code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid authentication code"
+        )
+    plaintext, hashes = mfa_service.generate_backup_codes()
+    user.mfa_enabled = True
+    user.mfa_backup_codes = hashes
+    write_audit_log(
+        db,
+        organization_id=membership.organization_id,
+        actor_user_id=user.id,
+        action="auth.mfa_enabled",
+        target_type="user",
+        target_id=user.id,
+    )
+    db.commit()
+    return MfaEnableResponse(backup_codes=plaintext)
+
+
+@router.post("/mfa/disable", status_code=204)
+@limiter.limit("10/minute")
+def mfa_disable(
+    request: Request,
+    payload: MfaCodeRequest,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Turn MFA off — requires a current TOTP or backup code, so a walk-up on an
+    unlocked session can't silently strip the second factor."""
+    user, membership = current
+    if not user.mfa_enabled:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA is not enabled")
+    ok = mfa_service.verify_totp(user.totp_secret or "", payload.code) or (
+        mfa_service.consume_backup_code(payload.code, user.mfa_backup_codes) is not None
+    )
+    if not ok:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid authentication code"
+        )
+    org = db.get(Organization, membership.organization_id)
+    if org and org.require_mfa:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your organisation requires MFA — it can't be disabled",
+        )
+    user.mfa_enabled = False
+    user.totp_secret = None
+    user.mfa_backup_codes = None
+    write_audit_log(
+        db,
+        organization_id=membership.organization_id,
+        actor_user_id=user.id,
+        action="auth.mfa_disabled",
+        target_type="user",
+        target_id=user.id,
+    )
+    db.commit()
+
+
+@router.post("/mfa/verify", response_model=TokenResponse)
+@limiter.limit("10/minute")
+def mfa_verify(
+    request: Request,
+    payload: MfaVerifyRequest,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Exchange the login challenge + a TOTP (or backup) code for an access
+    token — the second half of MFA login."""
+    try:
+        claims = decode_mfa_challenge_token(payload.mfa_token)
+        user_id = uuid.UUID(claims["sub"])
+        org_id = uuid.UUID(claims["org_id"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired challenge"
+        ) from exc
+
+    user = db.get(User, user_id)
+    if not user or not user.is_active or not user.mfa_enabled:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.user_id == user_id,
+            Membership.organization_id == org_id,
+            Membership.status == "active",
+        )
+    )
+    if not membership:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="No active organization membership"
+        )
+
+    if mfa_service.verify_totp(user.totp_secret or "", payload.code):
+        pass
+    else:
+        remaining = mfa_service.consume_backup_code(payload.code, user.mfa_backup_codes)
+        if remaining is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid authentication code"
+            )
+        user.mfa_backup_codes = remaining  # single-use — burn it
+        db.commit()
+
+    token = create_access_token(user_id=str(user.id), org_id=str(org_id), role=membership.role)
+    return TokenResponse(access_token=token)
 
 
 @router.post("/provision-twilio", status_code=202)

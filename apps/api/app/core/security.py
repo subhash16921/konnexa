@@ -55,6 +55,31 @@ def decode_access_token(token: str) -> dict:
     return jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
 
 
+_MFA_CHALLENGE_TOKEN_TYPE = "mfa_challenge"
+_MFA_CHALLENGE_TTL_MINUTES = 5
+
+
+def create_mfa_challenge_token(user_id: str, org_id: str) -> str:
+    """Short-lived token issued after a correct password when MFA is required.
+    It proves the first factor only — it carries no role and cannot access the
+    API; it is exchanged for a real access token by /auth/mfa/verify."""
+    payload = {
+        "sub": user_id,
+        "org_id": org_id,
+        "token_type": _MFA_CHALLENGE_TOKEN_TYPE,
+        "exp": datetime.now(UTC) + timedelta(minutes=_MFA_CHALLENGE_TTL_MINUTES),
+    }
+    return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def decode_mfa_challenge_token(token: str) -> dict:
+    """Decode + validate an MFA challenge token; raises if it's any other type."""
+    payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+    if payload.get("token_type") != _MFA_CHALLENGE_TOKEN_TYPE:
+        raise jwt.InvalidTokenError("not an MFA challenge token")
+    return payload
+
+
 def create_platform_token(user_id: str, role: str, email: str) -> str:
     """Issue a typed JWT for platform staff. Rejected by all customer-facing route deps."""
     payload = {
