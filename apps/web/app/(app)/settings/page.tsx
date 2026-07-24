@@ -27,6 +27,7 @@ import { DataPrivacyCard } from "@/components/data-privacy-card";
 import { LeadSourcesCard } from "@/components/lead-sources-card";
 import { MemberSkillsEditor } from "@/components/member-skills-editor";
 import { MfaCard } from "@/components/mfa-card";
+import { SlaCard } from "@/components/sla-card";
 import { SSOCard } from "@/components/sso-card";
 import { TeamsCard, type TeamEntry } from "@/components/teams-card";
 import { VoiceRoutingCard } from "@/components/voice-routing-card";
@@ -1242,6 +1243,8 @@ export default function SettingsPage() {
           <CustomFieldsCard />
 
           <VoiceRoutingCard />
+
+          <SlaCard />
 
           {/* Audit log */}
           <Card>

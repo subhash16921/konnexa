@@ -37,6 +37,7 @@ from app.api.routes import (
     public_api,
     reports,
     search,
+    sla,
     sso,
     tags,
     tasks,
@@ -191,6 +192,7 @@ app.include_router(numbers.router, prefix="/v1")
 app.include_router(contacts.router, prefix="/v1")
 app.include_router(custom_fields.router, prefix="/v1")
 app.include_router(teams.router, prefix="/v1")
+app.include_router(sla.router, prefix="/v1")
 app.include_router(search.router, prefix="/v1")
 app.include_router(conversations.router, prefix="/v1")
 app.include_router(tasks.router, prefix="/v1")
