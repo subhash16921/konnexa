@@ -33,7 +33,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      - uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v3
         id: filter
         with:
           # Compare against the pushed branch's own previous head. Without this,
