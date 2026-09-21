@@ -11,7 +11,7 @@
     "start": "next start"
   },
   "dependencies": {
-    "@microsoft/applicationinsights-web": "^3.4.2",
+    "@microsoft/applicationinsights-web": "^3.4.4",
     "@radix-ui/react-slot": "^1.1.0",
     "@twilio/voice-sdk": "^2.18.3",
     "clsx": "^2.1.1",
